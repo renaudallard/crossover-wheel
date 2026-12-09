@@ -260,6 +260,13 @@ struct t150_wheel {
 	uint8_t		 boot_report_len;
 	uint8_t		 boot_report[T150_PKT_MAX - 1];
 	/*
+	 * The report id every packet goes out under, 0 for unnumbered. The
+	 * T150 is 0 although its descriptor declares 0x0A, because 0 is what
+	 * it was measured to take (RESEARCH.md A19). A numbered report goes
+	 * out with the id at the front of the buffer as well.
+	 */
+	uint8_t		 out_report_id;
+	/*
 	 * The rotation range it takes, lock to lock in degrees. Everything that
 	 * sets one refuses a number outside these rather than clamping it.
 	 */

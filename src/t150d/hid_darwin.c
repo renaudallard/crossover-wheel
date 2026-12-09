@@ -303,14 +303,30 @@ means_removed(IOReturn r)
 static IOReturn
 raw_write(struct hid_be *h, const uint8_t *buf, size_t len)
 {
+	uint8_t id = h->wheel->out_report_id;
+	uint8_t framed[T150_PKT_MAX + 1];
+
 	/*
-	 * Report id 0 and the payload raw. The wheel's descriptor declares an
+	 * Unnumbered, the payload raw. The T150's descriptor declares an
 	 * output report with id 0x0A, and that is not what it listens to:
 	 * every packet this project has ever moved the wheel with was sent
 	 * unnumbered. RESEARCH.md A19.
 	 */
-	return IOHIDDeviceSetReport(h->dev, kIOHIDReportTypeOutput, 0, buf,
-	    (CFIndex)len);
+	if (id == 0)
+		return IOHIDDeviceSetReport(h->dev, kIOHIDReportTypeOutput, 0,
+		    buf, (CFIndex)len);
+
+	/*
+	 * Numbered, with the id at the front of the buffer and passed as
+	 * well, which is how hidapi's macOS set_report sends one.
+	 */
+	if (len > T150_PKT_MAX)
+		return kIOReturnBadArgument;
+	framed[0] = id;
+	memcpy(framed + 1, buf, len);
+
+	return IOHIDDeviceSetReport(h->dev, kIOHIDReportTypeOutput, id,
+	    framed, (CFIndex)len + 1);
 }
 
 /*
