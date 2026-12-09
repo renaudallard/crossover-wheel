@@ -4529,6 +4529,18 @@ test_g923_leaves_out_a_range_it_cannot_take(void)
 	expect_log("a range the G923 cannot take is left out", "");
 }
 
+/*
+ * The same rule on a T150: -r 100 is a G923's number, under the T150's 270,
+ * so the hello leaves it out and sends only the input and the gain.
+ */
+static void
+test_t150_leaves_out_a_range_it_cannot_take(void)
+{
+	reset_session();
+	sess.range_deg = 100;
+	hello(0);
+}
+
 static void
 test_g923_failed_pass(void)
 {
@@ -4788,6 +4800,7 @@ main(void)
 	test_g923_lost_packet();
 	test_a_swapped_wheel();
 	test_g923_leaves_out_a_range_it_cannot_take();
+	test_t150_leaves_out_a_range_it_cannot_take();
 	test_g923_failed_pass();
 	test_a_range_outside_the_bounds_is_refused();
 	test_a_parked_slot_is_taught_only_when_the_game_returns();
