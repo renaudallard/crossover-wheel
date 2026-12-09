@@ -3125,8 +3125,9 @@ Probes 1 to 6 are what `src/probe/` exists to answer. See
 Nothing in this project drives a G923, and no G923 has been near it. This
 section records what the Linux drivers say, so that whoever adds one starts
 from sources rather than from memory. Everything in G1 to G5 is read from
-code; G6 is what only a G923 on a Mac can answer, and it is open in the sense
-section E uses.
+the drivers' code, and in one place from new-lg4ff's README, which is quoted
+where it is used; G6 is what only a G923 on a Mac can answer, and it is open
+in the sense section E uses.
 
 What is ready for it is one seam in the daemon: `struct t150_wheel` in
 `src/t150d/t150d.h` holds a wheel's identity, boot switch, rotation bounds and
