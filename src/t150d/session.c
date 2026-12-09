@@ -1890,15 +1890,17 @@ session_forget_wheel(struct t150_session *s)
 	/*
 	 * A host mixer's record goes too, and so does the play state it keeps,
 	 * because the scrub stopped every slot on the wheel: what the T150
-	 * forgets in its firmware this forgets here. The replay puts back
-	 * what the game had playing. A session that never reached the wheel
-	 * owes it nothing.
+	 * forgets in its firmware this forgets here, and the replay puts back
+	 * what the game had playing, a pass after the one that states every
+	 * slot. Only for a client that is here, or a stop still owed: once the
+	 * client has gone the session has nothing left to say, and the scrub
+	 * has already left the wheel quiet.
 	 */
 	if (host_mixer(s)) {
 		t150_mix_forget(&s->mix);
 		for (i = 0; i < T150_SLOT_MAX; i++)
 			s->slots[i].mix_on = 0;
-		if (session_touched_wheel(s))
+		if (s->hello || stops_owed(s))
 			s->mix_owed = 1;
 	}
 
@@ -1959,7 +1961,8 @@ session_forget_wire(struct t150_session *s)
 	/* The mixer states every slot again; nothing was scrubbed. */
 	if (host_mixer(s)) {
 		t150_mix_forget(&s->mix);
-		s->mix_owed = 1;
+		if (s->hello || stops_owed(s))
+			s->mix_owed = 1;
 	}
 
 	for (i = 0; i < T150_SLOT_MAX; i++) {

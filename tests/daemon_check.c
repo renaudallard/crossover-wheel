@@ -4298,6 +4298,30 @@ test_g923_spring_survives_a_replug(void)
 	    "write 7: 21 0b 7f 7f ff ee ff\n");
 }
 
+/*
+ * A client that has gone leaves nothing to put back, so a wheel re-acquired
+ * afterwards is left as the scrub left it.
+ */
+static void
+test_g923_idle_session_leaves_a_replug_alone(void)
+{
+	struct t150_effect ef;
+
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	g_upload(&ef, 0);
+	g_start(0, 0);
+	t150_session_end(&gsess, "the client went");
+	drain_log();
+
+	gbe.epoch++;
+	(void)t150_session_tick(&gsess, 10);
+	expect_log("an idle session writes nothing to a replugged wheel", "");
+	if (gsess.armed)
+		fail("an idle session armed itself on a replug");
+}
+
 static void
 test_g923_failed_pass(void)
 {
@@ -4552,6 +4576,7 @@ main(void)
 	test_g923_watchdog_and_replug();
 	test_g923_sleeps_when_nothing_changes();
 	test_g923_spring_survives_a_replug();
+	test_g923_idle_session_leaves_a_replug_alone();
 	test_g923_failed_pass();
 	test_a_range_outside_the_bounds_is_refused();
 	test_a_parked_slot_is_taught_only_when_the_game_returns();

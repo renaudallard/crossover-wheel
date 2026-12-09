@@ -345,9 +345,10 @@ struct t150_slot {
 	/*
 	 * On a wheel with a host mixer, whether the mixer renders this slot:
 	 * its play state, which the T150 keeps in its firmware and such a
-	 * wheel does not have. control() is the only thing that moves it, so
-	 * every stop and start in session.c means the same on both wheels.
-	 * Like sent[], it describes the wheel rather than the game.
+	 * wheel does not have. control() moves it for every stop and start,
+	 * so each means the same on both wheels, and a re-acquire clears it
+	 * the way the scrub clears the T150's. Like sent[], it describes the
+	 * wheel rather than the game.
 	 */
 	uint8_t			mix_on;
 };
