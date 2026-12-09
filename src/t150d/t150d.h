@@ -124,8 +124,12 @@ struct t150_backend {
 	int		(*drain)(void *priv);
 };
 
-/* The logging backend, which drives nothing and records everything. */
-int	t150_backend_fake(struct t150_backend *be, FILE *fp);
+/*
+ * The logging backend, which drives nothing and records every packet the
+ * given wheel would have been sent.
+ */
+int	t150_backend_fake(struct t150_backend *be,
+	    const struct t150_wheel *wheel, FILE *fp);
 
 #ifdef __APPLE__
 /*

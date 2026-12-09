@@ -63,6 +63,12 @@
 
 static volatile sig_atomic_t quit;
 
+/*
+ * The wheel this daemon drives, handed to whichever backend it opens. One
+ * place, so a second wheel is chosen here and nowhere else.
+ */
+static const struct t150_wheel *const wheel = &t150_wheel_t150;
+
 static void
 on_signal(int sig)
 {
@@ -505,12 +511,6 @@ consume(struct t150_session *s, int fd, uint8_t *buf, size_t have, int *done)
 	return (ssize_t)off;
 }
 
-/*
- * The wheel this daemon drives. One place, so a second wheel is chosen here
- * and nowhere else.
- */
-static const struct t150_wheel *const wheel = &t150_wheel_t150;
-
 /* Degrees lock to lock, refusing anything the wheel will not take. */
 static int
 parse_range(const char *s, unsigned int *out)
@@ -729,7 +729,7 @@ main(int argc, char *argv[])
 		if (t150_backend_hid(&be, wheel, gap_ms, verbose, writer,
 		    autocenter) != 0)
 			errx(1, "cannot open the wheel backend");
-	} else if (t150_backend_fake(&be, stdout) != 0) {
+	} else if (t150_backend_fake(&be, wheel, stdout) != 0) {
 		errx(1, "cannot open the logging backend");
 	}
 #else
@@ -737,7 +737,7 @@ main(int argc, char *argv[])
 	if (!fake)
 		fprintf(stderr, "t150d: this build drives no wheel, "
 		    "logging instead\n");
-	if (t150_backend_fake(&be, stdout) != 0)
+	if (t150_backend_fake(&be, wheel, stdout) != 0)
 		errx(1, "cannot open the logging backend");
 	(void)gap_ms;
 	(void)writer;

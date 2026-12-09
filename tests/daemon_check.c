@@ -3887,18 +3887,26 @@ test_the_replay_says_why_it_is_replaying(void)
 static void
 test_the_logging_backend_fills_in_every_hook(void)
 {
+	/*
+	 * A copy, so the check below can tell the wheel it was given from the
+	 * only wheel there is.
+	 */
+	struct t150_wheel copy = t150_wheel_t150;
 	struct t150_backend spare;
 
+	if (t150_backend_fake(&spare, NULL, logfp) == 0)
+		fail("the logging backend took no wheel at all");
+
 	memset(&spare, 0xa5, sizeof(spare));
-	if (t150_backend_fake(&spare, logfp) != 0) {
+	if (t150_backend_fake(&spare, &copy, logfp) != 0) {
 		fail("the logging backend refused a second instance");
 		return;
 	}
 
 	if (spare.write == NULL)
 		fail("the logging backend has no write");
-	if (spare.wheel != &t150_wheel_t150)
-		fail("the logging backend does not say which wheel it logs");
+	if (spare.wheel != &copy)
+		fail("the logging backend lost the wheel it was given");
 	if (spare.close != NULL || spare.tick != NULL || spare.idle != NULL ||
 	    spare.drain != NULL)
 		fail("a hook the logging backend does not use is not NULL");
@@ -4056,7 +4064,7 @@ main(void)
 		fprintf(stderr, "daemon_check: cannot open a memory stream\n");
 		return 1;
 	}
-	if (t150_backend_fake(&be, logfp) != 0) {
+	if (t150_backend_fake(&be, &t150_wheel_t150, logfp) != 0) {
 		fprintf(stderr, "daemon_check: cannot open the fake backend\n");
 		return 1;
 	}

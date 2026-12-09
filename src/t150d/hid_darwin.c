@@ -1053,7 +1053,7 @@ t150_backend_hid(struct t150_backend *be, const struct t150_wheel *wheel,
 {
 	struct hid_be *h;
 
-	if ((h = calloc(1, sizeof(*h))) == NULL)
+	if (wheel == NULL || (h = calloc(1, sizeof(*h))) == NULL)
 		return -1;
 
 	/* Both before the first acquire, which reads the wheel's packets. */

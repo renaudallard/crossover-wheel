@@ -40,9 +40,10 @@ fake_write(void *priv, const uint8_t *buf, size_t len)
 }
 
 int
-t150_backend_fake(struct t150_backend *be, FILE *fp)
+t150_backend_fake(struct t150_backend *be, const struct t150_wheel *wheel,
+    FILE *fp)
 {
-	if (fp == NULL)
+	if (wheel == NULL || fp == NULL)
 		return -1;
 
 	/*
@@ -59,11 +60,7 @@ t150_backend_fake(struct t150_backend *be, FILE *fp)
 	 * function's contract.
 	 */
 	be->name = "fake";
-	/*
-	 * The T150, because it is the only wheel there is. A second one makes
-	 * this a parameter, so the log can show any wheel's packets.
-	 */
-	be->wheel = &t150_wheel_t150;
+	be->wheel = wheel;
 	be->write = fake_write;
 	be->close = NULL;
 	be->tick = NULL;	/* nothing to go looking for */
