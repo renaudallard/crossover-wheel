@@ -83,13 +83,13 @@ struct hid_be {
 	size_t		 nwheels;
 	const struct t150_wheel *wheel;
 	/*
-	 * Whether a wheel with a host mixer is out of reach, which it is with
-	 * a writer: see t150_backend_hid. Set before the first acquire, which
-	 * runs before the writer exists. And whether finding one anyway has
-	 * been said, which it is once.
+	 * With a writer, the one wheel it may drive, NULL without one: see
+	 * t150_backend_hid. Set before the first acquire, which runs before
+	 * the writer exists. And whether finding another anyway has been said,
+	 * which it is once.
 	 */
-	int		 no_mixer;
-	int		 no_mixer_said;
+	const struct t150_wheel *only;
+	int		 only_said;
 	/*
 	 * What to leave the wheel's own centring spring at on every acquire.
 	 * Zero, the default, releases it, which is what a game wants: its own
@@ -357,7 +357,7 @@ boot_switch_if_present(struct hid_be *h)
 	for (i = 0; i < h->nwheels; i++) {
 		const struct t150_wheel *w = h->wheels[i];
 
-		if (w->boot_pid == 0 || (h->no_mixer && w->host_mixer))
+		if (w->boot_pid == 0 || (h->only != NULL && w != h->only))
 			continue;
 		boot_switch_one(h, w);
 	}
@@ -490,13 +490,13 @@ acquire(struct hid_be *h)
 
 		if (w >= h->nwheels)
 			continue;
-		if (h->no_mixer && h->wheels[w]->host_mixer) {
-			if (h->verbose && !h->no_mixer_said)
+		if (h->only != NULL && h->wheels[w] != h->only) {
+			if (h->verbose && !h->only_said)
 				fprintf(stderr, "t150d: wheel %04x:%04x is "
 				    "attached, and -w cannot drive it yet\n",
 				    (unsigned int)h->wheels[w]->vid,
 				    (unsigned int)h->wheels[w]->pid);
-			h->no_mixer_said = 1;
+			h->only_said = 1;
 			continue;
 		}
 		if (w < best) {
@@ -1211,20 +1211,33 @@ t150_backend_hid(struct t150_backend *be,
 
 	/*
 	 * All before the first acquire, which reads them. The session is
-	 * given the first wheel until one is found, so it always has one.
+	 * given a wheel until one is found, so it always has one.
 	 *
-	 * A wheel with a host mixer is out of reach with a writer. Its queue
-	 * merges packets by the T150's opcodes, and a host mixer's slot
-	 * commands are not those: a condition slot loaded, stopped and loaded
-	 * again comes out loaded and stopped, because the second load merges
-	 * into the first one, ahead of the stop. Until the queue knows that
-	 * protocol, -w drives only the other wheels.
+	 * A writer drives one wheel and only that one, the first without a
+	 * host mixer, for two reasons. Its queue merges packets by the T150's
+	 * opcodes, and a host mixer's slot commands are not those: a condition
+	 * slot loaded, stopped and loaded again comes out loaded and stopped,
+	 * because the second load merges into the first one, ahead of the
+	 * stop. And acquire runs on the writer's thread while the session
+	 * reads be->wheel on its own, so a wheel that could change would be
+	 * changed under it. With one wheel, it never changes.
 	 */
 	h->wheels = wheels;
 	h->nwheels = nwheels;
-	h->wheel = wheels[0];
-	be->wheel = wheels[0];
-	h->no_mixer = threaded;
+	if (threaded) {
+		for (i = 0; i < nwheels && wheels[i]->host_mixer; i++)
+			continue;
+		if (i == nwheels) {
+			if (verbose)
+				fprintf(stderr, "t150d: -w cannot drive any of "
+				    "these wheels yet\n");
+			free(h);
+			return -1;
+		}
+		h->only = wheels[i];
+	}
+	h->wheel = h->only != NULL ? h->only : wheels[0];
+	be->wheel = h->wheel;
 	/*
 	 * Not any outcome, so the first of every kind is said. calloc's 0
 	 * would have been T150_BOOT_SENT and would have eaten the one line
