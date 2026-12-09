@@ -3897,6 +3897,8 @@ test_the_logging_backend_fills_in_every_hook(void)
 
 	if (spare.write == NULL)
 		fail("the logging backend has no write");
+	if (spare.wheel != &t150_wheel_t150)
+		fail("the logging backend does not say which wheel it logs");
 	if (spare.close != NULL || spare.tick != NULL || spare.idle != NULL ||
 	    spare.drain != NULL)
 		fail("a hook the logging backend does not use is not NULL");
@@ -3904,6 +3906,43 @@ test_the_logging_backend_fills_in_every_hook(void)
 		fail("the logging backend left a counter unassigned");
 }
 
+
+/*
+ * The T150's scrub, which only the macOS backend sends and so nothing else
+ * here sees: one stop for every slot, in slot order, the stop being the
+ * control packet daemon_check already expects of a stop. And an operation
+ * handed less room than its sequence needs gives nothing at all rather than
+ * the part that fits, which is the contract t150d.h states and the one every
+ * caller relies on when it treats 0 as a failed write.
+ */
+static void
+test_the_t150_descriptor(void)
+{
+	const struct t150_wheel *wh = &t150_wheel_t150;
+	struct t150_wire seq[T150_SEQ_MAX];
+	size_t i, n;
+
+	n = wh->scrub(seq, T150_SEQ_MAX);
+	if (n != T150_SLOT_MAX) {
+		fail("the scrub is not one packet per slot");
+		return;
+	}
+	for (i = 0; i < n; i++) {
+		const uint8_t want[4] = { 0x41, (uint8_t)i, 0x00, 0x01 };
+
+		if (seq[i].len != sizeof(want) ||
+		    memcmp(seq[i].buf, want, sizeof(want)) != 0)
+			fail("a scrub packet is not a stop of its own slot");
+	}
+
+	if (wh->scrub(seq, T150_SLOT_MAX - 1) != 0)
+		fail("a scrub with room for fifteen stops sent some");
+	if (wh->autocenter(seq, 1, 0) != 0)
+		fail("an autocentre with room for one packet sent it");
+	if (wh->input(seq, 0, 1) != 0 || wh->gain(seq, 0, 10000) != 0 ||
+	    wh->range(seq, 0, 900) != 0)
+		fail("an operation with no room gave a packet");
+}
 
 /*
  * A rotation range the wheel will not take is refused rather than sent.
@@ -4106,6 +4145,7 @@ main(void)
 	test_the_games_own_stop_wins_over_the_recovery();
 	test_the_replay_says_why_it_is_replaying();
 	test_the_logging_backend_fills_in_every_hook();
+	test_the_t150_descriptor();
 	test_a_range_outside_the_bounds_is_refused();
 	test_a_parked_slot_is_taught_only_when_the_game_returns();
 

@@ -22,6 +22,8 @@
 #include "t150/effect.h"
 #include "t150/proto.h"
 
+struct t150_wheel;
+
 /*
  * Where the packets go. The daemon owns one of these; on macOS it will write
  * to the wheel, and everywhere else it writes to a log so the whole stack
@@ -29,6 +31,13 @@
  */
 struct t150_backend {
 	const char	*name;
+	/*
+	 * What the packets mean: the wheel this backend drives, see struct
+	 * t150_wheel below. Set by every constructor, and the session reads
+	 * its setup packets from here, so a backend and its session can never
+	 * disagree about which wheel is on the other end.
+	 */
+	const struct t150_wheel *wheel;
 	int		(*write)(void *priv, const uint8_t *buf, size_t len);
 	void		(*close)(void *priv);
 	void		 *priv;
@@ -126,9 +135,9 @@ int	t150_backend_fake(struct t150_backend *be, FILE *fp);
  * default. Succeeds even when no wheel is attached yet, and picks one up
  * when it appears.
  */
-int	t150_backend_hid(struct t150_backend *be, long vid, long pid,
-	    unsigned int gap_ms, int verbose, int threaded,
-	    uint32_t autocenter);
+int	t150_backend_hid(struct t150_backend *be,
+	    const struct t150_wheel *wheel, unsigned int gap_ms, int verbose,
+	    int threaded, uint32_t autocenter);
 #endif
 
 /*
@@ -202,6 +211,71 @@ struct t150_wire {
 	uint8_t	len;			/* 0 when nothing has been sent yet */
 	uint8_t	buf[T150_PKT_MAX];
 };
+
+/*
+ * The longest sequence a wheel operation below returns, which is the T150's
+ * scrub: one stop for each of its sixteen slots.
+ */
+#define T150_SEQ_MAX		16u
+
+/*
+ * What the daemon knows about a wheel outside the effect path: who it is on
+ * the bus, how it leaves boot mode, and the packets for everything it is told
+ * that is not an effect.
+ *
+ * The effect path is not here, and that is deliberate rather than unfinished.
+ * flush_slot's three packet upload, the ramp slicer and the write queue's
+ * merge rule are all the T150's own: it is given an effect once, into a slot
+ * the daemon chose, and renders it itself. Neither Logitech G923 edition
+ * works that way. One renders only a constant and three conditions and needs
+ * the host to compute every other force every two milliseconds, and the
+ * other picks the slot itself and says which in a reply this daemon has
+ * never read. An interface written around the T150's upload would fit
+ * neither, so a second wheel brings its own effect path. RESEARCH.md G3
+ * and G4.
+ *
+ * Every operation fills out with the packets to write, in order, and returns
+ * how many. 0 means it could not, because max was too small or a packet would
+ * not encode, and nothing in out is to be sent. A caller that needs the
+ * packets treats 0 as a failed write, which is what an encoder returning 0
+ * meant before this existed.
+ */
+struct t150_wheel {
+	const char	*name;
+	uint16_t	 vid;
+	uint16_t	 pid;		/* the identity that is driven */
+	/*
+	 * Where it comes up, and the value that switches it out, with the
+	 * Thrustmaster vendor request t150_boot_switch sends. A boot_pid of 0
+	 * means the wheel comes up ready and nothing is switched. A wheel that
+	 * leaves boot mode some other way needs its own field, not this one.
+	 */
+	uint16_t	 boot_pid;
+	uint16_t	 boot_switch;
+	/*
+	 * The rotation range it takes, lock to lock in degrees. Everything that
+	 * sets one refuses a number outside these rather than clamping it.
+	 */
+	unsigned int	 range_min;
+	unsigned int	 range_max;
+	/* Stop everything an inherited wheel may still be rendering. */
+	size_t		(*scrub)(struct t150_wire *out, size_t max);
+	/* The centring spring, 0 to 10000, where 0 releases it. */
+	size_t		(*autocenter)(struct t150_wire *out, size_t max,
+			    uint32_t force);
+	/* Open or close the wheel's input, see t150_enc_input_open. */
+	size_t		(*input)(struct t150_wire *out, size_t max,
+			    int open);
+	/* The device gain, 0 to 10000. */
+	size_t		(*gain)(struct t150_wire *out, size_t max,
+			    uint32_t gain);
+	/* The rotation range, already checked against the two bounds above. */
+	size_t		(*range)(struct t150_wire *out, size_t max,
+			    unsigned int degrees);
+};
+
+/* The only wheel there is so far. */
+extern const struct t150_wheel t150_wheel_t150;
 
 struct t150_slot {
 	uint8_t			used;

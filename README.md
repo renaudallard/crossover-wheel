@@ -429,6 +429,7 @@ in-bottle bus driver was considered and rejected.
 | `src/lib/proto.c` DLL to daemon protocol | written, round-trip tested on Linux |
 | `t150d` protocol, slots, downgrades, watchdog | written and tested on Linux |
 | `src/t150d/wirequeue.c` the writer's coalescing queue | written and tested on Linux; the threading around it is macOS only |
+| `src/t150d/wheel_t150.c` the wheel descriptor | written and tested on Linux; the T150 is the only wheel in it |
 | `t150d` macOS HID backend | working: drives a real wheel unprivileged under a running game, survives unplug and replug, and its shutdown stops a runaway effect |
 | `t150-dinput8.dll` the in-bottle proxy | working: Assetto Corsa drives the wheel through it, and it reconnects by itself to a restarted daemon |
 | `probe_dinput.exe` the in-bottle probe | run on hardware in test 27: it mapped the wheel, walked all twenty one controls with a person answering, and played two effects that were felt. Also runs under Wine in CI against a wheel shaped uinput device |
@@ -1201,7 +1202,9 @@ The T150 only, on macOS 26 or newer, on Apple Silicon. Other Thrustmaster and
 Logitech wheels use different wire protocols and are out of scope by choice,
 not by accident. The Logitech G923 has been researched but nothing drives
 one yet: section G of [`docs/RESEARCH.md`](docs/RESEARCH.md) records what its
-two editions need, and why they need different work.
+two editions need, and why they need different work. The daemon keeps the
+wheel's identity, boot switch and setup packets in one descriptor, so a
+second wheel starts there, but its effects would still need code of its own.
 
 In the bottle, DirectInput 8 games and SDL games both count: SDL implements
 Windows force feedback over DirectInput 8, so the same proxy serves both, as

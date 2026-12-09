@@ -200,7 +200,7 @@ include/t150/     the contracts, portable, compiled and tested on Linux
   proto.h           the DLL to daemon wire protocol
   encode.h          normalized effects to wheel packets
 src/lib/          the portable half: encoders and the protocol codec
-src/t150d/        the daemon: session logic, backends, the socket loop
+src/t150d/        the daemon: session, backends, the wheel, the socket loop
 src/dll/          the in-bottle proxy, cross built to an x86_64 PE
 src/probe/        the Phase 0 measurement tools, macOS only
 tests/            what CI can run without a Mac or a wheel
@@ -212,6 +212,16 @@ a socket nor a clock: it is handed a frame and the current time. That is what
 lets the watchdog, the ramp slicer and the emitter's rate cap be tested in
 simulated time rather than by sleeping, and it keeps the part that has to be
 right small enough to read.
+
+What the daemon knows about the wheel outside its effects is one descriptor,
+`struct t150_wheel` in `t150d.h`, with the T150's in `wheel_t150.c`: the USB
+identity, the boot switch, the rotation bounds, and the packets for the scrub,
+the centring spring, the input and the gain and range. The backend and the
+session read those from it rather than calling the encoders. The effect path
+is not behind it on purpose: the three packet upload, the ramp slicer and the
+write queue's merge rule are the T150's own, and neither edition of the
+Logitech G923 could share them (RESEARCH.md G3, G4). A second wheel brings
+its own effect path.
 
 ## Status
 

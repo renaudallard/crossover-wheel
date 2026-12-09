@@ -82,7 +82,7 @@ LIB_OBJS  = $(addprefix $(LIBOBJ)/,$(addsuffix .o,$(LIB_NAMES)))
 # The daemon, minus main, so the tests can drive the session directly. The
 # real backend only exists on macOS, and the tests never link it: they drive
 # the logging one, which is the point of having it.
-DAEMON_LIB_NAMES = session backend_fake wirequeue
+DAEMON_LIB_NAMES = session backend_fake wirequeue wheel_t150
 DAEMON_EXTRA_OBJS =
 ifeq ($(UNAME_S),Darwin)
 DAEMON_EXTRA_OBJS += $(DAEMONOBJ)/hid_darwin.o $(MAC_OBJS)

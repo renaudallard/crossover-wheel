@@ -59,6 +59,11 @@ t150_backend_fake(struct t150_backend *be, FILE *fp)
 	 * function's contract.
 	 */
 	be->name = "fake";
+	/*
+	 * The T150, because it is the only wheel there is. A second one makes
+	 * this a parameter, so the log can show any wheel's packets.
+	 */
+	be->wheel = &t150_wheel_t150;
 	be->write = fake_write;
 	be->close = NULL;
 	be->tick = NULL;	/* nothing to go looking for */

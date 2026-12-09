@@ -505,6 +505,12 @@ consume(struct t150_session *s, int fd, uint8_t *buf, size_t have, int *done)
 	return (ssize_t)off;
 }
 
+/*
+ * The wheel this daemon drives. One place, so a second wheel is chosen here
+ * and nowhere else.
+ */
+static const struct t150_wheel *const wheel = &t150_wheel_t150;
+
 /* Degrees lock to lock, refusing anything the wheel will not take. */
 static int
 parse_range(const char *s, unsigned int *out)
@@ -515,7 +521,7 @@ parse_range(const char *s, unsigned int *out)
 	errno = 0;
 	v = strtoul(s, &end, 10);
 	if (errno != 0 || end == s || *end != '\0' ||
-	    v < T150_RANGE_MIN || v > T150_RANGE_MAX)
+	    v < wheel->range_min || v > wheel->range_max)
 		return -1;
 	*out = (unsigned int)v;
 
@@ -613,7 +619,8 @@ usage(void)
 	    "  -w           write to the wheel from a thread of its own, so a\n"
 	    "               game is never waiting for a USB transfer. macOS\n"
 	    "               only, and new: compare it against a run without\n",
-	    T150_DI_MAX, ENDPOINT_REL, GAP_MAX, T150_RANGE_MIN, T150_RANGE_MAX);
+	    T150_DI_MAX, ENDPOINT_REL, GAP_MAX, wheel->range_min,
+	    wheel->range_max);
 	exit(2);
 }
 
@@ -719,8 +726,8 @@ main(int argc, char *argv[])
 		err(1, "cannot generate a token");
 #ifdef __APPLE__
 	if (!fake) {
-		if (t150_backend_hid(&be, T150_VID, T150_PID_FIRMWARE, gap_ms,
-		    verbose, writer, autocenter) != 0)
+		if (t150_backend_hid(&be, wheel, gap_ms, verbose, writer,
+		    autocenter) != 0)
 			errx(1, "cannot open the wheel backend");
 	} else if (t150_backend_fake(&be, stdout) != 0) {
 		errx(1, "cannot open the logging backend");

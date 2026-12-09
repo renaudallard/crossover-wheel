@@ -3128,6 +3128,12 @@ from sources rather than from memory. Everything in G1 to G5 is read from
 code; G6 is what only a G923 on a Mac can answer, and it is open in the sense
 section E uses.
 
+What is ready for it is one seam in the daemon: `struct t150_wheel` in
+`src/t150d/t150d.h` holds a wheel's identity, boot switch, rotation bounds and
+the packets for its scrub, centring spring, input, gain and range, and the
+backend and session read those from it. The effect path is not behind it,
+for the reasons G3 and G4 give.
+
 Sources, fetched 2026-12-09: berarma/new-lg4ff at commit `2092db1`
 (2025-05-28), and Linux `master` of the same day for
 `drivers/hid/hid-ids.h` and `drivers/hid/hid-logitech-hidpp.c`.

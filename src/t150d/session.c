@@ -78,6 +78,26 @@ emit(struct t150_session *s, const uint8_t *buf, size_t len)
 }
 
 /*
+ * A sequence from the wheel's descriptor, through emit, stopping at the first
+ * packet the backend refuses. Returns 0 when every packet reached it, and -1
+ * when one did not or the wheel had none to give, which is what emit says of
+ * a packet that would not encode.
+ */
+static int
+emit_seq(struct t150_session *s, const struct t150_wire *w, size_t n)
+{
+	size_t i;
+
+	if (n == 0)
+		return -1;
+	for (i = 0; i < n; i++)
+		if (emit(s, w[i].buf, w[i].len) != 0)
+			return -1;
+
+	return 0;
+}
+
+/*
  * A per-effect gain is DirectInput's, not the wheel's: the wheel has one
  * device gain and no notion of a gain per slot. Fold it into the magnitudes
  * before encoding, which is what the game asked for.
@@ -364,17 +384,19 @@ session_touched_wheel(const struct t150_session *s)
 	return s->input_open || s->armed;
 }
 
-/* Both packets, because the enable flag alone releases nothing. See A15. */
+/*
+ * Every packet, whatever the wheel says to the first, because on the T150 the
+ * enable flag alone releases nothing. See A15.
+ */
 static void
 emit_autocenter(struct t150_session *s, uint32_t force)
 {
-	uint8_t pkt[PKT_MAX];
-	size_t n;
+	struct t150_wire seq[T150_SEQ_MAX];
+	size_t i, n;
 
-	n = t150_enc_autocenter_force(pkt, sizeof(pkt), force);
-	(void)s->be->write(s->be->priv, pkt, n);
-	n = t150_enc_autocenter_enable(pkt, sizeof(pkt), force != 0);
-	(void)s->be->write(s->be->priv, pkt, n);
+	n = s->be->wheel->autocenter(seq, T150_SEQ_MAX, force);
+	for (i = 0; i < n; i++)
+		(void)s->be->write(s->be->priv, seq[i].buf, seq[i].len);
 }
 
 /*
@@ -556,14 +578,16 @@ session_safe_state(struct t150_session *s, const char *why, int keep_intent)
 static void
 session_release(struct t150_session *s, const char *why, int force)
 {
-	uint8_t pkt[PKT_MAX];
-	size_t n;
+	struct t150_wire seq[T150_SEQ_MAX];
+	size_t i, n;
 
 	session_safe_state(s, why, 0);
 
 	if (force) {
-		n = t150_enc_input_close(pkt, sizeof(pkt));
-		(void)s->be->write(s->be->priv, pkt, n);
+		n = s->be->wheel->input(seq, T150_SEQ_MAX, 0);
+		for (i = 0; i < n; i++)
+			(void)s->be->write(s->be->priv, seq[i].buf,
+			    seq[i].len);
 		s->input_open = 0;
 	}
 	s->hello = 0;
@@ -725,7 +749,7 @@ t150_session_inherit_stops(struct t150_session *to,
 static void
 session_apply_settings(struct t150_session *s)
 {
-	uint8_t pkt[PKT_MAX];
+	struct t150_wire seq[T150_SEQ_MAX];
 	size_t n;
 
 	/*
@@ -735,8 +759,8 @@ session_apply_settings(struct t150_session *s)
 	 * been sent because the option was not passed. Three different faults
 	 * with one silence between them is not a diagnosis anybody can make.
 	 */
-	if ((n = t150_enc_gain(pkt, sizeof(pkt), s->gain)) > 0) {
-		int r = emit(s, pkt, n);
+	if ((n = s->be->wheel->gain(seq, T150_SEQ_MAX, s->gain)) > 0) {
+		int r = emit_seq(s, seq, n);
 
 		if (s->verbose)
 			fprintf(stderr, "t150d: device gain set to %u of %u: "
@@ -758,8 +782,9 @@ session_apply_settings(struct t150_session *s)
 		if (s->verbose)
 			fprintf(stderr, "t150d: no rotation range given, the "
 			    "wheel keeps its own. See -r\n");
-	} else if ((n = t150_enc_range(pkt, sizeof(pkt), s->range_deg)) > 0) {
-		int r = emit(s, pkt, n);
+	} else if ((n = s->be->wheel->range(seq, T150_SEQ_MAX,
+	    s->range_deg)) > 0) {
+		int r = emit_seq(s, seq, n);
 
 		if (s->verbose)
 			fprintf(stderr, "t150d: rotation range set to %u "
@@ -1270,9 +1295,9 @@ static void
 do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
     size_t len, struct t150_reply *rep)
 {
-	uint8_t pkt[PKT_MAX];
+	const struct t150_wheel *wh = s->be->wheel;
+	struct t150_wire seq[T150_SEQ_MAX];
 	uint32_t v;
-	size_t n;
 
 	if (len < 4) {
 		reply_err(rep, T150_ERR_BAD_FRAME);
@@ -1284,8 +1309,7 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 
 	switch (op) {
 	case T150_OP_SET_GAIN:
-		n = t150_enc_gain(pkt, sizeof(pkt), v);
-		if (emit(s, pkt, n) != 0) {
+		if (emit_seq(s, seq, wh->gain(seq, T150_SEQ_MAX, v)) != 0) {
 			reply_err(rep, T150_ERR_DEVICE_IO);
 			return;
 		}
@@ -1329,17 +1353,17 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		 * rather than why it is harmless: the port is open to any local
 		 * process and the token is not a security boundary.
 		 */
-		if (v < T150_RANGE_MIN || v > T150_RANGE_MAX) {
+		if (v < wh->range_min || v > wh->range_max) {
 			if (s->verbose)
 				fprintf(stderr, "t150d: a rotation range of %u "
 				    "degrees is outside %u to %u and was "
-				    "refused\n", v, T150_RANGE_MIN,
-				    T150_RANGE_MAX);
+				    "refused\n", v, wh->range_min,
+				    wh->range_max);
 			reply_err(rep, T150_ERR_BAD_FRAME);
 			return;
 		}
-		n = t150_enc_range(pkt, sizeof(pkt), (unsigned int)v);
-		if (emit(s, pkt, n) != 0) {
+		if (emit_seq(s, seq, wh->range(seq, T150_SEQ_MAX,
+		    (unsigned int)v)) != 0) {
 			reply_err(rep, T150_ERR_DEVICE_IO);
 			return;
 		}
@@ -1364,13 +1388,8 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		 * leaves the wheel gripped, which is PROTOCOL.md's warning
 		 * and was measured on hardware.
 		 */
-		n = t150_enc_autocenter_force(pkt, sizeof(pkt), v);
-		if (emit(s, pkt, n) != 0) {
-			reply_err(rep, T150_ERR_DEVICE_IO);
-			return;
-		}
-		n = t150_enc_autocenter_enable(pkt, sizeof(pkt), v != 0);
-		if (emit(s, pkt, n) != 0) {
+		if (emit_seq(s, seq, wh->autocenter(seq, T150_SEQ_MAX,
+		    v)) != 0) {
 			reply_err(rep, T150_ERR_DEVICE_IO);
 			return;
 		}
@@ -1529,8 +1548,7 @@ int
 t150_session_frame(struct t150_session *s, uint8_t op, const uint8_t *payload,
     size_t len, uint64_t now_ms, struct t150_reply *rep)
 {
-	uint8_t pkt[PKT_MAX];
-	size_t n;
+	struct t150_wire seq[T150_SEQ_MAX];
 
 	s->last_frame_ms = now_ms;
 
@@ -1562,8 +1580,8 @@ t150_session_frame(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		 * eleven sessions, and nothing on macOS opens it on our
 		 * behalf. RESEARCH.md A28.
 		 */
-		n = t150_enc_input_open(pkt, sizeof(pkt));
-		(void)emit(s, pkt, n);
+		(void)emit_seq(s, seq, s->be->wheel->input(seq, T150_SEQ_MAX,
+		    1));
 		s->input_open = 1;
 		if (s->pending)
 			s->settings_owed = 1;

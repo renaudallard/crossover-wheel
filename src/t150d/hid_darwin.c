@@ -1,7 +1,7 @@
 /*
  * hid_darwin.c - the backend that actually drives the wheel.
  *
- * Writes the daemon's packets to the T150 with IOHIDDeviceSetReport, which
+ * Writes the daemon's packets to the wheel with IOHIDDeviceSetReport, which
  * needs no root, no entitlement and no device capture. That last part is the
  * whole reason this design works: CrossOver keeps reading the wheel as an
  * ordinary joystick while this writes to it, so a game gets its input from
@@ -22,6 +22,11 @@
  * next game need. Every slot is scrubbed first for the same inheritance
  * reason.
  *
+ * Which packets those are is the wheel's, from its descriptor in t150d.h, and
+ * so are the identity this looks for and the boot switch it tries. The
+ * reasons given below for each step are the T150's, which is the only wheel
+ * any of them was measured on.
+ *
  * NOT reentrant and not thread safe, which suits the single threaded daemon
  * that owns it.
  *
@@ -39,8 +44,6 @@
 #include <string.h>
 #include <time.h>
 
-#include "t150/encode.h"
-#include "t150/t150.h"
 #include "t150d.h"
 
 #include "mac/bootswitch.h"
@@ -71,8 +74,7 @@ struct hid_be {
 	 * the least interesting one.
 	 */
 	int		 last_boot;
-	long		 vid;
-	long		 pid;
+	const struct t150_wheel *wheel;
 	/*
 	 * What to leave the wheel's own centring spring at on every acquire.
 	 * Zero, the default, releases it, which is what a game wants: its own
@@ -164,11 +166,11 @@ nap_ms(unsigned int ms)
 }
 
 static CFMutableDictionaryRef
-match_dict(long vid, long pid)
+match_dict(const struct t150_wheel *wheel)
 {
 	CFMutableDictionaryRef d;
 	CFNumberRef n;
-	int v = (int)vid, p = (int)pid;
+	int v = wheel->vid, p = wheel->pid;
 	int up = 0x01, us = 0x04;	/* generic desktop, joystick */
 
 	d = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
@@ -305,7 +307,12 @@ boot_switch_if_present(struct hid_be *h)
 	enum t150_boot_result r;
 	uint8_t model = 0;
 
-	r = t150_boot_switch(h->vid, T150_PID_BOOT, T150_SWITCH_VALUE, &model);
+	/* A wheel that comes up ready has no boot mode to be found in. */
+	if (h->wheel->boot_pid == 0)
+		return -1;
+
+	r = t150_boot_switch(h->wheel->vid, h->wheel->boot_pid,
+	    h->wheel->boot_switch, &model);
 
 	/*
 	 * Every outcome is said, including the boring one. A silent failure
@@ -343,18 +350,17 @@ acquire(struct hid_be *h)
 	IOReturn r;
 	struct acq_writes aw = { 0, 0, kIOReturnSuccess };
 	/*
-	 * Holds the longest packet this function encodes, which is four bytes
-	 * for both a control and a settings write. An encoder handed a buffer
-	 * shorter than its packet returns 0 rather than writing past the end,
-	 * and every call here is guarded on that, so this cannot overflow even
-	 * if a packet grows.
+	 * Every sequence the wheel's descriptor gives is at most T150_SEQ_MAX
+	 * packets of T150_PKT_MAX bytes, and an operation handed less room
+	 * than it needs returns 0 rather than writing past the end, so this
+	 * cannot overflow even if a sequence grows.
 	 */
-	uint8_t pkt[T150_FF_CONTROL_LEN];
-	size_t i, len;
+	struct t150_wire seq[T150_SEQ_MAX];
+	size_t i, nseq;
 
 	drop_device(h);
 
-	if ((d = match_dict(h->vid, h->pid)) == NULL)
+	if ((d = match_dict(h->wheel)) == NULL)
 		return -1;
 	IOHIDManagerSetDeviceMatching(h->mgr, d);
 	CFRelease(d);
@@ -411,10 +417,9 @@ acquire(struct hid_be *h)
 	 * follows starts from a wheel whose state is known. Failures are
 	 * ignored: if the wheel vanished mid-scrub the next write finds out.
 	 */
-	for (i = 0; i < T150_SLOT_MAX; i++) {
-		if ((len = t150_enc_control(pkt, sizeof(pkt), (uint8_t)i, 0,
-		    0)) > 0)
-			(void)acq_write(h, &aw, pkt, len);
+	nseq = h->wheel->scrub(seq, T150_SEQ_MAX);
+	for (i = 0; i < nseq; i++) {
+		(void)acq_write(h, &aw, seq[i].buf, seq[i].len);
 		nap_ms(h->gap_ms);
 	}
 
@@ -445,11 +450,24 @@ acquire(struct hid_be *h)
 	 * this packet had reached the wheel, been refused, or been sent to a
 	 * wheel that was already going away. That is three faults with one
 	 * silence between them.
+	 *
+	 * On the T150 this is the force, then the flag, which is the order
+	 * t150ctl uses. Said once for the pair, and failed if either was
+	 * refused, since a force without its flag is the spring the firmware
+	 * may discard.
 	 */
-	if ((len = t150_enc_autocenter_force(pkt, sizeof(pkt),
+	if ((nseq = h->wheel->autocenter(seq, T150_SEQ_MAX,
 	    h->autocenter)) > 0) {
-		IOReturn ar = acq_write(h, &aw, pkt, len);
+		IOReturn ar = kIOReturnSuccess;
 
+		for (i = 0; i < nseq; i++) {
+			IOReturn r1 = acq_write(h, &aw, seq[i].buf,
+			    seq[i].len);
+
+			if (r1 != kIOReturnSuccess && ar == kIOReturnSuccess)
+				ar = r1;
+			nap_ms(h->gap_ms);
+		}
 		if (h->verbose && ar == kIOReturnSuccess)
 			fprintf(stderr, "t150d: wheel autocentre %s: sent\n",
 			    h->autocenter == 0 ? "released" : "set");
@@ -459,13 +477,6 @@ acquire(struct hid_be *h)
 			    h->autocenter == 0 ? "released" : "set",
 			    (unsigned int)ar);
 	}
-	nap_ms(h->gap_ms);
-
-	/* The force, then the flag, which is the order t150ctl uses. */
-	if ((len = t150_enc_autocenter_enable(pkt, sizeof(pkt),
-	    h->autocenter > 0)) > 0)
-		(void)acq_write(h, &aw, pkt, len);
-	nap_ms(h->gap_ms);
 
 	/*
 	 * Close the input, then open it, and both halves are load bearing.
@@ -493,15 +504,21 @@ acquire(struct hid_be *h)
 	 * session no longer closes it when a client goes either, only when the
 	 * daemon itself is leaving.
 	 */
-	if ((len = t150_enc_input_close(pkt, sizeof(pkt))) > 0)
-		(void)acq_write(h, &aw, pkt, len);
-	nap_ms(h->gap_ms);
+	nseq = h->wheel->input(seq, T150_SEQ_MAX, 0);
+	for (i = 0; i < nseq; i++) {
+		(void)acq_write(h, &aw, seq[i].buf, seq[i].len);
+		nap_ms(h->gap_ms);
+	}
 
-	if ((len = t150_enc_input_open(pkt, sizeof(pkt))) > 0 &&
-	    (r = acq_write(h, &aw, pkt, len)) != kIOReturnSuccess &&
-	    h->verbose)
-		fprintf(stderr, "t150d: could not open the wheel's input: "
-		    "0x%08x\n", (unsigned int)r);
+	nseq = h->wheel->input(seq, T150_SEQ_MAX, 1);
+	for (i = 0; i < nseq; i++) {
+		if (i > 0)
+			nap_ms(h->gap_ms);
+		if ((r = acq_write(h, &aw, seq[i].buf, seq[i].len)) !=
+		    kIOReturnSuccess && h->verbose)
+			fprintf(stderr, "t150d: could not open the wheel's "
+			    "input: 0x%08x\n", (unsigned int)r);
+	}
 
 	/*
 	 * Say that the wheel is a new one as far as its contents go. The
@@ -515,12 +532,13 @@ acquire(struct hid_be *h)
 	h->last_boot = -1;
 
 	if (h->verbose && aw.failed == 0)
-		fprintf(stderr, "t150d: wheel %04lx:%04lx open\n", h->vid,
-		    h->pid);
+		fprintf(stderr, "t150d: wheel %04x:%04x open\n",
+		    (unsigned int)h->wheel->vid, (unsigned int)h->wheel->pid);
 	else if (h->verbose)
-		fprintf(stderr, "t150d: wheel %04lx:%04lx open, but it refused "
-		    "%d of %d setup writes, the first with 0x%08x\n", h->vid,
-		    h->pid, aw.failed, aw.sent, (unsigned int)aw.first);
+		fprintf(stderr, "t150d: wheel %04x:%04x open, but it refused "
+		    "%d of %d setup writes, the first with 0x%08x\n",
+		    (unsigned int)h->wheel->vid, (unsigned int)h->wheel->pid,
+		    aw.failed, aw.sent, (unsigned int)aw.first);
 
 	return 0;
 }
@@ -619,8 +637,8 @@ writer_main(void *arg)
 			io_service_t svc;
 
 			h->next_scan_ms = mono_ms() + RESCAN_MS;
-			if ((svc = t150_usb_find(h->vid, h->pid)) !=
-			    IO_OBJECT_NULL) {
+			svc = t150_usb_find(h->wheel->vid, h->wheel->pid);
+			if (svc != IO_OBJECT_NULL) {
 				IOObjectRelease(svc);
 			} else {
 				drop_device(h);
@@ -968,7 +986,8 @@ hid_tick(void *priv, uint64_t now_ms)
 	}
 
 	/* Still on the bus: keep it, and say nothing. */
-	if ((svc = t150_usb_find(h->vid, h->pid)) != IO_OBJECT_NULL) {
+	svc = t150_usb_find(h->wheel->vid, h->wheel->pid);
+	if (svc != IO_OBJECT_NULL) {
 		IOObjectRelease(svc);
 		return;
 	}
@@ -1029,7 +1048,7 @@ hid_close(void *priv)
 }
 
 int
-t150_backend_hid(struct t150_backend *be, long vid, long pid,
+t150_backend_hid(struct t150_backend *be, const struct t150_wheel *wheel,
     unsigned int gap_ms, int verbose, int threaded, uint32_t autocenter)
 {
 	struct hid_be *h;
@@ -1037,8 +1056,9 @@ t150_backend_hid(struct t150_backend *be, long vid, long pid,
 	if ((h = calloc(1, sizeof(*h))) == NULL)
 		return -1;
 
-	h->vid = vid;
-	h->pid = pid;
+	/* Both before the first acquire, which reads the wheel's packets. */
+	h->wheel = wheel;
+	be->wheel = wheel;
 	/*
 	 * Not any outcome, so the first of every kind is said. calloc's 0
 	 * would have been T150_BOOT_SENT and would have eaten the one line
