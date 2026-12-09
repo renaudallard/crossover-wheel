@@ -27,10 +27,12 @@ fail(const char *what)
 static void
 expect_pkt(const char *what, const struct t150_wire *w, const uint8_t *want)
 {
+	size_t i;
+
 	if (w->len != T150_MIX_CMD_LEN ||
 	    memcmp(w->buf, want, T150_MIX_CMD_LEN) != 0) {
 		fprintf(stderr, "FAIL %s: got", what);
-		for (size_t i = 0; i < w->len; i++)
+		for (i = 0; i < w->len; i++)
 			fprintf(stderr, " %02x", w->buf[i]);
 		fprintf(stderr, "\n");
 		failures++;
@@ -192,14 +194,18 @@ test_constant(void)
 	if (t150_mix_level(&fx, 14) != T150_DI_MAX)
 		fail("a constant past full scale left the range");
 
-	/* Two constants add, and the sum clamps rather than wraps. */
+	/*
+	 * Two constants add, and the sum clamps at full scale before the
+	 * device gain scales it: 16000 is held at 10000, and half gain makes
+	 * that 5000, 0xc0. Scaling first would give 8000, 0xe6.
+	 */
 	{
 		struct t150_effect a = constant(8000, 9000);
 		struct t150_effect b = constant(8000, 9000);
 		struct t150_mix_effect two[2] = { { &a, 0, 0 }, { &b, 0, 0 } };
 
-		if (constant_byte(&m, two, 2, T150_DI_MAX, 14) != 0xff)
-			fail("two strong constants wrapped");
+		if (constant_byte(&m, two, 2, 5000, 16) != 0xc0)
+			fail("two strong constants were not clamped first");
 	}
 }
 
@@ -296,16 +302,17 @@ test_periodic(void)
 		fail("a periodic with no period did more than its offset");
 
 	/*
-	 * Nothing overflows after a long time. A day in milliseconds times
-	 * a thousand times 36000 would pass 64 bits if the angle were not
-	 * reduced first.
+	 * The angle is right after a long run, not merely in range. 2^50 ms
+	 * times a thousand times 36000 would pass 64 bits if the angle were
+	 * not reduced first. A 100 ms period puts 2^50 ms at the same point
+	 * of the cycle as 24 ms, since 2^50 = 1125899906842624.
 	 */
 	ef.kind = T150_EFFECT_SINE;
 	ef.u.periodic.offset = 0;
 	ef.u.periodic.period = 100000;
-	if (t150_mix_level(&fx, (uint64_t)1 << 50) > 4000 ||
-	    t150_mix_level(&fx, (uint64_t)1 << 50) < -4000)
-		fail("a sine after a long run left its range");
+	if (t150_mix_level(&fx, (uint64_t)1 << 50) !=
+	    t150_mix_level(&fx, 24) || t150_mix_level(&fx, 24) == 0)
+		fail("a sine after a long run is at the wrong point");
 }
 
 static void
