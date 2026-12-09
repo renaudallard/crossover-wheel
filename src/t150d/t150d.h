@@ -267,6 +267,14 @@ struct t150_wheel {
 	 */
 	uint8_t		 out_report_id;
 	/*
+	 * The length a shorter packet is padded to with zeros, 0 for none,
+	 * at most T150_PKT_MAX. The T150 is sent its packets unpadded, as it
+	 * was measured to take them. A wheel whose output report is longer
+	 * than its commands is sent the whole report, as the Linux HID layer
+	 * sends it.
+	 */
+	uint8_t		 out_report_len;
+	/*
 	 * The rotation range it takes, lock to lock in degrees. Everything that
 	 * sets one refuses a number outside these rather than clamping it.
 	 */

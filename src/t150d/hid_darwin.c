@@ -309,6 +309,20 @@ raw_write(struct hid_be *h, const uint8_t *buf, size_t len)
 {
 	uint8_t id = h->wheel->out_report_id;
 	uint8_t framed[T150_PKT_MAX + 1];
+	uint8_t padded[T150_PKT_MAX];
+
+	/*
+	 * Padded with zeros to the wheel's whole output report when it has
+	 * one longer than the packet, which is what the Linux HID layer puts
+	 * on the wire for the same command.
+	 */
+	if (len < h->wheel->out_report_len &&
+	    h->wheel->out_report_len <= T150_PKT_MAX) {
+		memset(padded, 0, sizeof(padded));
+		memcpy(padded, buf, len);
+		buf = padded;
+		len = h->wheel->out_report_len;
+	}
 
 	/*
 	 * Unnumbered, the payload raw. The T150's descriptor declares an

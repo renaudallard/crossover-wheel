@@ -140,11 +140,14 @@ const struct t150_wheel t150_wheel_g923 = {
 	.boot_report_len = G923_SWITCH_LEN,
 	.boot_report	= G923_SWITCH_PAYLOAD,
 	/*
-	 * Unnumbered, which no source read here confirms or rules out:
-	 * new-lg4ff writes whatever output report the HID layer lists first.
-	 * PROBES.md has the measurement that settles it on a real wheel.
+	 * Unnumbered and sixteen bytes long: the joystick interface at
+	 * 046d:c266 declares one output report, with no report id, of
+	 * sixteen bytes on vendor page 0xff01, in two dumps from real wheels
+	 * that agree byte for byte (RESEARCH.md G11). The seven byte commands
+	 * go out padded with zeros, as the Linux HID layer sends them.
 	 */
 	.out_report_id	= 0,
+	.out_report_len	= 16,
 	.range_min	= G923_RANGE_MIN,
 	.range_max	= G923_RANGE_MAX,
 	.host_mixer	= 1,

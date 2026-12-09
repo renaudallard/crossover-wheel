@@ -3232,7 +3232,8 @@ merges the classic commands by a rule of their own, which keeps a reload
 behind the stop before it, and a wheel the writer finds is only proposed:
 the session's thread adopts it, and until then the writer drops what was
 queued for the old wheel and refuses more. What no source settles is in
-G6: the framing of the classic commands on macOS above all. Which way a
+G6: chiefly whether macOS takes the switch's numbered report the way hidapi
+frames it. The classic commands' framing is settled by G11, and which way a
 constant force byte above `0x80` turns the rim is traced in G10.
 
 > new-lg4ff `hid-lg4ff.c:89` (`DEFAULT_TIMER_PERIOD 2`), `:516-617`
@@ -3327,10 +3328,10 @@ commands for a first session, in the order to run them.
    open it to send G5's message?
 7. Both editions: does a non-seizing open reach the TrueForce interface G9
    describes, while CrossOver holds the wheel's joystick interface?
-8. PlayStation edition: is the output report the classic commands go out on
-   numbered, and does macOS want a numbered report's id at the front of the
-   buffer? The daemon assumes unnumbered, and the id in front when there is
-   one, as hidapi sends it; `probe_setreport` does not put it in front.
+8. PlayStation edition: does macOS want a numbered report's id at the front
+   of the buffer? Only the switch is numbered, as G11 found the classic
+   commands' report is not. The daemon puts the id in front, as hidapi sends
+   it; `probe_setreport` does not.
 9. Which way does a constant force byte above `0x80` turn the rim? G10
    traces it through Wine, SDL and new-lg4ff to the side Linux sends for the
    same force, which a real G923 has been reported to feel correctly; this
@@ -3554,3 +3555,38 @@ both.
 > level) and `:566` (the byte); mescon `mainline/dd-lg4ff.c:51` and `:423`,
 > wiki `G923.md:75-76`. This project's `src/t150d/mixer.c`, `project` and
 > `force_byte`, and `src/dll/effect.c:600-630` (`direction_of`).
+
+**G11. The PlayStation edition's descriptors: unnumbered sixteen bytes in
+native mode, report 0x30 in PlayStation mode.** Two dumps of the joystick
+interface at `046d:c266`, from two owners and two tools, agree byte for byte,
+130 bytes. One joystick collection, no report id anywhere, a twelve byte
+input report, and one output report: sixteen bytes on vendor page `0xff01`,
+unnumbered. Decoded here with a parser of this project's own.
+
+So the classic commands go out unnumbered, as `out_report_id` 0 has them,
+and sixteen bytes long. new-lg4ff writes the seven command bytes into that
+report's first field and nothing else, and the Linux HID layer sends the
+whole report, so the wheel is given the command followed by nine zeros. The
+daemon now pads to sixteen the same way (`out_report_len`). The T150 is not
+padded, because it was measured to take its packets unpadded (A19).
+
+At `046d:c267` every report is numbered, DualShock 4 style, and the seven
+byte vendor output on page `0xff01` is report `0x30`, which is the report G2's
+switch is sent as.
+
+What this leaves of G6's question 8 is the numbered form alone, which only
+the switch uses: whether macOS wants the id at the front of the buffer, as
+hidapi sends it and the daemon does.
+
+> `046d:c266`: sonik-br/lgff_wheel_adapter issue 8, a TinyUSB host's log of
+> a real wheel (`serial_monitor_output_3.txt`, which also shows `bcdDevice`
+> 3800 and twelve byte input reports with no id), and
+> mescon/logitech-trueforce-linux-driver issue 67, an owner's
+> `report_descriptor` dump through `xxd` (2026-08-19). Neither names the
+> interface; the block is identified by its content, the TrueForce and HID++
+> interfaces' descriptors following it in the second dump.
+> `046d:c267`: the same TinyUSB logs, and `usbhid-dump` with an hid-tools
+> decode in ZRtmWrJqXcjbqBLIMBYMCeUw/Logitech-G923-Linux-Kernel-Driver issue
+> 2, identical, 193 bytes. new-lg4ff `hid-lg4ff.c:480-513`
+> (`lg4ff_send_cmd`, which sets the first seven values of the report's
+> first field).

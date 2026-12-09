@@ -674,9 +674,14 @@ wheel, and hold the rim lightly through step 4.
 ./build/bin/probe_hid -v 0x046d -p 0xc266 -o g923
 
 # 4. A quarter of full force on the constant slot, then the slot stopped.
-#    0x80 is no force, so 0xa0 pushes one way.
-./build/bin/probe_setreport -v 0x046d -p 0xc266 -x "11 00 a0 00 00 00 00"
-./build/bin/probe_setreport -v 0x046d -p 0xc266 -x "13 00 00 00 00 00 00"
+#    0x80 is no force, so 0xa0 pushes one way. Each command is written out
+#    to the sixteen byte report, as Linux and the daemon send it
+#    (RESEARCH.md G11). Not -P, which takes a byte off for a report id this
+#    report does not have.
+./build/bin/probe_setreport -v 0x046d -p 0xc266 \
+    -x "11 00 a0 00 00 00 00 00 00 00 00 00 00 00 00 00"
+./build/bin/probe_setreport -v 0x046d -p 0xc266 \
+    -x "13 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
 ```
 
 What each answers, and where the answer goes:
@@ -685,7 +690,7 @@ What each answers, and where the answer goes:
 | --- | --- | --- |
 | 1 | Does macOS see it at all without Logitech's software, and as what? | Nothing else here can work. Record what it is seen as. |
 | 2 | Does the switch work, and which way of framing a numbered report does macOS want? | The daemon sends it the first way (`report_switch` in `hid_darwin.c`). If only the second works, that function and `raw_write` change together. |
-| 3 | Does it come back at `046d:c266`, and does its descriptor number its output report? | A report id item (`85 xx`) before the output item (`91`) in `g923/` means `out_report_id` in `wheel_g923.c` is that id, not 0, and step 4 needs `-i xx -x "xx 11 00 a0 ..."`. |
+| 3 | Does it come back at `046d:c266`, and is its descriptor the one RESEARCH.md G11 found, with no report id and a sixteen byte output report? | Two owners' dumps say it is. If this one differs, `out_report_id` and `out_report_len` in `wheel_g923.c` follow it, and step 4's commands change length or name the id. |
 | 4 | Does the classic constant force move the rim, and **which way does `0xa0` turn it**? | RESEARCH.md G10 traces `0xa0` to the side a positive DirectInput force pushes, the side Linux sends; check it against a game's own centring, and if they disagree the mixer's force byte is mirrored. If nothing moves, check step 3's descriptor before anything else. |
 
 Then the daemon, from a shell: `./build/bin/t150d -v`, and once that works
