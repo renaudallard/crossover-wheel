@@ -374,9 +374,15 @@ force_byte(int32_t level)
 /*
  * Whether desired, a command with its header's operation not yet chosen,
  * needs sending to slot i, and with which operation. A slot that plays is
- * loaded with a start the first time and updated after that, but loaded
- * again if its kind changed, since nothing says the wheel takes a new kind
- * through an update. A stopped slot is stopped once.
+ * loaded with a start the first time and updated after that. A stopped slot
+ * is stopped once.
+ *
+ * A condition slot is only ever loaded once it is known to be stopped, which
+ * is the order new-lg4ff keeps: one that may be playing something else, of
+ * another kind or after the mixer has forgotten the wheel, is stopped by
+ * this pass and loaded by the next. Nothing says the wheel takes a new kind
+ * over one it is rendering. The constant slot never changes kind, and is
+ * loaded straight away as new-lg4ff loads it.
  */
 static int
 needs(const struct t150_mix *m, unsigned int i,
@@ -385,13 +391,19 @@ needs(const struct t150_mix *m, unsigned int i,
 	const uint8_t *was = m->sent[i];
 	int was_playing = m->known[i] && (was[0] & 0x0fu) != OP_STOP;
 
+	if (play && i != T150_MIX_CONSTANT &&
+	    (!m->known[i] || (was_playing && was[1] != desired[1]))) {
+		memset(desired, 0, T150_MIX_CMD_LEN);
+		play = 0;
+	}
+
 	if (!play) {
 		desired[0] = slot_hdr(i, OP_STOP);
 		return !m->known[i] || memcmp(was, desired,
 		    T150_MIX_CMD_LEN) != 0;
 	}
 
-	if (!was_playing || was[1] != desired[1]) {
+	if (!was_playing) {
 		desired[0] = slot_hdr(i, OP_START);
 		return 1;
 	}
@@ -435,9 +447,10 @@ t150_mix_pass(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
     uint32_t device_gain, uint64_t now_ms, struct t150_wire *out, size_t max)
 {
 	uint8_t want[T150_MIX_SLOTS][T150_MIX_CMD_LEN];
-	int play[T150_MIX_SLOTS];
+	int play[T150_MIX_SLOTS], freed[T150_MIX_SLOTS];
+	size_t src[T150_MIX_SLOTS];
 	int64_t sum = 0;
-	unsigned int i, next = T150_MIX_CONSTANT + 1;
+	unsigned int i;
 	size_t k, w = 0;
 
 	if (device_gain > T150_DI_MAX)
@@ -445,30 +458,80 @@ t150_mix_pass(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
 
 	memset(want, 0, sizeof(want));
 	memset(play, 0, sizeof(play));
+	memset(freed, 0, sizeof(freed));
+	for (i = 0; i < T150_MIX_SLOTS; i++)
+		src[i] = n;
 
 	for (k = 0; k < n; k++) {
 		const struct t150_effect *ef = fx[k].ef;
 
 		if (ef == NULL || !t150_mix_running(&fx[k], now_ms))
 			continue;
-		if (!is_condition(ef->kind)) {
+		if (!is_condition(ef->kind))
 			sum += t150_mix_level(&fx[k], now_ms);
+	}
+
+	/*
+	 * A condition slot whose effect no longer runs is let go, and stays
+	 * empty for this pass so its stop goes out before anything else is
+	 * loaded into it.
+	 */
+	for (i = T150_MIX_CONSTANT + 1; i < T150_MIX_SLOTS; i++) {
+		if (m->owner[i] == 0)
 			continue;
+		for (k = 0; k < n; k++) {
+			const struct t150_effect *ef = fx[k].ef;
+
+			if (ef != NULL && is_condition(ef->kind) &&
+			    ef->slot + 1u == m->owner[i] &&
+			    t150_mix_running(&fx[k], now_ms))
+				break;
 		}
-		/*
-		 * The first three running conditions, in slot order. A fourth
-		 * has nowhere to go, which is the wheel's limit and not this
-		 * file's.
-		 */
-		if (next >= T150_MIX_SLOTS)
+		if (k < n) {
+			src[i] = k;
+		} else {
+			m->owner[i] = 0;
+			freed[i] = 1;
+		}
+	}
+
+	/*
+	 * A running condition without a slot takes the first one free. With
+	 * all three taken it has nowhere to go, which is the wheel's limit and
+	 * not this file's.
+	 */
+	for (k = 0; k < n; k++) {
+		const struct t150_effect *ef = fx[k].ef;
+		unsigned int held = 0;
+
+		if (ef == NULL || !is_condition(ef->kind) ||
+		    !t150_mix_running(&fx[k], now_ms))
 			continue;
+		for (i = T150_MIX_CONSTANT + 1; i < T150_MIX_SLOTS; i++)
+			held |= m->owner[i] == ef->slot + 1u;
+		if (held)
+			continue;
+		for (i = T150_MIX_CONSTANT + 1; i < T150_MIX_SLOTS; i++) {
+			if (m->owner[i] == 0 && !freed[i]) {
+				m->owner[i] = (uint8_t)(ef->slot + 1u);
+				src[i] = k;
+				break;
+			}
+		}
+	}
+
+	for (i = T150_MIX_CONSTANT + 1; i < T150_MIX_SLOTS; i++) {
+		const struct t150_effect *ef;
+
+		if (src[i] == n)
+			continue;
+		ef = fx[src[i]].ef;
 		if (ef->kind == T150_EFFECT_SPRING)
-			spring(want[next], &ef->u.condition, device_gain);
+			spring(want[i], &ef->u.condition, device_gain);
 		else
-			damper(want[next], &ef->u.condition, device_gain);
+			damper(want[i], &ef->u.condition, device_gain);
 		/* A condition with no strength left is stopped, not loaded. */
-		play[next] = want[next][6] != 0;
-		next++;
+		play[i] = want[i][6] != 0;
 	}
 
 	/* The constant slot always plays, at no force when nothing runs. */

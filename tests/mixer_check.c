@@ -67,12 +67,13 @@ periodic(uint8_t kind, int32_t magnitude, uint32_t period_us)
 }
 
 static struct t150_effect
-condition(uint8_t kind, int32_t coeff, int32_t saturation)
+condition(uint8_t kind, uint8_t slot, int32_t coeff, int32_t saturation)
 {
 	struct t150_effect ef;
 
 	memset(&ef, 0, sizeof(ef));
 	ef.kind = kind;
+	ef.slot = slot;
 	ef.duration = T150_DURATION_INFINITE;
 	ef.gain = T150_DI_MAX;
 	ef.u.condition.pos_coeff = coeff;
@@ -373,10 +374,10 @@ test_conditions(void)
 {
 	struct t150_mix m;
 	struct t150_wire out[T150_MIX_SLOTS];
-	struct t150_effect sp = condition(T150_EFFECT_SPRING, 10000, 10000);
-	struct t150_effect da = condition(T150_EFFECT_DAMPER, 5000, 10000);
-	struct t150_effect fr = condition(T150_EFFECT_FRICTION, 5000, 10000);
-	struct t150_effect in = condition(T150_EFFECT_INERTIA, 5000, 10000);
+	struct t150_effect sp = condition(T150_EFFECT_SPRING, 1, 10000, 10000);
+	struct t150_effect da = condition(T150_EFFECT_DAMPER, 2, 5000, 10000);
+	struct t150_effect fr = condition(T150_EFFECT_FRICTION, 3, 5000, 10000);
+	struct t150_effect in = condition(T150_EFFECT_INERTIA, 4, 5000, 10000);
 	struct t150_mix_effect fx[4] = {
 		{ &sp, 0, 0 }, { &da, 0, 0 }, { &fr, 0, 0 }, { &in, 0, 0 }
 	};
@@ -442,15 +443,21 @@ test_conditions(void)
 		expect_pkt("spring stopped", &out[0], slot1_stop);
 
 	/*
-	 * A slot that changes kind is loaded again rather than updated: a
-	 * damper replacing the spring in slot 1 is a 0x21, not a 0x2c.
+	 * A damper replacing the spring does not take the spring's slot in
+	 * the same pass: slot 1 is stopped with 0x23 and the damper loaded
+	 * into slot 2, which was known to be stopped, with 0x41.
 	 */
 	fresh(&m);
 	(void)t150_mix_pass(&m, fx, 1, T150_DI_MAX, 0, out, T150_MIX_SLOTS);
 	got = t150_mix_pass(&m, fx + 1, 1, T150_DI_MAX, 2, out,
 	    T150_MIX_SLOTS);
-	if (got != 1 || out[0].buf[0] != 0x21 || out[0].buf[1] != 0x0c)
-		fail("a slot that changed kind was not loaded again");
+	if (got != 2) {
+		fail("a replaced condition is not a stop and a load");
+	} else {
+		expect_pkt("the replaced spring stopped", &out[0], slot1_stop);
+		if (out[1].buf[0] != 0x41 || out[1].buf[1] != 0x0c)
+			fail("the damper did not take the free slot");
+	}
 
 	/* A condition with no saturation is stopped, not loaded. */
 	fresh(&m);
@@ -460,12 +467,68 @@ test_conditions(void)
 		fail("a spring with no strength was loaded");
 }
 
+/*
+ * A condition keeps its wire slot while others come and go, and a slot is
+ * only loaded once it is known to be stopped.
+ */
+static void
+test_condition_slots(void)
+{
+	struct t150_mix m;
+	struct t150_wire out[T150_MIX_SLOTS];
+	struct t150_effect sp = condition(T150_EFFECT_SPRING, 2, 10000, 10000);
+	struct t150_effect da = condition(T150_EFFECT_DAMPER, 5, 5000, 10000);
+	struct t150_mix_effect fx[2] = { { &sp, 0, 0 }, { &da, 0, 0 } };
+	static const uint8_t slot1_stop[] = { 0x23, 0, 0, 0, 0, 0, 0 };
+	size_t got;
+
+	/* Spring in wire slot 1, damper in 2; the spring stops. */
+	fresh(&m);
+	(void)t150_mix_pass(&m, fx, 2, T150_DI_MAX, 0, out, T150_MIX_SLOTS);
+	got = t150_mix_pass(&m, fx + 1, 1, T150_DI_MAX, 2, out,
+	    T150_MIX_SLOTS);
+	if (got != 1)
+		fail("stopping one condition touched another");
+	else
+		expect_pkt("only the spring's slot stops", &out[0], slot1_stop);
+
+	/*
+	 * The same effect changing kind while it plays: its slot is stopped
+	 * by one pass and loaded with the new kind by the next.
+	 */
+	fresh(&m);
+	(void)t150_mix_pass(&m, fx, 1, T150_DI_MAX, 0, out, T150_MIX_SLOTS);
+	sp.kind = T150_EFFECT_DAMPER;
+	got = t150_mix_pass(&m, fx, 1, T150_DI_MAX, 2, out, T150_MIX_SLOTS);
+	if (got != 1)
+		fail("a kind change did not stop the slot first");
+	else
+		expect_pkt("a kind change stops first", &out[0], slot1_stop);
+	got = t150_mix_pass(&m, fx, 1, T150_DI_MAX, 4, out, T150_MIX_SLOTS);
+	if (got != 1 || out[0].buf[0] != 0x21 || out[0].buf[1] != 0x0c)
+		fail("a kind change was not loaded after its stop");
+	sp.kind = T150_EFFECT_SPRING;
+
+	/*
+	 * A forgotten wheel may be rendering anything in slot 1, so it is
+	 * stopped before the spring goes in: the constant is loaded, the three
+	 * condition slots stopped, and the spring loaded on the next pass.
+	 */
+	t150_mix_forget(&m);
+	got = t150_mix_pass(&m, fx, 1, T150_DI_MAX, 0, out, T150_MIX_SLOTS);
+	if (got != T150_MIX_SLOTS || out[1].buf[0] != 0x23)
+		fail("a forgotten slot was loaded before it was stopped");
+	got = t150_mix_pass(&m, fx, 1, T150_DI_MAX, 2, out, T150_MIX_SLOTS);
+	if (got != 1 || out[0].buf[0] != 0x21 || out[0].buf[1] != 0x0b)
+		fail("the spring was not loaded once its slot was stopped");
+}
+
 static void
 test_spring_sides(void)
 {
 	struct t150_mix m;
 	struct t150_wire out[T150_MIX_SLOTS];
-	struct t150_effect sp = condition(T150_EFFECT_SPRING, 10000, 10000);
+	struct t150_effect sp = condition(T150_EFFECT_SPRING, 1, 10000, 10000);
 	struct t150_mix_effect fx = { &sp, 0, 0 };
 	/*
 	 * The negative side off: its coefficient under a sixteenth, so its
@@ -552,6 +615,7 @@ main(void)
 	test_periodic();
 	test_ramp_and_envelope();
 	test_conditions();
+	test_condition_slots();
 	test_spring_sides();
 	test_forget_and_room();
 

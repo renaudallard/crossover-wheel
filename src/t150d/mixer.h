@@ -66,6 +66,12 @@ struct t150_mix {
 	uint8_t		 sent[T150_MIX_SLOTS][T150_MIX_CMD_LEN];
 	/* Whether sent[] is what the wheel has, slot by slot. */
 	uint8_t		 known[T150_MIX_SLOTS];
+	/*
+	 * Which effect holds each condition slot, as its own slot number plus
+	 * one, 0 for none. A condition keeps its wire slot for as long as it
+	 * runs, so stopping one never moves another.
+	 */
+	uint8_t		 owner[T150_MIX_SLOTS];
 };
 
 /*
@@ -99,7 +105,7 @@ int	t150_mix_running(const struct t150_mix_effect *fx, uint64_t now_ms);
 
 /*
  * One pass. Sums every running constant, ramp and periodic into slot 0,
- * gives each of the first three running conditions a slot of its own, scales
+ * gives each running condition a slot of its own while one is free, scales
  * the lot by the device gain, 0 to 10000, since this wheel has no gain of
  * its own on the wire, and writes into out the commands for the slots whose
  * state differs from what the wheel holds, recording them as sent.
@@ -107,6 +113,9 @@ int	t150_mix_running(const struct t150_mix_effect *fx, uint64_t now_ms);
  * Returns how many packets it wrote, at most T150_MIX_SLOTS. With max less
  * than that it may leave a changed slot for the next pass; it never writes
  * past max.
+ *
+ * Each effect's slot field is what identifies it from one pass to the next,
+ * so two running conditions must not share one; the second is left out.
  */
 size_t	t150_mix_pass(struct t150_mix *m, const struct t150_mix_effect *fx,
 	    size_t n, uint32_t device_gain, uint64_t now_ms,
