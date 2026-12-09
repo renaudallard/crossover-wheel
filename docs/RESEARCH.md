@@ -3175,9 +3175,11 @@ new-lg4ff binds only interface 0 of either PlayStation id.
 
 **G3. The PlayStation edition renders four things and the host computes the
 rest.** The wheel has four force slots. Slot 0 is a constant force, and
-slots 1 to 3 each take one condition: spring (`0x0b`), damper (`0x0c`) or
-friction (`0x0e`), with inertia cast to damper as the Windows driver does. A
-fourth simultaneous condition is not rendered at all. Periodic effects,
+slots 1 to 3 each take one condition: spring (`0x0b`) or damper (`0x0c`).
+Inertia is cast to damper, as the Windows driver does, and on this wheel so is
+friction: the friction opcode (`0x0e`) is only used for wheels with the
+friction capability, and new-lg4ff gives the G923 none, as it gives the G29
+none. A fourth simultaneous condition is not rendered at all. Periodic effects,
 ramps and envelopes have no slot: new-lg4ff evaluates every running constant,
 ramp and periodic effect on a timer, 2 ms by default, sums them, and writes
 the sum into slot 0 whenever it changed.
@@ -3194,7 +3196,8 @@ owed are written against a wheel that needs nothing while nothing changes.
 > (`lg4ff_update_slot`, the opcodes and the per slot constant byte),
 > `:797-967` (`lg4ff_timer`, the sum into `parameters[0]`), `:996-1019`
 > (`lg4ff_init_slots`, four slots, slot 0 constant), `:1094-1112` (the
-> condition slot search and the inertia cast).
+> condition slot search and the inertia and friction casts), `:254-255`
+> (the G923 entry, capabilities 0).
 
 **G4. The Xbox edition renders effects itself, and answers.** HID++ feature
 `0x8123` has download, set state (play, stop, pause), destroy, reset all,
