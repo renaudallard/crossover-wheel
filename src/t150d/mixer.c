@@ -134,6 +134,7 @@ t150_mix_next(const struct t150_mix_effect *fx, uint64_t now_ms)
 	const struct t150_envelope *env = &ef->envelope;
 	uint64_t start, t, len, base, end, attack, fade, from;
 	uint64_t next = UINT64_MAX;
+	int shaped;
 
 	start = fx->started_ms + ef->start_delay / 1000;
 	if (now_ms < start)
@@ -149,15 +150,16 @@ t150_mix_next(const struct t150_mix_effect *fx, uint64_t now_ms)
 		return now_ms;
 
 	/*
-	 * Only a constant is left whose strength an envelope shapes over
-	 * time: a condition carries one only because DirectInput lets a game
-	 * pass it, and this file renders none for it, and a periodic with no
-	 * period is its offset alone.
+	 * What is left whose strength an envelope shapes over time is a
+	 * constant, or a ramp that never ends and so holds its start: a
+	 * condition carries one only because DirectInput lets a game pass it,
+	 * and this file renders none for it, and a periodic with no period is
+	 * its offset alone.
 	 */
-	attack = env->present && ef->kind == T150_EFFECT_CONSTANT ?
-	    env->attack_time / 1000 : 0;
-	fade = env->present && ef->kind == T150_EFFECT_CONSTANT && len > 0 ?
-	    env->fade_time / 1000 : 0;
+	shaped = env->present && (ef->kind == T150_EFFECT_CONSTANT ||
+	    ef->kind == T150_EFFECT_RAMP);
+	attack = shaped ? env->attack_time / 1000 : 0;
+	fade = shaped && len > 0 ? env->fade_time / 1000 : 0;
 	if (attack > 0 && t < attack)
 		return now_ms;
 

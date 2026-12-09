@@ -430,6 +430,23 @@ test_next(void)
 	if (t150_mix_next(&fx, 250) != 600)
 		fail("the next iteration's attack was not the next change");
 
+	/*
+	 * An endless ramp holds its start, but its envelope still shapes it:
+	 * through the attack it changes all the time.
+	 */
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_RAMP;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.gain = T150_DI_MAX;
+	ef.direction = 9000;
+	ef.u.ramp.start = 5000;
+	ef.u.ramp.end = 5000;
+	ef.envelope.present = 1;
+	ef.envelope.attack_time = 100000;
+	fx.started_ms = 100;
+	if (t150_mix_next(&fx, 150) != 150)
+		fail("an endless ramp's attack did not change continuously");
+
 	/* An envelope on a condition renders nothing and asks for nothing. */
 	ef = condition(T150_EFFECT_DAMPER, 1, 5000, 10000);
 	ef.envelope.present = 1;
