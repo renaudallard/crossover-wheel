@@ -318,8 +318,14 @@ static void
 spring(uint8_t cmd[T150_MIX_CMD_LEN], const struct t150_condition *c,
     uint32_t gain)
 {
-	int lo = position((int64_t)c->center - c->deadband);
-	int hi = position((int64_t)c->center + c->deadband);
+	/*
+	 * A negative deadband has no meaning and is taken as none, as the
+	 * T150 encoder takes it: left alone it would put the low edge above
+	 * the high one.
+	 */
+	int64_t band = c->deadband < 0 ? 0 : c->deadband;
+	int lo = position((int64_t)c->center - band);
+	int hi = position((int64_t)c->center + band);
 	int kn = sixteenths(c->neg_coeff, gain) - 1;
 	int kp = sixteenths(c->pos_coeff, gain) - 1;
 

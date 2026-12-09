@@ -569,6 +569,18 @@ test_spring_sides(void)
 		fail("a spring took the smaller of its two saturations");
 	sp.u.condition.neg_saturation = 10000;
 
+	/*
+	 * A negative deadband is none: both edges at the centre, 1023, as in
+	 * the full spring of test_conditions.
+	 */
+	fresh(&m);
+	sp.u.condition.neg_coeff = 10000;
+	sp.u.condition.deadband = -5000;
+	if (t150_mix_pass(&m, &fx, 1, T150_DI_MAX, 0, out, 1) != 1)
+		fail("a spring with a negative deadband was not sent");
+	else if (out[0].buf[2] != 0x7f || out[0].buf[3] != 0x7f)
+		fail("a negative deadband put the edges the wrong way round");
+
 	fresh(&m);
 	sp.u.condition.neg_coeff = 10000;
 	sp.u.condition.pos_coeff = -10000;
