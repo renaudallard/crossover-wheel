@@ -3334,8 +3334,9 @@ commands for a first session, in the order to run them.
    it; `probe_setreport` does not.
 9. Which way does a constant force byte above `0x80` turn the rim? G10
    traces it through Wine, SDL and new-lg4ff to the side Linux sends for the
-   same force, which a real G923 has been reported to feel correctly; this
-   project has not measured it.
+   same force, which a real G923 has been reported to feel correctly, and
+   G12 finds Logitech's own G29 driver sending the same side; this project
+   has not measured it.
 
 **G7. The rev lights: five LEDs, and a different command on each edition.**
 
@@ -3590,3 +3591,38 @@ hidapi sends it and the daemon does.
 > 2, identical, 193 bytes. new-lg4ff `hid-lg4ff.c:480-513`
 > (`lg4ff_send_cmd`, which sets the first seven values of the report's
 > first field).
+
+**G12. Logitech's own G29 driver agrees on the framing and the sign.**
+Logitech Gaming Software 9.02.65's DirectInput force feedback driver for the
+G29, `LGJoyFrc.dll`, was disassembled for this, with the user's say so, for
+interoperability; nothing of it was run, and nothing of it is in this
+project. LGS predates the G923, so this is the G29, the same classic
+protocol's other wheel, and not a G923.
+
+- **Framing.** Its one HID write puts the report id in the buffer's first
+  byte, then writes `OutputReportByteLength` bytes, the whole report. The id
+  comes from a shared mapping whose byte nothing in the G29's path sets but
+  the initialisation's 0, and every command is built at offset one with
+  offset zero left 0: `00 f3 ...` to stop everything, `00 11 08 XX YY ...` for
+  the force. So unnumbered and the whole report long, which is G11's
+  sixteen bytes and what the daemon now sends.
+- **Sign.** The summed force along X, clamped to plus or minus 127, has
+  `0x80` added to it: a positive DirectInput force is a byte above `0x80`,
+  `0x80 + 127 * magnitude / 10000`. That is the side G10 traced through
+  Linux, and the side the mixer sends. That the G29's steering is
+  DirectInput's X axis is the reading of the code, not something it states.
+- **A difference.** LGS sends a constant force as kind `0x08` with two
+  bytes, `11 08 XX YY`, the second `0x80` less a Y force, where new-lg4ff, and
+  so this mixer, send kind `0x00` with one, `11 00 XX`. Both are in use on a
+  G29, and the second is the one reported working on a G923 (G10). A total of
+  zero LGS stops the slot rather than holding it at `0x80`.
+
+> LGS 9.02.65 x64, the official `download01.logi.com` copy as archived on
+> the Wayback Machine, 125871888 bytes, MD5
+> `d6b42ce958780c9fa554df6524929669`, equal to the S3 ETag the archive
+> recorded from Logitech's server. `LGJoyHid.inf` binds the G29's interface 0
+> and names the force feedback class `LGJoyFrc.dll` serves. In
+> `LGJoyFrc.dll`: the write at RVA `0x9c20` (`call [rax+0xd0]` then
+> `mov [r14],al`, the id), the length from `HidP_GetCaps`'s
+> `OutputReportByteLength` (`0x7da0`), the force command at `0xb2c8`, the
+> `add sil,0x80` at `0xb229`, the stop of everything at `0xa362`.
