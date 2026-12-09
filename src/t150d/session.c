@@ -208,15 +208,6 @@ host_mixer(const struct t150_session *s)
 }
 
 /*
- * One pass of the host mixer over every slot it renders, written to the
- * wheel. Returns 0 when everything the pass produced was taken, which
- * includes a pass that had nothing to send.
- *
- * A refused write leaves the mixer believing nothing about the wheel, so the
- * next pass states every slot again: the mixer records a packet as sent when
- * it hands it out, and only forgetting undoes that.
- */
-/*
  * What the mixer is to render: every slot it renders, as the effect the game
  * asked for. Returns how many, with ef holding the effects fx points into.
  */
@@ -255,6 +246,15 @@ mix_inputs(const struct t150_session *s, struct t150_effect *ef,
 	return n;
 }
 
+/*
+ * One pass of the host mixer over every slot it renders, written to the
+ * wheel. Returns 0 when everything the pass produced was taken, which
+ * includes a pass that had nothing to send.
+ *
+ * A refused write leaves the mixer believing nothing about the wheel, so the
+ * next pass states every slot again: the mixer records a packet as sent when
+ * it hands it out, and only forgetting undoes that.
+ */
 static int
 mix_pass(struct t150_session *s)
 {
@@ -1905,10 +1905,11 @@ session_forget_wheel(struct t150_session *s)
 	 * A host mixer's record goes too, and so does the play state it keeps,
 	 * because the scrub stopped every slot on the wheel: what the T150
 	 * forgets in its firmware this forgets here, and the replay puts back
-	 * what the game had playing, a pass after the one that states every
-	 * slot. Only for a client that is here, or a stop still owed: once the
-	 * client has gone the session has nothing left to say, and the scrub
-	 * has already left the wheel quiet.
+	 * what the game had playing, in the pass that states every slot again;
+	 * only a condition goes in a pass later, once its slot is known to be
+	 * stopped. Only for a client that is here, or a stop still owed: once
+	 * the client has gone the session has nothing left to say, and the
+	 * scrub has already left the wheel quiet.
 	 */
 	if (host_mixer(s)) {
 		t150_mix_forget(&s->mix);
@@ -2405,9 +2406,10 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 		s->replay_starts = 0;
 
 	/*
-	 * A host mixer recomputes what changes with time every
-	 * T150_MIX_PERIOD_MS, and runs once more for anything owed, such as a
-	 * gain or a forgotten wheel. A pass that failed is retried when the
+	 * A host mixer passes again when what it last rendered goes stale, or
+	 * when a pass is owed, such as for a gain, a forgotten wheel or work
+	 * the last pass left, and never sooner than T150_MIX_PERIOD_MS after
+	 * the one before. A pass that failed is retried when the
 	 * session next wakes for any other reason, never sooner, for the
 	 * reason emit_failed gives: a wheel that is not there must not turn
 	 * this into a spin. Its error goes to the next upload like the
