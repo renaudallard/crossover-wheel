@@ -4355,6 +4355,86 @@ test_g923_idle_session_leaves_a_replug_alone(void)
 		fail("an idle session armed itself on a replug");
 }
 
+/*
+ * The release paths on a G923: a stop the wheel refused is retried by the
+ * emitter, a reset stops and releases everything, and a session displacing
+ * another pays the stops it inherits.
+ */
+static void
+test_g923_release_paths(void)
+{
+	struct t150_session next;
+	struct t150_effect ef;
+	uint8_t slot0 = 0;
+
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	g_upload(&ef, 0);
+	g_start(0, 0);
+	drain_log();
+
+	/* Refused, owed, and paid by the emitter once the wheel takes it. */
+	write_fails = 1;
+	g_frame(T150_OP_EFFECT_STOP, &slot0, 1, 10, T150_OP_ERROR,
+	    T150_ERR_DEVICE_IO);
+	write_fails = 0;
+	if (!gsess.slots[0].stop_owed)
+		fail("a refused stop on a G923 was not owed");
+	(void)t150_session_tick(&gsess, 10 + T150_EMIT_MS);
+	expect_log("the owed stop is paid, every slot stated",
+	    "write 7: 11 00 80 00 00 00 00\n" G_SLOTS_QUIET);
+	if (gsess.slots[0].stop_owed)
+		fail("a paid stop on a G923 was still owed");
+
+	/* A reset takes the constant off and stops the spring. */
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	g_upload(&ef, 0);
+	g_start(0, 0);
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_SPRING;
+	ef.slot = 4;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.gain = T150_DI_MAX;
+	ef.u.condition.pos_coeff = 10000;
+	ef.u.condition.neg_coeff = 10000;
+	ef.u.condition.pos_saturation = 10000;
+	ef.u.condition.neg_saturation = 10000;
+	g_upload(&ef, 0);
+	g_start(4, 0);
+	drain_log();
+	g_frame(T150_OP_RESET, NULL, 0, 20, T150_OP_OK, T150_ERR_NONE);
+	expect_log("a reset releases everything on a G923",
+	    "write 7: 1c 00 80 00 00 00 00\n"
+	    "write 7: 23 00 00 00 00 00 00\n");
+	if (gsess.slots[0].used || gsess.slots[4].used)
+		fail("a reset on a G923 kept a slot");
+
+	/*
+	 * A refused stop handed to the session that displaces this one: its
+	 * mixer knows nothing of the wheel, so paying the stop states every
+	 * slot quiet.
+	 */
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	g_upload(&ef, 0);
+	g_start(0, 0);
+	write_fails = 1;
+	t150_session_panic(&gsess, "displaced by a new client");
+	write_fails = 0;
+	drain_log();
+	t150_session_init(&next, &gbe, TOKEN);
+	t150_session_inherit_stops(&next, &gsess);
+	(void)t150_session_tick(&next, 30 + T150_EMIT_MS);
+	expect_log("an inherited stop is paid on a G923",
+	    "write 7: 11 00 80 00 00 00 00\n" G_SLOTS_QUIET);
+	if (next.slots[0].used)
+		fail("an inherited stop, once paid, kept its slot");
+}
+
 static void
 test_g923_failed_pass(void)
 {
@@ -4610,6 +4690,7 @@ main(void)
 	test_g923_sleeps_when_nothing_changes();
 	test_g923_spring_survives_a_replug();
 	test_g923_idle_session_leaves_a_replug_alone();
+	test_g923_release_paths();
 	test_g923_failed_pass();
 	test_a_range_outside_the_bounds_is_refused();
 	test_a_parked_slot_is_taught_only_when_the_game_returns();
