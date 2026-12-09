@@ -56,6 +56,15 @@
  */
 #define RESCAN_MS	500u
 
+/*
+ * How long a lesser wheel is held off while a preferred one switched out of
+ * boot mode comes back. A switched T150 leaves the bus, enumerates again and
+ * runs its calibration sweep, "a few seconds" in RESEARCH.md A50, and the
+ * scan that follows the switch finds it at neither id. Generous, because the
+ * cost of running out early is the wrong wheel held until it is unplugged.
+ */
+#define BOOT_WAIT_MS	10000u
+
 struct hid_be {
 	IOHIDManagerRef	 mgr;
 	IOHIDDeviceRef	 dev;		/* borrowed from the manager */
@@ -90,6 +99,15 @@ struct hid_be {
 	 */
 	const struct t150_wheel *only;
 	int		 only_said;
+	/*
+	 * A preferred wheel switched out of boot mode and on its way back:
+	 * until when a wheel after it in the list is held off, 0 for no wait,
+	 * and its place in the list. Started once and not renewed until a
+	 * wheel is taken, so one that keeps taking the switch and never comes
+	 * back holds the other off for this long and no longer.
+	 */
+	uint64_t	 boot_wait_until;
+	size_t		 boot_wait_index;
 	/*
 	 * What to leave the wheel's own centring spring at on every acquire.
 	 * Zero, the default, releases it, which is what a game wants: its own
@@ -363,8 +381,13 @@ boot_switch_before(struct hid_be *h, size_t before)
 
 		if (w->boot_pid == 0 || (h->only != NULL && w != h->only))
 			continue;
-		if (boot_switch_one(h, w) == T150_BOOT_SENT)
-			sent = 1;
+		if (boot_switch_one(h, w) != T150_BOOT_SENT)
+			continue;
+		if (!sent && h->boot_wait_until == 0) {
+			h->boot_wait_until = mono_ms() + BOOT_WAIT_MS;
+			h->boot_wait_index = i;
+		}
+		sent = 1;
 	}
 
 	return sent;
@@ -530,18 +553,28 @@ acquire(struct hid_be *h)
 	}
 
 	/*
-	 * A wheel ahead of this one in the list, sitting at its boot id, wins
-	 * over this one at its firmware id: it is switched, and the next scan
-	 * finds it ready. Without this a T150 replugged beside a G923 came
-	 * back as the G923, and the T150 was never switched at all, because
-	 * the boot switch ran only when no wheel was found.
+	 * A wheel ahead of this one in the list wins over it while it comes
+	 * back from boot mode: found sitting at its boot id it is switched,
+	 * and this one is held off until it is found ready, or until the wait
+	 * runs out. The wait matters as much as the switch, since the scan
+	 * after a switch finds that wheel at neither id. Without both, a T150
+	 * replugged beside a G923 came back as the G923.
+	 *
+	 * Once the wait has run out the lesser wheel is taken whatever the
+	 * boot switch says, so a wheel that keeps taking the switch and never
+	 * comes back cannot keep the other off for good.
 	 */
-	if (boot_switch_before(h, best)) {
-		h->dev = NULL;
-		CFRelease(h->devices);
-		h->devices = NULL;
-		return -1;
+	if (h->boot_wait_until == 0 || mono_ms() < h->boot_wait_until) {
+		(void)boot_switch_before(h, best);
+		if (h->boot_wait_until != 0 && best > h->boot_wait_index &&
+		    mono_ms() < h->boot_wait_until) {
+			h->dev = NULL;
+			CFRelease(h->devices);
+			h->devices = NULL;
+			return -1;
+		}
 	}
+	h->boot_wait_until = 0;
 
 	/*
 	 * kIOHIDOptionsTypeNone, never kIOHIDOptionsTypeSeizeDevice. Seizing
