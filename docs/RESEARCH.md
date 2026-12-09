@@ -3329,6 +3329,12 @@ commands for a first session, in the order to run them.
    open it to send G5's message?
 7. Both editions: does a non-seizing open reach the TrueForce interface G9
    describes, while CrossOver holds the wheel's joystick interface?
+8. PlayStation edition: is the output report the classic commands go out on
+   numbered, and does macOS want a numbered report's id at the front of the
+   buffer? The daemon assumes unnumbered, and the id in front when there is
+   one, as hidapi sends it; `probe_setreport` does not put it in front.
+9. Which way does a constant force byte above `0x80` turn the rim? The
+   mixer sends a positive DirectInput force that way, which is a guess.
 
 **G7. The rev lights: five LEDs, and a different command on each edition.**
 
