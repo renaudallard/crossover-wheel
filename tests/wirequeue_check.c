@@ -529,6 +529,126 @@ test_no_two_slots_look_alike(void)
 	check_int("and nothing was dropped", (long)q.dropped, 0);
 }
 
+/* ------------------------------------------------------------------ */
+/*
+ * The classic Logitech commands of a wheel with a host mixer, which merge by
+ * their own rule. RESEARCH.md G3 has the layout: the high nibble says which
+ * slots, the low nibble 0x01 load, 0x03 stop, 0x0c update.
+ */
+
+static void
+classic(struct t150_wirequeue *q)
+{
+	t150_wq_init(q);
+	t150_wq_classic(q, 1);
+}
+
+static void
+test_classic_updates_of_one_slot_merge(void)
+{
+	struct t150_wirequeue q;
+
+	classic(&q);
+	PUSH(&q, 0x1c, 0x00, 0x90, 0, 0, 0, 0);
+	PUSH(&q, 0x1c, 0x00, 0xa0, 0, 0, 0, 0);
+	PUSH(&q, 0x1c, 0x00, 0xb0, 0, 0, 0, 0);
+	check_int("three updates of the constant wait as one",
+	    (long)t150_wq_depth(&q), 1);
+	check_next("carrying the newest force", &q,
+	    "1c 00 b0 00 00 00 00");
+}
+
+/*
+ * The sequence the T150's rule got wrong for these commands, which is why
+ * the writer could not take such a wheel: a condition slot loaded, stopped
+ * and loaded again has to come out in that order.
+ */
+static void
+test_classic_reload_does_not_overtake_its_stop(void)
+{
+	struct t150_wirequeue q;
+
+	classic(&q);
+	PUSH(&q, 0x21, 0x0b, 0x7f, 0x7f, 0xff, 0xee, 0xff);
+	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x21, 0x0b, 0x7f, 0x7f, 0xff, 0xee, 0xff);
+	check_next("the load", &q, "21 0b 7f 7f ff ee ff");
+	check_next("then the stop", &q, "23 00 00 00 00 00 00");
+	check_next("then the load again", &q, "21 0b 7f 7f ff ee ff");
+	check_next("and nothing else", &q, "");
+}
+
+static void
+test_classic_merge_stops_at_the_slots_own_commands(void)
+{
+	struct t150_wirequeue q;
+
+	/* A load is never merged, not even into the same load. */
+	classic(&q);
+	PUSH(&q, 0x21, 0x0c, 0x08, 0, 0x08, 0, 0xff);
+	PUSH(&q, 0x21, 0x0c, 0x04, 0, 0x04, 0, 0xff);
+	check_int("two loads of one slot both wait",
+	    (long)t150_wq_depth(&q), 2);
+
+	/* An update after a load is not merged into it. */
+	classic(&q);
+	PUSH(&q, 0x21, 0x0c, 0x08, 0, 0x08, 0, 0xff);
+	PUSH(&q, 0x2c, 0x0c, 0x04, 0, 0x04, 0, 0xff);
+	check_int("an update behind a load stays behind it",
+	    (long)t150_wq_depth(&q), 2);
+
+	/* Nor across a stop of every slot. */
+	classic(&q);
+	PUSH(&q, 0x1c, 0x00, 0xa0, 0, 0, 0, 0);
+	PUSH(&q, 0xf3, 0x00, 0x00, 0, 0, 0, 0);
+	PUSH(&q, 0x1c, 0x00, 0xb0, 0, 0, 0, 0);
+	check_next("the first update", &q, "1c 00 a0 00 00 00 00");
+	check_next("the stop of everything", &q, "f3 00 00 00 00 00 00");
+	check_next("and the update after it", &q, "1c 00 b0 00 00 00 00");
+
+	/* Nor into an update of another kind. */
+	classic(&q);
+	PUSH(&q, 0x2c, 0x0b, 0x7f, 0x7f, 0xff, 0xee, 0xff);
+	PUSH(&q, 0x2c, 0x0c, 0x08, 0x00, 0x08, 0x00, 0xff);
+	check_int("a spring update and a damper update both wait",
+	    (long)t150_wq_depth(&q), 2);
+}
+
+static void
+test_classic_other_slots_do_not_block_a_merge(void)
+{
+	struct t150_wirequeue q;
+
+	classic(&q);
+	PUSH(&q, 0x1c, 0x00, 0xa0, 0, 0, 0, 0);
+	PUSH(&q, 0x2c, 0x0c, 0x08, 0, 0x08, 0, 0xff);
+	PUSH(&q, 0x83, 0x00, 0x00, 0, 0, 0, 0);
+	PUSH(&q, 0xf8, 0x81, 0x84, 0x03, 0, 0, 0);
+	PUSH(&q, 0x1c, 0x00, 0xb0, 0, 0, 0, 0);
+	check_int("the constant's second update took its first's place",
+	    (long)t150_wq_depth(&q), 4);
+	check_next("in the first update's place, with the newest force", &q,
+	    "1c 00 b0 00 00 00 00");
+}
+
+static void
+test_classic_settings_never_merge(void)
+{
+	struct t150_wirequeue q;
+
+	classic(&q);
+	PUSH(&q, 0xf8, 0x81, 0x84, 0x03, 0, 0, 0);
+	PUSH(&q, 0xf8, 0x81, 0x28, 0x00, 0, 0, 0);
+	check_int("two ranges both wait", (long)t150_wq_depth(&q), 2);
+
+	/* And the mode survives a clear, as the backend relies on. */
+	t150_wq_clear(&q);
+	PUSH(&q, 0x1c, 0x00, 0xa0, 0, 0, 0, 0);
+	PUSH(&q, 0x1c, 0x00, 0xb0, 0, 0, 0, 0);
+	check_int("a cleared classic queue still merges classically",
+	    (long)t150_wq_depth(&q), 1);
+}
+
 int
 main(void)
 {
@@ -550,6 +670,11 @@ main(void)
 	test_refusals();
 	test_length_is_part_of_the_key();
 	test_no_two_slots_look_alike();
+	test_classic_updates_of_one_slot_merge();
+	test_classic_reload_does_not_overtake_its_stop();
+	test_classic_merge_stops_at_the_slots_own_commands();
+	test_classic_other_slots_do_not_block_a_merge();
+	test_classic_settings_never_merge();
 
 	if (failures != 0) {
 		fprintf(stderr, "wirequeue_check: %d failure(s)\n", failures);

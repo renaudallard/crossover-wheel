@@ -144,6 +144,68 @@ t150_wq_depth(const struct t150_wirequeue *q)
 	return q->head - q->tail;
 }
 
+void
+t150_wq_classic(struct t150_wirequeue *q, int classic)
+{
+	q->classic = classic != 0;
+}
+
+/*
+ * Which of a classic Logitech wheel's four force slots a command addresses,
+ * as the bits of its high nibble, or 0 for one that addresses none. A slot
+ * command is a load (0x01), a stop (0x03) or an update (0x0c) in its low
+ * nibble, and 0xf3 stops all four. The loop mode, the extended commands and
+ * the centring spring address no slot. RESEARCH.md G3 and G8.
+ */
+static unsigned int
+classic_slots(const uint8_t *buf, size_t len)
+{
+	uint8_t op;
+
+	if (len < 2)
+		return 0;
+	op = buf[0] & 0x0fu;
+	if (op != 0x01 && op != 0x03 && op != 0x0c)
+		return 0;
+
+	return buf[0] >> 4;
+}
+
+/*
+ * The classic wheel's rule, which is the T150's reasoning with that wheel's
+ * commands. An update of one slot replaces the newest waiting command for
+ * that slot when that command is an update of the same kind, where it
+ * stands: nothing after it addresses the slot, so nothing is reordered. A
+ * load or a stop is never merged, and nothing merges past one, so a reload
+ * cannot overtake the stop before it, which is the reordering the T150's
+ * rule made of these commands.
+ *
+ * Returns 1 when it merged.
+ */
+static int
+classic_merge(struct t150_wirequeue *q, const uint8_t *buf, size_t len)
+{
+	unsigned int slots = classic_slots(buf, len), i;
+
+	if ((buf[0] & 0x0fu) != 0x0c || slots == 0 ||
+	    (slots & (slots - 1)) != 0)
+		return 0;
+
+	for (i = q->head; i != q->tail; ) {
+		struct t150_wire *w = &q->ring[--i % T150_WQ_MAX];
+
+		if ((classic_slots(w->buf, w->len) & slots) == 0)
+			continue;
+		if (w->len != len || w->buf[0] != buf[0] || w->buf[1] != buf[1])
+			return 0;
+		memcpy(w->buf, buf, len);
+		q->merged++;
+		return 1;
+	}
+
+	return 0;
+}
+
 /*
  * Newest value, oldest position. Replacing a waiting packet where it stands
  * is what keeps the order the daemon asked for: a queue that moved the merged
@@ -181,6 +243,12 @@ t150_wq_push(struct t150_wirequeue *q, const uint8_t *buf, size_t len)
 
 	if (len == 0 || len > sizeof(q->ring[0].buf))
 		return -1;
+
+	if (q->classic) {
+		if (classic_merge(q, buf, len))
+			return 0;
+		goto append;
+	}
 
 	for (i = q->head; i != q->tail; ) {
 		struct t150_wire *w = &q->ring[--i % T150_WQ_MAX];
@@ -244,6 +312,7 @@ t150_wq_push(struct t150_wirequeue *q, const uint8_t *buf, size_t len)
 	 * the one the caller can still act on: the slot stays dirty and the
 	 * next pass tries again.
 	 */
+append:
 	if (q->head - q->tail >= T150_WQ_MAX) {
 		q->dropped++;
 

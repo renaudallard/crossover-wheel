@@ -31,10 +31,18 @@ struct t150_wirequeue {
 	unsigned int		head, tail;
 	unsigned int		dropped;	/* refused, the queue was full */
 	unsigned int		merged;		/* superseded one already in */
+	/*
+	 * Whether the packets are the classic Logitech commands of a wheel
+	 * with a host mixer rather than the T150's, which merge by a rule of
+	 * their own: see t150_wq_push. Kept across a clear, set by whoever
+	 * knows which wheel the packets are for.
+	 */
+	uint8_t			classic;
 };
 
 void		t150_wq_init(struct t150_wirequeue *q);
 void		t150_wq_clear(struct t150_wirequeue *q);
+void		t150_wq_classic(struct t150_wirequeue *q, int classic);
 unsigned int	t150_wq_depth(const struct t150_wirequeue *q);
 int		t150_wq_push(struct t150_wirequeue *q, const uint8_t *buf,
 		    size_t len);
