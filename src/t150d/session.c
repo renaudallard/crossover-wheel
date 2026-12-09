@@ -1328,7 +1328,14 @@ do_start(struct t150_session *s, const uint8_t *payload, size_t len,
 		sl->started_ms = now_ms;
 	}
 
-	if (flush_slot(s, sl) < 0) {
+	/*
+	 * Not on a wheel with a host mixer, where the start below is itself a
+	 * pass with the parameters as they stand. A flush first would be a
+	 * pass at the old start time, which for a periodic restarted mid
+	 * cycle puts the old phase on the wheel for the moment before the
+	 * new one.
+	 */
+	if (!host_mixer(s) && flush_slot(s, sl) < 0) {
 		/* Reported here, so the next upload does not repeat it. */
 		s->io_err = 0;
 		start_refused(s, payload[0], "the write failed");

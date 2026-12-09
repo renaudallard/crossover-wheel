@@ -4119,6 +4119,24 @@ test_g923_periodic_and_ramp(void)
 	    "write 7: 1c 00 4d 00 00 00 00\n");
 
 	/*
+	 * Restarted in its low half with no pass in between, it starts again
+	 * on its high half, and nothing of the old phase goes out first: the
+	 * wheel holds the low half, so the restart is the one packet 0xb3.
+	 */
+	g_start(2, 160);
+	expect_log("a restart is one pass at the new start",
+	    "write 7: 1c 00 b3 00 00 00 00\n");
+	/*
+	 * And again at 215, where the old start of 160 would be 55 ms in, the
+	 * low half: a pass at the old start would send 0x4d before the 0xb3.
+	 * The wheel last took the high half, so the restart sends nothing.
+	 */
+	(void)t150_session_tick(&gsess, 162);
+	drain_log();
+	g_start(2, 215);
+	expect_log("a restart sends nothing of the old phase", "");
+
+	/*
 	 * A ramp from -10000 to 10000 over a second, rendered by the mixer
 	 * rather than walked by the slicer: 0x00 at its start, 0x80 half way.
 	 * The square is stopped first so the ramp is alone in the sum.
