@@ -366,20 +366,38 @@ boot_switch_if_present(struct hid_be *h)
 }
 
 /*
- * The devices matching one wheel, or NULL. The manager is scheduled on the
- * run loop and pumped until it goes quiet, because a manager that has never
- * run its sources reports no devices.
+ * Every listed wheel on the bus, matched in one pass, or NULL for none. One
+ * pass and not one per wheel, because the pump below ends on a timeout and
+ * each pass costs that timeout: looking for two wheels one after the other
+ * doubled the time a rescan holds the daemon's only thread, every half second
+ * while the wheel is away.
+ *
+ * The manager is scheduled on the run loop and pumped until it goes quiet,
+ * because a manager that has never run its sources reports no devices.
  */
 static CFSetRef
-find_wheel(struct hid_be *h, const struct t150_wheel *w)
+find_wheels(struct hid_be *h)
 {
-	CFMutableDictionaryRef d;
+	CFMutableDictionaryRef *d;
+	CFArrayRef all;
 	CFSetRef set;
+	size_t i;
 
-	if ((d = match_dict(w)) == NULL)
+	if ((d = calloc(h->nwheels, sizeof(*d))) == NULL)
 		return NULL;
-	IOHIDManagerSetDeviceMatching(h->mgr, d);
-	CFRelease(d);
+	for (i = 0; i < h->nwheels; i++)
+		if ((d[i] = match_dict(h->wheels[i])) == NULL)
+			break;
+	all = i == h->nwheels ? CFArrayCreate(kCFAllocatorDefault,
+	    (const void **)d, (CFIndex)h->nwheels, &kCFTypeArrayCallBacks) :
+	    NULL;
+	while (i > 0)
+		CFRelease(d[--i]);
+	free(d);
+	if (all == NULL)
+		return NULL;
+	IOHIDManagerSetDeviceMatchingMultiple(h->mgr, all);
+	CFRelease(all);
 
 	IOHIDManagerScheduleWithRunLoop(h->mgr, CFRunLoopGetCurrent(),
 	    kCFRunLoopDefaultMode);
@@ -399,17 +417,46 @@ find_wheel(struct hid_be *h, const struct t150_wheel *w)
 	return set;
 }
 
+/* An integer property a device states, or -1. */
+static long
+device_number(IOHIDDeviceRef dev, CFStringRef key)
+{
+	CFTypeRef v = IOHIDDeviceGetProperty(dev, key);
+	int n;
+
+	if (v == NULL || CFGetTypeID(v) != CFNumberGetTypeID() ||
+	    !CFNumberGetValue((CFNumberRef)v, kCFNumberIntType, &n))
+		return -1;
+
+	return n;
+}
+
+/* Which listed wheel a device is, or h->nwheels for none of them. */
+static size_t
+wheel_index(const struct hid_be *h, IOHIDDeviceRef dev)
+{
+	long vid = device_number(dev, CFSTR(kIOHIDVendorIDKey));
+	long pid = device_number(dev, CFSTR(kIOHIDProductIDKey));
+	size_t i;
+
+	for (i = 0; i < h->nwheels; i++)
+		if (h->wheels[i]->vid == vid && h->wheels[i]->pid == pid)
+			break;
+
+	return i;
+}
+
 /*
  * Find the wheel and open it without seizing it. Returns 0 when h->dev is
- * usable. The manager is scheduled on the run loop and pumped until it goes
- * quiet, because a manager that has never run its sources reports no devices.
+ * usable.
  */
 static int
 acquire(struct hid_be *h)
 {
 	const void **items;
-	CFIndex n;
+	CFIndex k, n;
 	IOReturn r;
+	size_t best;
 	struct acq_writes aw = { 0, 0, kIOReturnSuccess };
 	/*
 	 * Every sequence the wheel's descriptor gives is at most T150_SEQ_MAX
@@ -422,51 +469,58 @@ acquire(struct hid_be *h)
 
 	drop_device(h);
 
-	/*
-	 * The first wheel in the list that is on the bus. One out of reach is
-	 * looked for anyway, so that a person who plugged it in hears why
-	 * nothing happens rather than nothing at all.
-	 */
-	for (i = 0; i < h->nwheels; i++) {
-		const struct t150_wheel *w = h->wheels[i];
-
-		if ((h->devices = find_wheel(h, w)) == NULL)
-			continue;
-		if (h->no_mixer && w->host_mixer) {
-			if (h->verbose && !h->no_mixer_said)
-				fprintf(stderr, "t150d: wheel %04x:%04x is "
-				    "attached, and -w cannot drive it yet\n",
-				    (unsigned int)w->vid,
-				    (unsigned int)w->pid);
-			h->no_mixer_said = 1;
-			CFRelease(h->devices);
-			h->devices = NULL;
-			continue;
-		}
-		/*
-		 * Before anything is written, since every packet below is
-		 * this wheel's. The session reads the backend's copy on its
-		 * own thread: with a writer that is another thread, which is
-		 * why a writer is never given a wheel it could switch to, and
-		 * without one this runs on the session's thread.
-		 */
-		h->wheel = w;
-		if (h->be != NULL && h->be->wheel != w)
-			h->be->wheel = w;
-		break;
-	}
-	if (h->devices == NULL)
+	if ((h->devices = find_wheels(h)) == NULL)
 		return boot_switch_if_present(h);
 	n = CFSetGetCount(h->devices);
-
 	if ((items = calloc((size_t)n, sizeof(*items))) == NULL) {
 		CFRelease(h->devices);
 		h->devices = NULL;
 		return -1;
 	}
 	CFSetGetValues(h->devices, items);
-	h->dev = (IOHIDDeviceRef)items[0];
+
+	/*
+	 * The first wheel of the list among those found. One out of reach is
+	 * matched anyway, so that a person who plugged it in hears why nothing
+	 * happens rather than nothing at all.
+	 */
+	best = h->nwheels;
+	for (k = 0; k < n; k++) {
+		size_t w = wheel_index(h, (IOHIDDeviceRef)items[k]);
+
+		if (w >= h->nwheels)
+			continue;
+		if (h->no_mixer && h->wheels[w]->host_mixer) {
+			if (h->verbose && !h->no_mixer_said)
+				fprintf(stderr, "t150d: wheel %04x:%04x is "
+				    "attached, and -w cannot drive it yet\n",
+				    (unsigned int)h->wheels[w]->vid,
+				    (unsigned int)h->wheels[w]->pid);
+			h->no_mixer_said = 1;
+			continue;
+		}
+		if (w < best) {
+			best = w;
+			h->dev = (IOHIDDeviceRef)items[k];
+		}
+	}
 	free(items);
+	if (best == h->nwheels) {
+		CFRelease(h->devices);
+		h->devices = NULL;
+		return boot_switch_if_present(h);
+	}
+
+	/*
+	 * Before anything is written, since every packet below is this
+	 * wheel's. The session reads the backend's copy on its own thread:
+	 * with a writer that is another thread, which is why a writer is never
+	 * given a wheel it could switch to, and without one this runs on the
+	 * session's thread.
+	 */
+	h->wheel = h->wheels[best];
+	if (h->be != NULL && h->be->wheel != h->wheel)
+		h->be->wheel = h->wheel;
 
 	/*
 	 * kIOHIDOptionsTypeNone, never kIOHIDOptionsTypeSeizeDevice. Seizing

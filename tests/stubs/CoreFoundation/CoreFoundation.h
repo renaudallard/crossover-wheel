@@ -75,6 +75,22 @@ CFTypeID CFArrayGetTypeID(void);
 CFTypeID CFDictionaryGetTypeID(void);
 CFIndex CFArrayGetCount(CFArrayRef);
 const void *CFArrayGetValueAtIndex(CFArrayRef, CFIndex);
+
+/* CFArray.h: the callbacks an array is created with, and the creator. */
+typedef const void *(*CFArrayRetainCallBack)(CFAllocatorRef, const void *);
+typedef void (*CFArrayReleaseCallBack)(CFAllocatorRef, const void *);
+typedef CFStringRef (*CFArrayCopyDescriptionCallBack)(const void *);
+typedef Boolean (*CFArrayEqualCallBack)(const void *, const void *);
+typedef struct {
+	CFIndex				version;
+	CFArrayRetainCallBack		retain;
+	CFArrayReleaseCallBack		release;
+	CFArrayCopyDescriptionCallBack	copyDescription;
+	CFArrayEqualCallBack		equal;
+} CFArrayCallBacks;
+extern const CFArrayCallBacks kCFTypeArrayCallBacks;
+CFArrayRef CFArrayCreate(CFAllocatorRef, const void **, CFIndex,
+    const CFArrayCallBacks *);
 CFIndex CFDataGetLength(CFDataRef);
 const uint8_t *CFDataGetBytePtr(CFDataRef);
 CFRunLoopRef CFRunLoopGetCurrent(void);

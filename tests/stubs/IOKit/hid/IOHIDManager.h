@@ -48,6 +48,7 @@ IOHIDManagerRef IOHIDManagerCreate(CFAllocatorRef, IOOptionBits);
 IOReturn IOHIDManagerOpen(IOHIDManagerRef, IOOptionBits);
 IOReturn IOHIDManagerClose(IOHIDManagerRef, IOOptionBits);
 void IOHIDManagerSetDeviceMatching(IOHIDManagerRef, CFMutableDictionaryRef);
+void IOHIDManagerSetDeviceMatchingMultiple(IOHIDManagerRef, CFArrayRef);
 void IOHIDManagerScheduleWithRunLoop(IOHIDManagerRef, CFRunLoopRef, CFStringRef);
 void IOHIDManagerUnscheduleFromRunLoop(IOHIDManagerRef, CFRunLoopRef, CFStringRef);
 CFSetRef IOHIDManagerCopyDevices(IOHIDManagerRef);
