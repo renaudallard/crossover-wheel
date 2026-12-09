@@ -6,8 +6,9 @@
  * no T150 is, at either of its ids, and tests/daemon_check.c drives the
  * session through it, but no G923 has been near it. What a real one still
  * needs is in RESEARCH.md G3: its switch out of PlayStation mode (G2), the
- * report framing macOS wants, the proxy recognising it, and a write queue
- * that knows its packets before -w will take it.
+ * report framing macOS wants, the proxy recognising it, and before -w will
+ * take it, a write queue that knows its packets and a way to change the
+ * session's wheel from the writer's thread: see t150_backend_hid.
  *
  * The packets are the classic Logitech commands RESEARCH.md G8 reads out of
  * new-lg4ff. The code is this project's own, and so are the scales: how a

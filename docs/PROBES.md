@@ -541,7 +541,7 @@ something else is wrong.
 | --- | --- |
 | The three lines above | The backend found the wheel and opened it. |
 | `no wheel yet, will keep looking` | Not an error. It is absent, or still at the boot id. Run `probe_intr -I` and it is picked up within half a second. |
-| `cannot open the wheel: ...` with `something has seized it` | Another process holds the wheel exclusively. Nothing in this project does that; find what does. |
+| `cannot open the wheel 044f:b677: ...` with `something has seized it` | Another process holds the wheel exclusively. Nothing in this project does that; find what does. |
 | The wheel vanishes from CrossOver when the daemon starts | Stop. The non-seizing open is the assumption the whole design rests on, and it has failed. |
 
 **Nothing moves, and that is correct.** The daemon opens the wheel's input

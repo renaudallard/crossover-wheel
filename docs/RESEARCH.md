@@ -3226,9 +3226,11 @@ descriptor when a wheel at `046d:c266` is on the bus and no T150 is, at
 either of its ids, and a swap of wheels under a session reaches it as a
 re-acquire. With `-w` it drives only the T150. Still missing are
 the boot switch of G2, the report framing on macOS, the proxy recognising
-`046d:c266`, and a write queue that knows the classic packets: until then
-`-w` leaves such a wheel alone, because the queue reorders a reload ahead of
-a stop. The wire direction of a positive force, which way a byte above `0x80`
+`046d:c266`, and a write queue that knows the classic packets. Until then
+`-w` leaves such a wheel alone, for two reasons: the queue reorders a reload
+ahead of a stop, and with a writer the wheel is chosen on the writer's thread
+while the session reads it on its own, so a writer is given one wheel that
+never changes. Teaching the queue the packets lifts only the first. The wire direction of a positive force, which way a byte above `0x80`
 turns the rim, is not known from any source read here and needs the wheel.
 
 > new-lg4ff `hid-lg4ff.c:89` (`DEFAULT_TIMER_PERIOD 2`), `:516-617`

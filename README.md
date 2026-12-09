@@ -1214,9 +1214,9 @@ records what its two editions need, and why they need different work. The
 daemon already picks a G923 off the bus once it is at `046d:c266`, preferring
 a T150 when both are there as it looks, and drives it through a host mixer.
 But nothing switches it there from the `046d:c267` it comes up as, the proxy
-does not recognise it, `-w` leaves it alone, and the menu bar app always runs
-the daemon with `-w`, so only a daemon started by hand without it would pick
-one. No G923 has been near any of this.
+does not recognise it, `-w` drives only a T150, and the menu bar app always
+runs the daemon with `-w`, so only a daemon started by hand without it would
+pick one. No G923 has been near any of this.
 
 In the bottle, DirectInput 8 games and SDL games both count: SDL implements
 Windows force feedback over DirectInput 8, so the same proxy serves both, as

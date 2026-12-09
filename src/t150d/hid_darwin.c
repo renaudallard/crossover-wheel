@@ -84,8 +84,8 @@ struct hid_be {
 	 */
 	int		 last_boot;
 	/*
-	 * The wheels this may drive, in order of preference, and the one it
-	 * found last, which is the one acquire() and the replug check look
+	 * The wheels this may drive, in order of preference, which acquire()
+	 * looks for, and the one it found last, which the replug check looks
 	 * for and whose packets every write uses.
 	 */
 	const struct t150_wheel *const *wheels;
