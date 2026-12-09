@@ -651,6 +651,50 @@ not stop on its own.
 
 ---
 
+## The Logitech G923: what its first session has to measure
+
+None of this has been run. The daemon already switches a PlayStation G923,
+picks it off the bus and drives it through its host mixer, but four of the
+things that code assumes are guesses until a wheel answers them
+(RESEARCH.md G6). Run these first, in order, with nothing else holding the
+wheel, and hold the rim lightly through step 4.
+
+```sh
+# 1. What macOS publishes for it as it comes up, in PlayStation mode.
+./build/bin/probe_hid -v 0x046d -p 0xc267 -o g923-ps
+
+# 2. The switch out of PlayStation mode, report 0x30 (RESEARCH.md G2).
+#    probe_setreport does not put a report id at the front of the payload,
+#    and hidapi does, so this sends it the way hidapi would. If nothing
+#    happens, try the other way: -i 0x30 -x "f8 09 07 01 01 00 00".
+./build/bin/probe_setreport -v 0x046d -p 0xc267 -i 0x30 \
+    -x "30 f8 09 07 01 01 00 00"
+
+# 3. What it comes back as, a few seconds later.
+./build/bin/probe_hid -v 0x046d -p 0xc266 -o g923
+
+# 4. A quarter of full force on the constant slot, then the slot stopped.
+#    0x80 is no force, so 0xa0 pushes one way.
+./build/bin/probe_setreport -v 0x046d -p 0xc266 -x "11 00 a0 00 00 00 00"
+./build/bin/probe_setreport -v 0x046d -p 0xc266 -x "13 00 00 00 00 00 00"
+```
+
+What each answers, and where the answer goes:
+
+| Step | Question | If the answer is not the expected one |
+| --- | --- | --- |
+| 1 | Does macOS see it at all without Logitech's software, and as what? | Nothing else here can work. Record what it is seen as. |
+| 2 | Does the switch work, and which way of framing a numbered report does macOS want? | The daemon sends it the first way (`report_switch` in `hid_darwin.c`). If only the second works, that function and `raw_write` change together. |
+| 3 | Does it come back at `046d:c266`, and does its descriptor number its output report? | A report id item (`85 xx`) before the output item (`91`) in `g923/` means `out_report_id` in `wheel_g923.c` is that id, not 0, and step 4 needs `-i xx -x "xx 11 00 a0 ..."`. |
+| 4 | Does the classic constant force move the rim, and **which way does `0xa0` turn it**? | Record the direction: it decides whether the mixer's force byte has to be mirrored. If nothing moves, check step 3's descriptor before anything else. |
+
+Then the daemon, from a shell and **without `-w`**, which still drives only a
+T150: `./build/bin/t150d -v`. With the wheel plugged in from cold it should
+say it switched a wheel out of boot mode, then `wheel 046d:c266 open`. A game
+in the bottle with `T150_LOG` set should then log `wrapped the wheel`.
+
+---
+
 ## What the answers decide
 
 Struck through where the wheel has already answered.

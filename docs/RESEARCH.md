@@ -3304,7 +3304,8 @@ weakens its label, but nothing read here settles it.
 > names. TF4ALL `src/TrueforceForAll.Core/WheelDiscovery.cs:42-49` and
 > `UsbPcapFfbTap.cs:1190`.
 
-**G6. Open. Only a G923 on a Mac can answer these.**
+**G6. Open. Only a G923 on a Mac can answer these.** PROBES.md has the
+commands for a first session, in the order to run them.
 
 1. Does macOS enumerate either edition as a HID game controller with no
    Logitech software installed, and at which product id? CrossWheel's claim

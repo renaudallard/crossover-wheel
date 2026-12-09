@@ -30,11 +30,16 @@
 #include <unistd.h>
 
 #include "common.h"
+#include "t150/g923.h"
 #include "t150/t150.h"
 
 static const char *
 pid_meaning(long vid, long pid)
 {
+	if (vid == (long)G923_VID && pid == (long)G923_PID_PS)
+		return "  <- G923 PlayStation mode, needs report 0x30";
+	if (vid == (long)G923_VID && pid == (long)G923_PID)
+		return "  <- G923 native mode";
 	if (vid != (long)T150_VID)
 		return "";
 	if (pid == (long)T150_PID_BOOT)
