@@ -4066,6 +4066,21 @@ test_g923_constant(void)
 	expect_log("the device gain is applied by the mixer",
 	    "write 7: 1c 00 60 00 00 00 00\n");
 
+	/*
+	 * A gain the wheel did not take is not remembered, as on the T150:
+	 * the next pass, which states every slot because the failure left
+	 * the mixer knowing nothing, is at the half gain set above, -2500.
+	 */
+	write_fails = 1;
+	g_setting(T150_OP_SET_GAIN, T150_DI_MAX, 35, T150_OP_ERROR,
+	    T150_ERR_DEVICE_IO);
+	write_fails = 0;
+	if (gsess.gain != 5000)
+		fail("a gain the wheel refused was remembered");
+	(void)t150_session_tick(&gsess, 38);
+	expect_log("the refused gain left the force where it was",
+	    "write 7: 11 00 60 00 00 00 00\n" G_SLOTS_QUIET);
+
 	g_frame(T150_OP_EFFECT_STOP, &slot0, 1, 40, T150_OP_OK, T150_ERR_NONE);
 	expect_log("a stop takes the force off",
 	    "write 7: 1c 00 80 00 00 00 00\n");

@@ -1439,7 +1439,7 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 {
 	const struct t150_wheel *wh = s->be->wheel;
 	struct t150_wire seq[T150_SEQ_MAX];
-	uint32_t v;
+	uint32_t v, was;
 
 	if (len < 4) {
 		reply_err(rep, T150_ERR_BAD_FRAME);
@@ -1457,6 +1457,22 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 			return;
 		}
 		v = v > (uint32_t)T150_DI_MAX ? (uint32_t)T150_DI_MAX : v;
+		was = s->gain;
+		/*
+		 * A wheel whose gain the host mixer applies hears of it only
+		 * through a pass, so this pass is the write. A refused one
+		 * leaves the gain as it was, exactly as a refused write on the
+		 * wire does above, and the forgotten mixer states every slot
+		 * at that gain when the wheel takes writes again.
+		 */
+		if (wh->gain == NULL && host_mixer(s)) {
+			s->gain = v;
+			if (mix_pass(s) != 0) {
+				s->gain = was;
+				reply_err(rep, T150_ERR_DEVICE_IO);
+				return;
+			}
+		}
 		/*
 		 * Said, because this is the one thing a game can do that
 		 * silences every force on the wheel while leaving a log that
@@ -1470,7 +1486,7 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		 * every frame, and the value the session already holds is what
 		 * says whether this one is news.
 		 */
-		if (s->verbose && s->gain != v)
+		if (s->verbose && was != v)
 			fprintf(stderr, "t150d: the game set the device gain "
 			    "to %u of %u\n", v, (unsigned int)T150_DI_MAX);
 		/*
@@ -1478,15 +1494,6 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		 * can put it back. See session_apply_settings.
 		 */
 		s->gain = v;
-		/*
-		 * A wheel whose gain the host mixer applies hears of it only
-		 * through a pass, so this is the write, and its answer is the
-		 * one a gain on the wire would have given.
-		 */
-		if (wh->gain == NULL && host_mixer(s) && mix_pass(s) != 0) {
-			reply_err(rep, T150_ERR_DEVICE_IO);
-			return;
-		}
 		break;
 	case T150_OP_SET_RANGE:
 		/*
