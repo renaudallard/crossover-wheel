@@ -186,7 +186,12 @@ jobs:
           WINEDEBUG: -all
         run: |
           wineboot -i
-          wineserver -w
+          # Debian's wine packaging stopped shipping /usr/bin/wineserver
+          # in 10.0~repack-12, which ubuntu-latest installs: it is only in
+          # Wine's own library directory now.
+          ws=$(command -v wineserver ||
+              echo /usr/lib/x86_64-linux-gnu/wine/wineserver)
+          "$ws" -w
           sys="$WINEPREFIX/drive_c/windows/system32"
           builtin=$(find /usr/lib -path '*x86_64-windows/dinput8.dll' |
               head -n 1)
