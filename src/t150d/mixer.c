@@ -587,7 +587,7 @@ t150_mix_pass(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
 			continue;
 		for (i = T150_MIX_CONSTANT + 1; i < T150_MIX_SLOTS; i++) {
 			if (m->owner[i] == 0 && !freed[i]) {
-				m->owner[i] = (uint8_t)(ef->slot + 1u);
+				m->owner[i] = (uint16_t)(ef->slot + 1u);
 				src[i] = k;
 				break;
 			}

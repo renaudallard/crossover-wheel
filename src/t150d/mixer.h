@@ -68,10 +68,11 @@ struct t150_mix {
 	uint8_t		 known[T150_MIX_SLOTS];
 	/*
 	 * Which effect holds each condition slot, as its own slot number plus
-	 * one, 0 for none. A condition keeps its wire slot for as long as it
-	 * runs, so stopping one never moves another.
+	 * one, 0 for none, so wider than a slot number: every one of those
+	 * has to be told apart from none. A condition keeps its wire slot for
+	 * as long as it runs, so stopping one never moves another.
 	 */
-	uint8_t		 owner[T150_MIX_SLOTS];
+	uint16_t	 owner[T150_MIX_SLOTS];
 	/*
 	 * Whether the last pass left work for the next one: a slot it stopped
 	 * so that it could be loaded, a condition waiting for a slot that pass

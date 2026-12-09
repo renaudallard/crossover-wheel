@@ -637,6 +637,27 @@ test_condition_slots(void)
 			fail("the waiting condition took no freed slot");
 	}
 
+	/*
+	 * The highest slot number is an owner like any other, not none: a
+	 * condition in slot 255 keeps its wire slot, so a second condition
+	 * does not take it.
+	 */
+	{
+		struct t150_effect hi = condition(T150_EFFECT_DAMPER, 255,
+		    5000, 10000);
+		struct t150_effect lo = condition(T150_EFFECT_DAMPER, 3,
+		    5000, 10000);
+		struct t150_mix_effect two[2] = { { &hi, 0, 0 }, { &lo, 0, 0 } };
+
+		fresh(&m);
+		(void)t150_mix_pass(&m, two, 1, T150_DI_MAX, 0, out,
+		    T150_MIX_SLOTS);
+		got = t150_mix_pass(&m, two, 2, T150_DI_MAX, 2, out,
+		    T150_MIX_SLOTS);
+		if (got != 1 || out[0].buf[0] != 0x41)
+			fail("slot 255 lost its wire slot to another effect");
+	}
+
 	/* A pass with no room for everything owes the rest. */
 	t150_mix_forget(&m);
 	(void)t150_mix_pass(&m, fx, 1, T150_DI_MAX, 0, out, 1);
