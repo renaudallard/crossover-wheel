@@ -3224,18 +3224,16 @@ replug, a failed write, a refused stop, a reset and stops inherited by a
 displacing session, as it does the T150's. The macOS backend picks that
 descriptor when a wheel at `046d:c266` is on the bus and no T150 is, at
 either of its ids, and a swap of wheels under a session reaches it as a
-re-acquire. With `-w` it drives only the T150. A G923 found at `046d:c267`
-is switched with G2's report 0x30 through IOHID, the buffer beginning with the
-id as hidapi's macOS `set_report` sends a numbered report, and the proxy wraps
-a wheel at `046d:c266` under an instance GUID of its own. Still missing are
-the report framing on macOS for the classic commands, and a write queue that
-knows the classic packets. Until then
-`-w` leaves such a wheel alone, for two reasons: the queue reorders a reload
-ahead of a stop, and with a writer the wheel is chosen on the writer's thread
-while the session reads it on its own, so a writer is given one wheel that
-never changes. Teaching the queue the packets lifts only the first. The wire
-direction of a positive force, which way a byte above `0x80`
-turns the rim, is not known from any source read here and needs the wheel.
+re-acquire. A G923 found at `046d:c267` is switched with G2's report 0x30
+through IOHID, the buffer beginning with the id as hidapi's macOS
+`set_report` sends a numbered report, and the proxy wraps a wheel at
+`046d:c266` under an instance GUID of its own. With `-w` the write queue
+merges the classic commands by a rule of their own, which keeps a reload
+behind the stop before it, and a wheel the writer finds is only proposed:
+the session's thread adopts it, and until then the writer drops what was
+queued for the old wheel and refuses more. What no source settles is in
+G6: the framing of the classic commands on macOS, and which way a constant
+force byte above `0x80` turns the rim.
 
 > new-lg4ff `hid-lg4ff.c:89` (`DEFAULT_TIMER_PERIOD 2`), `:516-617`
 > (`lg4ff_update_slot`, the opcodes and the per slot constant byte),

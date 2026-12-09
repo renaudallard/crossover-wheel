@@ -1213,10 +1213,10 @@ does not work yet: section G of [`docs/RESEARCH.md`](docs/RESEARCH.md)
 records what its two editions need, and why they need different work. The
 daemon switches a G923 from the `046d:c267` it comes up as to `046d:c266`,
 picks it off the bus there, preferring a T150 when both are there as it
-looks, and drives it through a host mixer, and the proxy wraps it. But `-w`
-drives only a T150, and the menu bar app always runs the daemon with `-w`, so
-only a daemon started by hand without it would pick one. No G923 has been
-near any of this.
+looks, and drives it through a host mixer, with or without `-w`, so the menu
+bar app drives one too, and the proxy wraps it. No G923 has been near any of
+this, so whether it works is the first thing its owner will find out:
+[PROBES.md](docs/PROBES.md) has the measurements to start with.
 
 In the bottle, DirectInput 8 games and SDL games both count: SDL implements
 Windows force feedback over DirectInput 8, so the same proxy serves both, as

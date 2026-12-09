@@ -277,8 +277,8 @@ struct t150_wheel {
 	 * that the session keeps each slot's play state itself and has
 	 * mixer.c put the sum on the wheel, rather than uploading effects for
 	 * the wheel to render the way the T150 is given them. The writer
-	 * thread's queue does not know such a wheel's packets, so -w leaves
-	 * it alone: see t150_backend_hid.
+	 * thread's queue merges such a wheel's packets by a rule of their
+	 * own: see t150_wq_push.
 	 */
 	uint8_t		 host_mixer;
 	/* Stop everything an inherited wheel may still be rendering. */

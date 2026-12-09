@@ -92,13 +92,17 @@ struct hid_be {
 	size_t		 nwheels;
 	const struct t150_wheel *wheel;
 	/*
-	 * With a writer, the one wheel it may drive, NULL without one: see
-	 * t150_backend_hid. Set before the first acquire, which runs before
-	 * the writer exists. And whether finding another anyway has been said,
-	 * which it is once.
+	 * Whether acquire runs on the writer's thread, which it does from the
+	 * writer's start on, so a wheel it finds there is only proposed: the
+	 * session reads be->wheel on its own thread, so that thread adopts it,
+	 * in hid_tick. Until it has, swap_pending is set, the queue is held
+	 * empty and every push is refused, because whatever the session sends
+	 * meanwhile is built for the wheel that went. proposed and
+	 * swap_pending are under mtx; writer is set before the writer starts.
 	 */
-	const struct t150_wheel *only;
-	int		 only_said;
+	int		 writer;
+	int		 swap_pending;
+	const struct t150_wheel *proposed;
 	/*
 	 * A preferred wheel switched out of boot mode and on its way back:
 	 * until when a wheel after it in the list is held off, 0 for no wait,
@@ -492,7 +496,7 @@ boot_switch_before(struct hid_be *h, size_t before)
 	for (i = 0; i < before; i++) {
 		const struct t150_wheel *w = h->wheels[i];
 
-		if (w->boot_pid == 0 || (h->only != NULL && w != h->only))
+		if (w->boot_pid == 0)
 			continue;
 		if (boot_switch_one(h, w) != T150_BOOT_SENT)
 			continue;
@@ -626,15 +630,6 @@ acquire(struct hid_be *h)
 
 		if (w >= h->nwheels)
 			continue;
-		if (h->only != NULL && h->wheels[w] != h->only) {
-			if (h->verbose && !h->only_said)
-				fprintf(stderr, "t150d: wheel %04x:%04x is "
-				    "attached, and -w cannot drive it yet\n",
-				    (unsigned int)h->wheels[w]->vid,
-				    (unsigned int)h->wheels[w]->pid);
-			h->only_said = 1;
-			continue;
-		}
 		if (w < best) {
 			best = w;
 			h->dev = (IOHIDDeviceRef)items[k];
@@ -696,13 +691,23 @@ acquire(struct hid_be *h)
 	 * Only once it is open, so the wheel never changes without the epoch
 	 * bump below that tells the session, and before anything is written,
 	 * since every packet below is this wheel's. The session reads the
-	 * backend's copy on its own thread: with a writer that is another
-	 * thread, which is why a writer is never given a wheel it could switch
-	 * to, and without one this runs on the session's thread.
+	 * backend's copy on its own thread. Without a writer this is that
+	 * thread, and the copy changes here. With one it is proposed, and
+	 * what is waiting for the old wheel goes: see writer.
 	 */
-	h->wheel = h->wheels[best];
-	if (h->be != NULL && h->be->wheel != h->wheel)
-		h->be->wheel = h->wheel;
+	if (h->wheels[best] != h->wheel) {
+		h->wheel = h->wheels[best];
+		if (h->writer) {
+			pthread_mutex_lock(&h->mtx);
+			h->proposed = h->wheel;
+			h->swap_pending = 1;
+			t150_wq_clear(&h->q);
+			t150_wq_classic(&h->q, h->wheel->host_mixer);
+			pthread_mutex_unlock(&h->mtx);
+		} else if (h->be != NULL) {
+			h->be->wheel = h->wheel;
+		}
+	}
 
 	/*
 	 * The wheel keeps whatever it was last told, and the input open
@@ -1120,6 +1125,11 @@ queue_push(struct hid_be *h, const uint8_t *buf, size_t len)
 	int r, first;
 
 	pthread_mutex_lock(&h->mtx);
+	/* Built for a wheel that has gone: see writer. */
+	if (h->swap_pending) {
+		pthread_mutex_unlock(&h->mtx);
+		return -1;
+	}
 	was = h->q.dropped;
 	r = t150_wq_push(&h->q, buf, len);
 	first = was == 0 && h->q.dropped != 0;
@@ -1279,6 +1289,20 @@ hid_tick(void *priv, uint64_t now_ms)
 	(void)now_ms;	/* the backend keeps its own monotonic clock */
 
 	/*
+	 * A wheel the writer found is adopted here, on the session's thread,
+	 * which ticks next and starts again for it. See writer.
+	 */
+	if (h->writer) {
+		pthread_mutex_lock(&h->mtx);
+		if (h->swap_pending) {
+			if (h->be != NULL)
+				h->be->wheel = h->proposed;
+			h->swap_pending = 0;
+		}
+		pthread_mutex_unlock(&h->mtx);
+	}
+
+	/*
 	 * The session ticks next and reconciles with the epoch a swap moved,
 	 * so what it writes from here on is built for the wheel there is.
 	 */
@@ -1384,31 +1408,10 @@ t150_backend_hid(struct t150_backend *be,
 	/*
 	 * All before the first acquire, which reads them. The session is
 	 * given a wheel until one is found, so it always has one.
-	 *
-	 * A writer drives one wheel and only that one, the first without a
-	 * host mixer, for two reasons. Its queue merges packets by the T150's
-	 * opcodes, and a host mixer's slot commands are not those: a condition
-	 * slot loaded, stopped and loaded again comes out loaded and stopped,
-	 * because the second load merges into the first one, ahead of the
-	 * stop. And acquire runs on the writer's thread while the session
-	 * reads be->wheel on its own, so a wheel that could change would be
-	 * changed under it. With one wheel, it never changes.
 	 */
 	h->wheels = wheels;
 	h->nwheels = nwheels;
-	if (threaded) {
-		for (i = 0; i < nwheels && wheels[i]->host_mixer; i++)
-			continue;
-		if (i == nwheels) {
-			if (verbose)
-				fprintf(stderr, "t150d: -w cannot drive any of "
-				    "these wheels yet\n");
-			free(h);
-			return -1;
-		}
-		h->only = wheels[i];
-	}
-	h->wheel = h->only != NULL ? h->only : wheels[0];
+	h->wheel = wheels[0];
 	be->wheel = h->wheel;
 	/*
 	 * Not any outcome, so the first of every kind is said. calloc's 0
@@ -1451,6 +1454,14 @@ t150_backend_hid(struct t150_backend *be,
 		 * and that is not set until the thread is really running.
 		 */
 		t150_wq_init(&h->q);
+		/*
+		 * The first acquire ran on this thread, before the writer, and
+		 * set be->wheel itself. The queue learns which wheel its
+		 * packets are for here, and from the writer's start on every
+		 * wheel found is proposed instead.
+		 */
+		t150_wq_classic(&h->q, h->wheel->host_mixer);
+		h->writer = 1;
 		if (pthread_mutex_init(&h->mtx, NULL) != 0) {
 			hid_close(h);
 			return -1;
