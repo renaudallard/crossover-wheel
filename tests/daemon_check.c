@@ -4119,9 +4119,10 @@ test_g923_periodic_and_ramp(void)
 	    "write 7: 1c 00 4d 00 00 00 00\n");
 
 	/*
-	 * Restarted in its low half with no pass in between, it starts again
-	 * on its high half, and nothing of the old phase goes out first: the
-	 * wheel holds the low half, so the restart is the one packet 0xb3.
+	 * Restarted in its low half, it starts again on its high half, 0xb3.
+	 * The old phase here is the low half the wheel already holds, so this
+	 * cannot show whether a pass at the old start went first; the restart
+	 * at 215 below is the one that does.
 	 */
 	g_start(2, 160);
 	expect_log("a restart is one pass at the new start",
@@ -4279,6 +4280,21 @@ test_g923_sleeps_when_nothing_changes(void)
 	if (wait <= T150_MIX_PERIOD_MS)
 		fail("an attack that had ended kept the session waking");
 
+	/* A 300 ms constant wakes the session at its end, and stops. */
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	ef.duration = 300000;
+	g_upload(&ef, 0);
+	g_start(0, 0);
+	drain_log();
+	g_frame(T150_OP_KEEPALIVE, NULL, 0, 200, T150_OP_OK, T150_ERR_NONE);
+	if (t150_session_tick(&gsess, 210) != 90)
+		fail("a finite constant did not wake the session at its end");
+	(void)t150_session_tick(&gsess, 300);
+	expect_log("the finite constant ends on time",
+	    "write 7: 1c 00 80 00 00 00 00\n");
+
 	/* A start delay: no wake before it ends, and one when it does. */
 	g_reset();
 	g_hello(0);
@@ -4433,6 +4449,33 @@ test_g923_release_paths(void)
 	    "write 7: 11 00 80 00 00 00 00\n" G_SLOTS_QUIET);
 	if (next.slots[0].used)
 		fail("an inherited stop, once paid, kept its slot");
+}
+
+/*
+ * A packet the backend dropped: a client that is here gets every slot stated
+ * again, and a session whose client has gone writes nothing.
+ */
+static void
+test_g923_lost_packet(void)
+{
+	struct t150_effect ef;
+
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	g_upload(&ef, 0);
+	g_start(0, 0);
+	drain_log();
+	atomic_fetch_add(&gbe.lost, 1);
+	(void)t150_session_tick(&gsess, 10);
+	expect_log("a lost packet restates every slot",
+	    "write 7: 11 00 c0 00 00 00 00\n" G_SLOTS_QUIET);
+
+	t150_session_end(&gsess, "the client went");
+	drain_log();
+	atomic_fetch_add(&gbe.lost, 1);
+	(void)t150_session_tick(&gsess, 20);
+	expect_log("an idle session writes nothing for a lost packet", "");
 }
 
 static void
@@ -4691,6 +4734,7 @@ main(void)
 	test_g923_spring_survives_a_replug();
 	test_g923_idle_session_leaves_a_replug_alone();
 	test_g923_release_paths();
+	test_g923_lost_packet();
 	test_g923_failed_pass();
 	test_a_range_outside_the_bounds_is_refused();
 	test_a_parked_slot_is_taught_only_when_the_game_returns();

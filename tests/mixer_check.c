@@ -658,11 +658,22 @@ test_condition_slots(void)
 			fail("slot 255 lost its wire slot to another effect");
 	}
 
-	/* A pass with no room for everything owes the rest. */
-	t150_mix_forget(&m);
-	(void)t150_mix_pass(&m, fx, 1, T150_DI_MAX, 0, out, 1);
-	if (!m.pending)
-		fail("a pass that ran out of room did not say so");
+	/*
+	 * A pass with no room for everything owes the rest. Both slots here
+	 * are known, so nothing else in the pass defers anything: the constant
+	 * moves and the spring goes into a slot known to be stopped, and with
+	 * room for one the spring is what is owed.
+	 */
+	{
+		struct t150_effect c = constant(5000, 9000);
+		struct t150_mix_effect both[2] = { { &c, 0, 0 }, { &sp, 0, 0 } };
+
+		fresh(&m);
+		if (t150_mix_pass(&m, both, 2, T150_DI_MAX, 0, out, 1) != 1)
+			fail("a pass with room for one wrote more or nothing");
+		if (!m.pending)
+			fail("a pass that ran out of room did not say so");
+	}
 }
 
 static void
