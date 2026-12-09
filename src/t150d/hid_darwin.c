@@ -968,6 +968,7 @@ hid_write(void *priv, const uint8_t *buf, size_t len)
 		return queue_push(h, buf, len);
 
 	if (h->dev == NULL) {
+		const struct t150_wheel *was = h->wheel;
 		uint64_t now = mono_ms();
 
 		/* Rate limited, so a busy game cannot turn this into a spin. */
@@ -975,6 +976,14 @@ hid_write(void *priv, const uint8_t *buf, size_t len)
 			return -1;
 		h->next_scan_ms = now + RESCAN_MS;
 		if (acquire(h) != 0)
+			return -1;
+		/*
+		 * Not to a different wheel. The packet was built for the one
+		 * that went away, and the one found in its place has just been
+		 * scrubbed: the session hears of the swap from the epoch on its
+		 * next tick and builds this wheel's packets then.
+		 */
+		if (h->wheel != was)
 			return -1;
 	}
 
