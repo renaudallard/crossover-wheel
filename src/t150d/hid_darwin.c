@@ -307,16 +307,16 @@ acq_write(struct hid_be *h, struct acq_writes *aw, const uint8_t *buf,
 }
 
 /*
- * No wheel at the firmware id. It may still be sitting at the boot id, which
+ * A wheel not at its firmware id may still be sitting at its boot id, which
  * is where every replug and every wake leaves it, so switch it and let the
  * next scan find it. Until this existed a wheel unplugged during a game never
  * came back on its own however correctly the daemon noticed it had gone: the
  * person driving had to run t150boot by hand, mid race.
  *
- * Always returns -1. The wheel is not usable yet either way, and the rescan
- * timer decides when to look again.
+ * Returns what the switch found, T150_BOOT_SENT when a wheel took it and is
+ * on its way back.
  */
-static void
+static enum t150_boot_result
 boot_switch_one(struct hid_be *h, const struct t150_wheel *w)
 {
 	enum t150_boot_result r;
@@ -342,25 +342,43 @@ boot_switch_one(struct hid_be *h, const struct t150_wheel *w)
 			fprintf(stderr, "t150d: boot mode: %s\n",
 			    t150_boot_result_str(r));
 	}
+
+	return r;
 }
 
 /*
- * Every wheel that has a boot mode, so whichever of them is sitting in it
- * gets switched. A wheel that comes up ready has no boot mode to be found
- * in, and one out of reach is not switched into reach.
+ * Every wheel before the before'th in the list that has a boot mode, so
+ * whichever of them is sitting in it gets switched. A wheel that comes up
+ * ready has no boot mode to be found in, and one out of reach is not
+ * switched into reach. Returns 1 when one took the switch.
  */
 static int
-boot_switch_if_present(struct hid_be *h)
+boot_switch_before(struct hid_be *h, size_t before)
 {
 	size_t i;
+	int sent = 0;
 
-	for (i = 0; i < h->nwheels; i++) {
+	for (i = 0; i < before; i++) {
 		const struct t150_wheel *w = h->wheels[i];
 
 		if (w->boot_pid == 0 || (h->only != NULL && w != h->only))
 			continue;
-		boot_switch_one(h, w);
+		if (boot_switch_one(h, w) == T150_BOOT_SENT)
+			sent = 1;
 	}
+
+	return sent;
+}
+
+/*
+ * No wheel at its firmware id: any of them in boot mode is switched, and
+ * the rescan timer decides when to look again. Always -1, since the wheel
+ * is not usable yet either way.
+ */
+static int
+boot_switch_if_present(struct hid_be *h)
+{
+	(void)boot_switch_before(h, h->nwheels);
 
 	return -1;
 }
@@ -509,6 +527,20 @@ acquire(struct hid_be *h)
 		CFRelease(h->devices);
 		h->devices = NULL;
 		return boot_switch_if_present(h);
+	}
+
+	/*
+	 * A wheel ahead of this one in the list, sitting at its boot id, wins
+	 * over this one at its firmware id: it is switched, and the next scan
+	 * finds it ready. Without this a T150 replugged beside a G923 came
+	 * back as the G923, and the T150 was never switched at all, because
+	 * the boot switch ran only when no wheel was found.
+	 */
+	if (boot_switch_before(h, best)) {
+		h->dev = NULL;
+		CFRelease(h->devices);
+		h->devices = NULL;
+		return -1;
 	}
 
 	/*
