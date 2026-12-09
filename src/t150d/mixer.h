@@ -72,6 +72,13 @@ struct t150_mix {
 	 * runs, so stopping one never moves another.
 	 */
 	uint8_t		 owner[T150_MIX_SLOTS];
+	/*
+	 * Whether the last pass left work for the next one: a slot it stopped
+	 * so that it could be loaded, a condition waiting for a slot that pass
+	 * freed, or packets it had no room for. Nothing about the effects says
+	 * so, so a caller deciding when to pass again has to ask this.
+	 */
+	uint8_t		 pending;
 };
 
 /*
@@ -102,6 +109,15 @@ int32_t	t150_mix_level(const struct t150_mix_effect *fx, uint64_t now_ms);
  * and not past its duration times its iterations.
  */
 int	t150_mix_running(const struct t150_mix_effect *fx, uint64_t now_ms);
+
+/*
+ * The next moment at or after now_ms when what an effect contributes can
+ * change: now_ms itself while it changes continuously, as a periodic, a
+ * ramp, an attack or a fade does, otherwise when its start delay runs out,
+ * its fade begins, its next iteration starts its envelope again, or it ends.
+ * UINT64_MAX when nothing about it will change again.
+ */
+uint64_t t150_mix_next(const struct t150_mix_effect *fx, uint64_t now_ms);
 
 /*
  * One pass. Sums every running constant, ramp and periodic into slot 0,

@@ -113,6 +113,65 @@ t150_mix_running(const struct t150_mix_effect *fx, uint64_t now_ms)
 	return when(fx, now_ms, &t, &len);
 }
 
+static int
+is_periodic(uint8_t kind)
+{
+	return kind == T150_EFFECT_SQUARE || kind == T150_EFFECT_SINE ||
+	    kind == T150_EFFECT_TRIANGLE || kind == T150_EFFECT_SAWTOOTH_UP ||
+	    kind == T150_EFFECT_SAWTOOTH_DOWN;
+}
+
+static uint64_t
+sooner(uint64_t a, uint64_t b)
+{
+	return a < b ? a : b;
+}
+
+uint64_t
+t150_mix_next(const struct t150_mix_effect *fx, uint64_t now_ms)
+{
+	const struct t150_effect *ef = fx->ef;
+	const struct t150_envelope *env = &ef->envelope;
+	uint64_t start, t, len, base, end, attack, fade, from;
+	uint64_t next = UINT64_MAX;
+
+	start = fx->started_ms + ef->start_delay / 1000;
+	if (now_ms < start)
+		return start;
+	if (!when(fx, now_ms, &t, &len))
+		return UINT64_MAX;
+
+	/* A periodic with a period moves all the time; without one, never. */
+	if (is_periodic(ef->kind) && ef->u.periodic.period > 0)
+		return now_ms;
+	/* A ramp slides for as long as it has a length to slide over. */
+	if (ef->kind == T150_EFFECT_RAMP && len > 0)
+		return now_ms;
+
+	attack = env->present ? env->attack_time / 1000 : 0;
+	fade = env->present && len > 0 ? env->fade_time / 1000 : 0;
+	if (attack > 0 && t < attack)
+		return now_ms;
+
+	/* An effect that never ends has no fade and no next iteration. */
+	if (len == 0)
+		return UINT64_MAX;
+
+	base = now_ms - t;
+	end = start + (uint64_t)(fx->iterations > 0 ? fx->iterations : 1) *
+	    len;
+	if (fade > 0) {
+		from = len > fade ? len - fade : 0;
+		if (t >= from)
+			return now_ms;
+		next = sooner(next, base + from);
+	}
+	if (attack > 0 && base + len < end)
+		next = sooner(next, base + len);
+
+	return sooner(next, end);
+}
+
 /*
  * Shape a level by the envelope, DirectInput's way: the envelope's levels
  * are absolute strengths, the sign comes from the effect, the attack runs
@@ -392,7 +451,7 @@ force_byte(int32_t level)
  */
 static int
 needs(const struct t150_mix *m, unsigned int i,
-    uint8_t desired[T150_MIX_CMD_LEN], int play)
+    uint8_t desired[T150_MIX_CMD_LEN], int play, int *later)
 {
 	const uint8_t *was = m->sent[i];
 	int was_playing = m->known[i] && (was[0] & 0x0fu) != OP_STOP;
@@ -401,6 +460,7 @@ needs(const struct t150_mix *m, unsigned int i,
 	    (!m->known[i] || (was_playing && was[1] != desired[1]))) {
 		memset(desired, 0, T150_MIX_CMD_LEN);
 		play = 0;
+		*later = 1;
 	}
 
 	if (!play) {
@@ -453,7 +513,7 @@ t150_mix_pass(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
     uint32_t device_gain, uint64_t now_ms, struct t150_wire *out, size_t max)
 {
 	uint8_t want[T150_MIX_SLOTS][T150_MIX_CMD_LEN];
-	int play[T150_MIX_SLOTS], freed[T150_MIX_SLOTS];
+	int play[T150_MIX_SLOTS], freed[T150_MIX_SLOTS], later = 0;
 	size_t src[T150_MIX_SLOTS];
 	int64_t sum = 0;
 	unsigned int i;
@@ -524,6 +584,11 @@ t150_mix_pass(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
 				break;
 			}
 		}
+		if (i < T150_MIX_SLOTS)
+			continue;
+		/* None free now, but one this pass freed will be next time. */
+		for (i = T150_MIX_CONSTANT + 1; i < T150_MIX_SLOTS; i++)
+			later |= freed[i];
 	}
 
 	for (i = T150_MIX_CONSTANT + 1; i < T150_MIX_SLOTS; i++) {
@@ -546,11 +611,15 @@ t150_mix_pass(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
 	    device_gain)));
 	play[T150_MIX_CONSTANT] = 1;
 
-	for (i = 0; i < T150_MIX_SLOTS && w < max; i++) {
+	for (i = 0; i < T150_MIX_SLOTS; i++) {
 		if (!play[i])
 			memset(want[i], 0, sizeof(want[i]));
-		if (!needs(m, i, want[i], play[i]))
+		if (!needs(m, i, want[i], play[i], &later))
 			continue;
+		if (w >= max) {
+			later = 1;
+			break;
+		}
 		out[w].len = T150_MIX_CMD_LEN;
 		memset(out[w].buf, 0, sizeof(out[w].buf));
 		memcpy(out[w].buf, want[i], T150_MIX_CMD_LEN);
@@ -558,6 +627,7 @@ t150_mix_pass(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
 		m->known[i] = 1;
 		w++;
 	}
+	m->pending = (uint8_t)later;
 
 	return w;
 }

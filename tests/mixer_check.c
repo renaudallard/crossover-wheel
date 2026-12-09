@@ -376,6 +376,70 @@ test_ramp_and_envelope(void)
 		fail("an endless effect faded");
 }
 
+/* When an effect can next change, which is when a pass is next needed. */
+static void
+test_next(void)
+{
+	struct t150_effect ef = constant(5000, 9000);
+	struct t150_mix_effect fx = { &ef, 100, 0 };
+
+	/* An endless constant never changes once it runs. */
+	if (t150_mix_next(&fx, 150) != UINT64_MAX)
+		fail("an endless constant asked for another pass");
+
+	/* Its start delay running out is a change: 100 + 50 ms. */
+	ef.start_delay = 50000;
+	if (t150_mix_next(&fx, 120) != 150)
+		fail("a start delay did not ask for a pass when it ends");
+	ef.start_delay = 0;
+
+	/* An attack changes all through, and not after: 100 ms from 100. */
+	ef.envelope.present = 1;
+	ef.envelope.attack_time = 100000;
+	if (t150_mix_next(&fx, 150) != 150)
+		fail("an attack under way did not change continuously");
+	if (t150_mix_next(&fx, 250) != UINT64_MAX)
+		fail("an endless effect past its attack still asked for passes");
+
+	/*
+	 * A 500 ms effect from 100 with that attack and a 200 ms fade: the
+	 * fade begins at 400 and the effect ends at 600; in the fade it
+	 * changes all the time.
+	 */
+	ef.duration = 500000;
+	ef.envelope.fade_time = 200000;
+	if (t150_mix_next(&fx, 250) != 400)
+		fail("the fade's beginning was not the next change");
+	if (t150_mix_next(&fx, 450) != 450)
+		fail("a fade under way did not change continuously");
+	if (t150_mix_next(&fx, 600) != UINT64_MAX)
+		fail("a finished effect asked for a pass");
+
+	/* Without an envelope, only its end, and with two passes the second. */
+	ef.envelope.present = 0;
+	fx.iterations = 2;
+	if (t150_mix_next(&fx, 250) != 1100)
+		fail("a two pass effect did not ask for its end");
+
+	/*
+	 * With an attack, each iteration starts it again: the second begins
+	 * at 600.
+	 */
+	ef.envelope.present = 1;
+	ef.envelope.fade_time = 0;
+	if (t150_mix_next(&fx, 250) != 600)
+		fail("the next iteration's attack was not the next change");
+
+	/* A periodic moves all the time, unless it has no period. */
+	ef = periodic(T150_EFFECT_SINE, 4000, 100000);
+	fx.iterations = 0;
+	if (t150_mix_next(&fx, 150) != 150)
+		fail("a sine did not change continuously");
+	ef.u.periodic.period = 0;
+	if (t150_mix_next(&fx, 150) != UINT64_MAX)
+		fail("a periodic with no period asked for passes");
+}
+
 static void
 test_conditions(void)
 {
@@ -525,9 +589,51 @@ test_condition_slots(void)
 	got = t150_mix_pass(&m, fx, 1, T150_DI_MAX, 0, out, T150_MIX_SLOTS);
 	if (got != T150_MIX_SLOTS || out[1].buf[0] != 0x23)
 		fail("a forgotten slot was loaded before it was stopped");
+	/* And the pass says it left the load for the next one. */
+	if (!m.pending)
+		fail("a pass that deferred a load did not say so");
 	got = t150_mix_pass(&m, fx, 1, T150_DI_MAX, 2, out, T150_MIX_SLOTS);
 	if (got != 1 || out[0].buf[0] != 0x21 || out[0].buf[1] != 0x0b)
 		fail("the spring was not loaded once its slot was stopped");
+	if (m.pending)
+		fail("a pass with nothing left over said it had");
+
+	/*
+	 * Three conditions hold the slots and one stops while a fourth waits:
+	 * the freed slot is not reloaded this pass, so the next is owed.
+	 */
+	{
+		struct t150_effect c[4];
+		struct t150_mix_effect f[4];
+		size_t k;
+
+		for (k = 0; k < 4; k++) {
+			c[k] = condition(T150_EFFECT_DAMPER, (uint8_t)(k + 1),
+			    5000, 10000);
+			f[k].ef = &c[k];
+			f[k].started_ms = 0;
+			f[k].iterations = 0;
+		}
+		fresh(&m);
+		(void)t150_mix_pass(&m, f, 4, T150_DI_MAX, 0, out,
+		    T150_MIX_SLOTS);
+		if (m.pending)
+			fail("a fourth condition with no slot owed a pass");
+		(void)t150_mix_pass(&m, f + 1, 3, T150_DI_MAX, 2, out,
+		    T150_MIX_SLOTS);
+		if (!m.pending)
+			fail("a condition waiting for a freed slot owed no pass");
+		got = t150_mix_pass(&m, f + 1, 3, T150_DI_MAX, 4, out,
+		    T150_MIX_SLOTS);
+		if (got != 1 || out[0].buf[0] != 0x21)
+			fail("the waiting condition did not take the freed slot");
+	}
+
+	/* A pass with no room for everything owes the rest. */
+	t150_mix_forget(&m);
+	(void)t150_mix_pass(&m, fx, 1, T150_DI_MAX, 0, out, 1);
+	if (!m.pending)
+		fail("a pass that ran out of room did not say so");
 }
 
 static void
@@ -633,6 +739,7 @@ main(void)
 	test_window();
 	test_periodic();
 	test_ramp_and_envelope();
+	test_next();
 	test_conditions();
 	test_condition_slots();
 	test_spring_sides();

@@ -418,13 +418,15 @@ struct t150_session {
 	uint8_t			 emit_failed;	/* last pass failed, do not spin on it */
 	/*
 	 * The host mixer, on a wheel that has one: what it believes the
-	 * wheel's four slots hold, when it may next run, whether a pass is
+	 * wheel's four slots hold, when it may next run, when what it last
+	 * rendered next changes by itself, whether a pass is
 	 * owed whatever plays, and whether the last one failed, which like
 	 * emit_failed stops the tick waking early to retry against a wheel
 	 * that is not there.
 	 */
 	struct t150_mix		 mix;
 	uint64_t		 next_mix_ms;
+	uint64_t		 mix_due_ms;	/* the last pass stops being true */
 	uint8_t			 mix_owed;
 	uint8_t			 mix_failed;
 	/*

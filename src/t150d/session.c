@@ -216,13 +216,15 @@ host_mixer(const struct t150_session *s)
  * next pass states every slot again: the mixer records a packet as sent when
  * it hands it out, and only forgetting undoes that.
  */
-static int
-mix_pass(struct t150_session *s)
+/*
+ * What the mixer is to render: every slot it renders, as the effect the game
+ * asked for. Returns how many, with ef holding the effects fx points into.
+ */
+static size_t
+mix_inputs(const struct t150_session *s, struct t150_effect *ef,
+    struct t150_mix_effect *fx)
 {
-	struct t150_effect ef[T150_SLOT_MAX];
-	struct t150_mix_effect fx[T150_SLOT_MAX];
-	struct t150_wire out[T150_MIX_SLOTS];
-	size_t i, n = 0, w;
+	size_t i, n = 0;
 
 	for (i = 0; i < T150_SLOT_MAX; i++) {
 		const struct t150_slot *sl = &s->slots[i];
@@ -250,9 +252,36 @@ mix_pass(struct t150_session *s)
 		n++;
 	}
 
+	return n;
+}
+
+static int
+mix_pass(struct t150_session *s)
+{
+	struct t150_effect ef[T150_SLOT_MAX];
+	struct t150_mix_effect fx[T150_SLOT_MAX];
+	struct t150_wire out[T150_MIX_SLOTS];
+	size_t i, n, w;
+
+	n = mix_inputs(s, ef, fx);
 	w = t150_mix_pass(&s->mix, fx, n, s->gain, s->clock_ms, out,
 	    T150_MIX_SLOTS);
 	s->next_mix_ms = s->clock_ms + T150_MIX_PERIOD_MS;
+
+	/*
+	 * When this pass stops being true: the soonest moment after it at
+	 * which anything rendered changes on its own. Taken here, from the
+	 * moment the pass describes, and not from whenever the tick next
+	 * asks, which could be the very moment a start delay ran out with
+	 * nothing having rendered it.
+	 */
+	s->mix_due_ms = UINT64_MAX;
+	for (i = 0; i < n; i++) {
+		uint64_t at = t150_mix_next(&fx[i], s->clock_ms);
+
+		if (at < s->mix_due_ms)
+			s->mix_due_ms = at;
+	}
 
 	for (i = 0; i < w; i++) {
 		if (emit(s, out[i].buf, out[i].len) != 0) {
@@ -262,45 +291,9 @@ mix_pass(struct t150_session *s)
 			return -1;
 		}
 	}
-	s->mix_owed = 0;
+	/* A pass that left work for the next one is owed another. */
+	s->mix_owed = s->mix.pending;
 	s->mix_failed = 0;
-
-	return 0;
-}
-
-/*
- * Whether anything the mixer renders changes with time on its own, so the
- * tick has to keep passing: a periodic, a ramp, an envelope, a start delay
- * still to run out, or a window that ends. A plain endless constant or
- * condition is settled by the pass that started it.
- */
-static int
-mix_animated(const struct t150_session *s)
-{
-	size_t i;
-
-	for (i = 0; i < T150_SLOT_MAX; i++) {
-		const struct t150_slot *sl = &s->slots[i];
-		const struct t150_effect *ef = &sl->ef;
-
-		if (!sl->used || !sl->mix_on || ef->kind == T150_EFFECT_NONE)
-			continue;
-		if (sl->source_kind == T150_EFFECT_RAMP ||
-		    ef->envelope.present || ef->start_delay >= 1000 ||
-		    (ef->duration != 0 &&
-		     ef->duration != T150_DURATION_INFINITE))
-			return 1;
-		switch (ef->kind) {
-		case T150_EFFECT_SQUARE:
-		case T150_EFFECT_SINE:
-		case T150_EFFECT_TRIANGLE:
-		case T150_EFFECT_SAWTOOTH_UP:
-		case T150_EFFECT_SAWTOOTH_DOWN:
-			return 1;
-		default:
-			break;
-		}
-	}
 
 	return 0;
 }
@@ -485,6 +478,8 @@ t150_session_init(struct t150_session *s, struct t150_backend *be,
 	s->epoch = atomic_load(&be->epoch);
 	s->lost = atomic_load(&be->lost);
 	s->gain = T150_DI_MAX;
+	/* Nothing rendered yet, so nothing that will change. */
+	s->mix_due_ms = UINT64_MAX;
 	if (token != NULL) {
 		strncpy(s->token, token, sizeof(s->token) - 1);
 		s->token[sizeof(s->token) - 1] = '\0';
@@ -2220,7 +2215,8 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	unsigned int next = T150_WATCHDOG_MS;
 	uint64_t quiet;
 	size_t i;
-	int sliding = 0, animated;
+	uint64_t at;
+	int sliding = 0;
 
 	s->clock_ms = now_ms;
 
@@ -2400,8 +2396,7 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	 * this into a spin. Its error goes to the next upload like the
 	 * emitter's.
 	 */
-	animated = host_mixer(s) && mix_animated(s);
-	if (host_mixer(s) && (s->mix_owed || animated) &&
+	if (host_mixer(s) && (s->mix_owed || now_ms >= s->mix_due_ms) &&
 	    now_ms >= s->next_mix_ms && mix_pass(s) != 0)
 		s->io_err = 1;
 
@@ -2418,10 +2413,17 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	    s->next_emit_ms > now_ms &&
 	    next > (unsigned int)(s->next_emit_ms - now_ms))
 		next = (unsigned int)(s->next_emit_ms - now_ms);
-	if ((s->mix_owed || animated) && !s->mix_failed &&
-	    s->next_mix_ms > now_ms &&
-	    next > (unsigned int)(s->next_mix_ms - now_ms))
-		next = (unsigned int)(s->next_mix_ms - now_ms);
+	/*
+	 * The mixer's next change, but never before its period is up, and not
+	 * at all after a failed pass.
+	 */
+	at = s->mix_owed ? s->next_mix_ms : s->mix_due_ms;
+	if (host_mixer(s) && at != UINT64_MAX && !s->mix_failed) {
+		if (at < s->next_mix_ms)
+			at = s->next_mix_ms;
+		if (at > now_ms && next > at - now_ms)
+			next = (unsigned int)(at - now_ms);
+	}
 
 	return next;
 }

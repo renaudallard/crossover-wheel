@@ -4220,6 +4220,84 @@ test_g923_watchdog_and_replug(void)
 	    "write 7: 11 00 c0 00 00 00 00\n" G_SLOTS_QUIET);
 }
 
+/*
+ * The session sleeps until the mixer has something to change: through an
+ * attack it wakes every period, and once the attack is over it sleeps until
+ * the watchdog as for a plain constant.
+ */
+static void
+test_g923_sleeps_when_nothing_changes(void)
+{
+	struct t150_effect ef;
+	unsigned int wait;
+
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	ef.envelope.present = 1;
+	ef.envelope.attack_time = 100000;
+	g_upload(&ef, 0);
+	g_start(0, 0);
+	drain_log();
+
+	if (t150_session_tick(&gsess, 50) > T150_MIX_PERIOD_MS)
+		fail("an attack under way let the session sleep");
+	wait = t150_session_tick(&gsess, 150);
+	if (wait <= T150_MIX_PERIOD_MS)
+		fail("an attack that had ended kept the session waking");
+
+	/* A start delay: no wake before it ends, and one when it does. */
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	ef.start_delay = 100000;
+	g_upload(&ef, 0);
+	g_start(0, 0);
+	drain_log();
+	wait = t150_session_tick(&gsess, 10);
+	if (wait != 90)
+		fail("a start delay did not wake the session when it ends");
+	(void)t150_session_tick(&gsess, 100);
+	expect_log("the delayed constant starts on time",
+	    "write 7: 1c 00 c0 00 00 00 00\n");
+}
+
+/*
+ * A spring playing when the wheel is replugged: the replay stops its slot,
+ * since the mixer no longer knows what the wheel holds, and the next pass
+ * loads it, with nothing from the game in between.
+ */
+static void
+test_g923_spring_survives_a_replug(void)
+{
+	struct t150_effect ef;
+
+	g_reset();
+	g_hello(0);
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_SPRING;
+	ef.slot = 4;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.gain = T150_DI_MAX;
+	ef.u.condition.pos_coeff = 10000;
+	ef.u.condition.neg_coeff = 10000;
+	ef.u.condition.pos_saturation = 10000;
+	ef.u.condition.neg_saturation = 10000;
+	g_upload(&ef, 0);
+	g_start(4, 0);
+	drain_log();
+
+	gbe.epoch++;
+	(void)t150_session_tick(&gsess, 10);
+	expect_log("a replug states every slot, the spring's stopped",
+	    "write 7: 11 00 80 00 00 00 00\n" G_SLOTS_QUIET);
+	if (t150_session_tick(&gsess, 10) > T150_MIX_PERIOD_MS)
+		fail("the deferred load let the session sleep");
+	(void)t150_session_tick(&gsess, 12);
+	expect_log("the spring is loaded on the next pass",
+	    "write 7: 21 0b 7f 7f ff ee ff\n");
+}
+
 static void
 test_g923_failed_pass(void)
 {
@@ -4472,6 +4550,8 @@ main(void)
 	test_g923_periodic_and_ramp();
 	test_g923_condition_and_settings();
 	test_g923_watchdog_and_replug();
+	test_g923_sleeps_when_nothing_changes();
+	test_g923_spring_survives_a_replug();
 	test_g923_failed_pass();
 	test_a_range_outside_the_bounds_is_refused();
 	test_a_parked_slot_is_taught_only_when_the_game_returns();
