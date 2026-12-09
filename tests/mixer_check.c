@@ -430,6 +430,14 @@ test_next(void)
 	if (t150_mix_next(&fx, 250) != 600)
 		fail("the next iteration's attack was not the next change");
 
+	/* An envelope on a condition renders nothing and asks for nothing. */
+	ef = condition(T150_EFFECT_DAMPER, 1, 5000, 10000);
+	ef.envelope.present = 1;
+	ef.envelope.attack_time = 2000000;
+	fx.started_ms = 100;
+	if (t150_mix_next(&fx, 150) != UINT64_MAX)
+		fail("an envelope on a condition asked for passes");
+
 	/* A periodic moves all the time, unless it has no period. */
 	ef = periodic(T150_EFFECT_SINE, 4000, 100000);
 	fx.iterations = 0;

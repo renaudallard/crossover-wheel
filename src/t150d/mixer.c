@@ -148,8 +148,16 @@ t150_mix_next(const struct t150_mix_effect *fx, uint64_t now_ms)
 	if (ef->kind == T150_EFFECT_RAMP && len > 0)
 		return now_ms;
 
-	attack = env->present ? env->attack_time / 1000 : 0;
-	fade = env->present && len > 0 ? env->fade_time / 1000 : 0;
+	/*
+	 * Only a constant is left whose strength an envelope shapes over
+	 * time: a condition carries one only because DirectInput lets a game
+	 * pass it, and this file renders none for it, and a periodic with no
+	 * period is its offset alone.
+	 */
+	attack = env->present && ef->kind == T150_EFFECT_CONSTANT ?
+	    env->attack_time / 1000 : 0;
+	fade = env->present && ef->kind == T150_EFFECT_CONSTANT && len > 0 ?
+	    env->fade_time / 1000 : 0;
 	if (attack > 0 && t < attack)
 		return now_ms;
 
