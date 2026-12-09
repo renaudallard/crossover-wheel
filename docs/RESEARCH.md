@@ -3124,10 +3124,15 @@ Probes 1 to 6 are what `src/probe/` exists to answer. See
 
 Nothing in this project drives a G923, and no G923 has been near it. This
 section records what the Linux drivers say, so that whoever adds one starts
-from sources rather than from memory. Everything in G1 to G5 is read from
-the drivers' code, and in one place from new-lg4ff's README, which is quoted
-where it is used; G6 is what only a G923 on a Mac can answer, and it is open
-in the sense section E uses.
+from sources rather than from memory. G1 to G4 are read from the drivers'
+code, and in one place from new-lg4ff's README, which is quoted where it is
+used; G6 is what only a G923 on a Mac can answer, and it is open in the sense
+section E uses. G5's second half and G7 to G9, the Xbox mode switch, the rev
+lights, the settings and TrueForce, rest partly on a third party driver and a
+Windows plugin whose findings come from owners' hardware reports and Windows
+captures rather than from Logitech, so their "hardware verified" labels are
+their own reports. Each entry says which of its claims are read from code
+and which are reported.
 
 What is ready for it is one seam in the daemon: `struct t150_wheel` in
 `src/t150d/t150d.h` holds a wheel's identity, boot switch, rotation bounds and
@@ -3138,9 +3143,12 @@ for the reasons G3 and G4 give.
 Sources, fetched 2026-12-09: berarma/new-lg4ff at commit `2092db1`
 (2025-05-28), and Linux `master` of the same day for
 `drivers/hid/hid-ids.h`, `drivers/hid/hid-logitech-hidpp.c` and
-`drivers/hid/usbhid/hid-core.c`.
+`drivers/hid/usbhid/hid-core.c`. For G5 and G7 to G9 also
+mescon/logitech-trueforce-linux-driver at `537098b` (2026-12-08) with its
+wiki at `e738eab`, and toncek37/Trueforce-For-All (TF4ALL, a Windows plugin)
+at `edf7282` (2026-08-10).
 
-**G1. There are two G923s and they share nothing below the name.**
+**G1. There are two G923s, and their force feedback shares nothing.**
 
 | Edition | Plugs in as | After its switch | Force feedback protocol | Linux driver |
 | --- | --- | --- | --- | --- |
@@ -3233,14 +3241,38 @@ path, instead of a SET_REPORT control request. Which of the two
 > avoids, and `usbhid_output_report` at `:950`, the interrupt write it uses.
 
 **G5. Nothing in the kernel moves the Xbox edition out of Xbox mode.** At
-`c26d` it is an Xbox accessory rather than a HID device, and no file read for
-this section contains the switch to `c26e`: the HID++ driver binds `c26e`
-only. On Linux that step belongs to userspace; on a Mac it is what Logitech's
-own software does. How to do it without that software, and whether an
-unprivileged process can, is G6.
+`c26d` it is an Xbox accessory rather than a HID device, and no kernel file
+read for this section contains the switch to `c26e`: the HID++ driver binds
+`c26e` only. On Linux that step belongs to userspace; on a Mac it is what
+Logitech's own software does.
+
+**The message itself is known, from userspace.** The mescon driver ships a
+script that sends `0f 00 01 01 42` with usb_modeswitch to endpoint `0x01`,
+reads the answer on `0x81`, and expects the wheel back as a HID class device.
+The script says only that this is the Windows driver's own sequence. The
+udev rule that runs it adds that it is the message the G920 has long used to
+go from `c261` to `c262`, and credits batocera and a community G923
+installer for applying it to this wheel. Both files call it a control
+message or transfer, but usb_modeswitch's `-M` with `-m 01` writes it to
+endpoint 1, so read from those flags it is an OUT transfer on the console
+interface, not a HID report and not a control request. On a Mac it would
+mean opening a USB interface rather than a HID device. Whatever already holds
+that interface has to let go first: on Linux the script unbinds the Xbox
+driver. The wheel forgets the switch at every unplug.
+
+TF4ALL's wheel table disagrees about `c26d`: it calls it the Xbox edition's
+primary id with force feedback on HID++, and `c26e` a firmware variant. That
+contradicts the mescon driver's "no HID++ interface at all" in console mode.
+TF4ALL's own decode of that force path was taken from a `c26e` trace, which
+weakens its label, but nothing read here settles it.
 
 > Linux `hid-ids.h` has no `c26d`; `hid-logitech-hidpp.c` matches only
-> `c26e`.
+> `c26e`. mescon `tools/xbox-modeswitch.sh:5-8` (no HID++ in console
+> mode), `:44-47` and `:101` (the message), `:84-98` (the unbinding), and
+> the comment in `udev/73-logitech-xbox-modeswitch.rules`, lines 9-11 for
+> the forgotten switch and the paragraph after them for the sources it
+> names. TF4ALL `src/TrueforceForAll.Core/WheelDiscovery.cs:42-49` and
+> `UsbPcapFfbTap.cs:1190`.
 
 **G6. Open. Only a G923 on a Mac can answer these.**
 
@@ -3261,3 +3293,172 @@ unprivileged process can, is G6.
    loop command (`0x0d`) and the four slots, and its other commands set
    autocentre, range and LEDs, switch modes, and stop everything (`0xf3`).
    That is a reason to expect no, not a measurement.
+6. Xbox edition: does anything on macOS hold the console interface at
+   `c26d` the way Linux's Xbox driver does, and can an unprivileged process
+   open it to send G5's message?
+7. Both editions: does a non-seizing open reach the TrueForce interface G9
+   describes, while CrossOver holds the wheel's joystick interface?
+
+**G7. The rev lights: five LEDs, and a different command on each edition.**
+
+- **PlayStation edition**: one classic output report, `f8 12 MM 00 00 00
+  00`, where the low five bits of `MM` light the five LEDs. It goes out like
+  every other classic command (G2). new-lg4ff gives LEDs to the G27, the G29
+  and the G923 alone, and switches them all off at probe. Read from code. The
+  mescon wiki adds that each of the five is a mirrored pair of a ten LED
+  strip filling from the outside in, and reports that a sweep lit the strip
+  on a `c266`.
+- **Xbox edition**: HID++ feature `0x807A`. The level command is a short
+  `fn2` followed by a long `fn6` carrying `00 01 00 NN 00 LL`, where `NN` is
+  the strip length and `LL` the level as a fraction of it. From an owner's
+  capture and reports (issue #27): the G923 reports `NN` as 5 in `fn0`'s
+  second parameter. The protocol document says the Xbox edition lit nothing
+  when sent 10, while the driver's comments say a wrong length halves what
+  the strip shows; mescon disagrees with itself there. Reported as verified
+  on both editions: a wheel whose `fn2` answers 0 is showing nothing and
+  refuses every level until `fn3` with `0x02` starts the display. Any `fn3`,
+  that one included, replaces whatever effect is showing, the built-in
+  sweeps and the owner's custom slots alike, so the driver sends it only
+  when `fn2` has just said 0. Level writes are paced: that they must be
+  comes from TF4ALL's testing, and the floor of one per 10 ms from a
+  direct-drive wheel's G HUB capture at about 60 Hz, not from a G923.
+- **A possible hazard on the Xbox edition, reported by two third parties as
+  an observation with no mechanism**: while force is present on the HID++
+  endpoint, a write to it that is not force appears to cut the force. The
+  original case was a G PRO on Windows under DirectInput. The same document
+  records counter evidence it cannot explain: in a capture of Logitech's own
+  stack, `0x8123` force and `0x807A` level writes 37 ms apart showed no
+  degradation. In the mescon Linux driver the Xbox edition is, by default,
+  the one wheel whose force rides HID++ (G4), the direct-drive wheels'
+  going to their stream endpoint, so there rev lights on it may cost force
+  feedback while they update. An opt in module parameter moves its force
+  off HID++ too. The mescon feature scan also shows the PlayStation edition at
+  `c266` answering for `0x807A`, so it has a HID++ interface too, though its
+  lights are driven the classic way.
+
+> new-lg4ff `hid-lg4ff.c:2044-2062` (`lg4ff_set_leds`), `:2117-2131`,
+> `:2400-2409`. mescon `mainline/hid-logitech-hidpp.c:12983` (the pacing
+> floor, and `:12965-12970` for TF4ALL's part), `:12985-12991` (the
+> display effect, confirmed on both editions), `:13023-13027` and
+> `:13425-13428` (a wrong length halves the fill), `:13029-13061` (the
+> level command), `:13245-13299` (the arming, and `:13275-13281` on why
+> `fn3` is sent only after `fn2`); `:13403-13450` (`fn0` and the strip
+> length); `:316-319` (`g923_xbox_dd_engine`);
+> `docs/PROTOCOL_SPECIFICATION.md:1280-1305`, `:1284-1287` (TF4ALL's own
+> figure, called wrong), `:2318-2370` (the hazard and its counter
+> evidence) and `:2395-2415`, with `:2399-2402` for lighting nothing at 10;
+> `docs/FEATURE_MATRIX.md:34-53`;
+> wiki `G923.md:56-61` and `:76` (the strip on the PlayStation edition).
+
+**G8. The settings: few of them are on the wire, and differently per
+edition.**
+
+| Setting | PlayStation edition | Xbox edition |
+| --- | --- | --- |
+| Rotation range | classic `f8 81 LL HH 00 00 00`, degrees little endian, 40 to 900 | `0x8123` `SET_APERTURE` |
+| Strength (gain) | not on the wire: new-lg4ff scales its own sum (G3) | `0x8123` `SET_GLOBAL_GAINS` |
+| Centring spring | classic `fe 0d AA AA BB 00 00` then `14 00 00 00 00 00 00`, off with `f5 00 00 00 00 00 00` | a spring effect downloaded into its own slot |
+| TrueForce strength | no feature for it | not known |
+
+The mescon scan of `c266` also finds three HID++ pages for settings.
+`0x80A3` is a legacy response curve whose functions are undecoded. `0x80D0`
+is combined pedals, a boolean set with `fn1` and read with `fn0`, decoded on
+the direct-drive wheels. `0x8127` is the dual clutch, whose functions came
+from an owner listening to an Xbox edition: the wheel sets the bite point
+itself from buttons on the rim, and the host can only read it. The same
+scan finds neither `0x8123` nor `0x8139` `TRUE_FORCE`, the page the
+direct-drive wheels keep their TrueForce intensity in. So the PlayStation
+edition has no base device setting for it: a strength would be either the
+host scaling what it streams or one of the stream's own parameter uploads,
+whose meanings are undecoded (one is guessed to be a gain). No scan of the
+Xbox edition was found, so not even that much can be said of it. Read from
+code for the classic commands and mainline's HID++ ones; reported for the
+HID++ scan.
+
+> new-lg4ff `hid-lg4ff.c:1379-1398` (`lg4ff_set_range_g25`, the G923's
+> range function in `lg4ff_devices` at `:254-255`), `:1287-1350`
+> (`lg4ff_set_autocenter_default`), `:1457-1468` (`lg4ff_set_gain`, which
+> sends nothing), `:827-912` (where the gain is applied). Linux
+> `hid-logitech-hidpp.c:2737-2757` (the autocentre spring), `:2759`
+> (`hidpp_ff_set_gain`), `:2784-2798` (the range). mescon
+> `docs/FEATURE_MATRIX.md:34-105` (the scan covers the RS50 and `c266`
+> only), `docs/PROTOCOL_SPECIFICATION.md:879-884` (`0x80D0`);
+> `docs/TRUEFORCE_PROTOCOL.md:108-131` (the parameter table).
+
+**G9. TrueForce is a separate 1 kHz stream that takes the motor over.** The
+mescon driver documents it from Windows captures of the direct-drive wheels.
+For the G923 its own logi-tf-sim tone confirmed the stream on a `c266`, one
+owner's Windows capture showed it on the Xbox edition, and TF4ALL's captures
+of the PlayStation edition agree. Everything in this entry is mescon's or
+TF4ALL's, not measured here.
+
+- **Where**: its own HID interface, vendor page `0xFFFD` usage `0xFD01`,
+  report id `0x01`, 64 byte reports, on interface 2 of the PlayStation
+  edition and interface 1 of the Xbox edition, the interface after the one
+  with HID++. The mescon documents record endpoints `0x03` out and `0x83` in
+  on the direct-drive wheels, and TF4ALL's note on its PlayStation G923
+  captures names `ep3` as well.
+- **How**: 68 packets of initialisation sent twice, captured from G HUB and
+  replayed with only the sequence byte rewritten, then a type `0x01` packet
+  every millisecond. The wheel answers the initialisation, each parameter
+  upload with its current value, and G HUB waits for each answer;
+  libtrueforce sends it blind and reports that this works. Each stream
+  packet carries `cur`, a sixteen bit offset binary torque target, and up to
+  thirteen audio samples played on top of it. By mescon's reading of the
+  Windows captures, `cur` carries a TrueForce game's own force and the
+  samples are Logitech's driver synthesising texture from the game's
+  telemetry, because AC EVO never calls the SDK's texture functions.
+- **It overrides the other force path on a G923.** mescon reports from its
+  own `c266`: while a stream runs, the motor follows `cur` and stops
+  answering its classic force commands, so a streamer must carry the force
+  feedback in `cur`. For the Xbox edition its wiki states that on the stock
+  `0x8123` path force feedback and TrueForce are mutually exclusive. One
+  owner's Windows capture of the Xbox edition under Automobilista 2 shows
+  its force arriving on the stream, 17597 packets against 24 HID++ commands
+  of setup. TF4ALL lists Automobilista 2 among the native TrueForce titles,
+  while adding that its TrueForce was "never really there", so that capture
+  shows a TrueForce title's route and says nothing about a game without it.
+- **One writer at a time**, which mescon measured on an RS50: two programs
+  streaming at once alternate every millisecond, a 500 Hz square wave on the
+  motor.
+- **A latch**, which mescon observed on the direct-drive wheels and nobody
+  has reported on a G923: a session killed before its teardown reaches the
+  wheel leaves the next one silent until the base is power cycled.
+- **Where the content comes from**: a game with TrueForce support calls
+  Logitech's SDK. On Linux, mescon reports, the unmodified SDK DLLs run in
+  Wine and reach the wheel through Wine's raw HID path with no G HUB at all,
+  verified on an RS50, and its wiki reports the same for the Xbox G923 with
+  SDK files from a G HUB install. The same wiki says the SDK route does not
+  work for the PlayStation G923 and explains it by the SDK handing the
+  haptics to G HUB, an explanation its other documents do not support, so
+  why that edition fails is open. The raw HID route is the one this
+  project's installer turns off by default in the bottle (A25). What mescon
+  calls simulated TrueForce synthesises the texture from game telemetry,
+  which by its reading is what Logitech's driver does too; what it cannot
+  supply is a TrueForce game's own force in `cur`.
+
+What this means here, as findings rather than a plan: a daemon that only
+sends force feedback can ignore TrueForce entirely on the PlayStation
+edition, since the classic path works without it, provided nothing else
+streams to the wheel while it runs. A game's own TrueForce would need the
+raw HID route the installer disables, which is not in reach of a
+DirectInput proxy, and on the PlayStation edition even that route is
+reported not to work.
+
+> mescon `docs/TRUEFORCE_PROTOCOL.md:5` (the SDK DLLs in Wine, no G HUB),
+> `:14-40` (the transport and the G923 coverage, `:24` and `:39` for the
+> `c266` tone, `:28` for the Xbox capture), `:53-60`, `:72` (the sequence
+> byte), `:88-131` (the initialisation), `:133-167` (the wheel's answers),
+> `:169-216` (the stream, and `:192-204` on whose force and texture the
+> captures carry), `:218-268` (one writer), `:335-360` (the latch);
+> `sdk/README.md:121`; `mainline/hid-logitech-hidpp.c:9763-9790` (the
+> stream interface follows the HID++ one, and the Xbox edition's two
+> interface layout) and `:19018-19032` (the PlayStation edition's three
+> interfaces); `userspace/libtrueforce/src/session.c:171-183` (the blind
+> initialisation); `userspace/libtrueforce/src/tf_init_data.h` (the 68
+> packets); wiki `G923.md:127-131` (the PlayStation SDK route and its
+> explanation), `:197-201` (the Xbox edition's mutual exclusion) and
+> `:223-232` (its SDK route); `docs/PROTOCOL_SPECIFICATION.md:2342-2348`.
+> TF4ALL `src/TrueforceForAll.Core/WheelDiscovery.cs:42-49` and
+> `README.md:392-411` (Automobilista 2 among the native TrueForce titles,
+> and `:396-398` for the caveat).
