@@ -399,7 +399,7 @@ test_next(void)
 	if (t150_mix_next(&fx, 150) != 150)
 		fail("an attack under way did not change continuously");
 	if (t150_mix_next(&fx, 250) != UINT64_MAX)
-		fail("an endless effect past its attack still asked for passes");
+		fail("an endless effect past its attack still asked");
 
 	/*
 	 * A 500 ms effect from 100 with that attack and a 200 ms fade: the
@@ -622,11 +622,11 @@ test_condition_slots(void)
 		(void)t150_mix_pass(&m, f + 1, 3, T150_DI_MAX, 2, out,
 		    T150_MIX_SLOTS);
 		if (!m.pending)
-			fail("a condition waiting for a freed slot owed no pass");
+			fail("a condition waiting for a slot owed no pass");
 		got = t150_mix_pass(&m, f + 1, 3, T150_DI_MAX, 4, out,
 		    T150_MIX_SLOTS);
 		if (got != 1 || out[0].buf[0] != 0x21)
-			fail("the waiting condition did not take the freed slot");
+			fail("the waiting condition took no freed slot");
 	}
 
 	/* A pass with no room for everything owes the rest. */

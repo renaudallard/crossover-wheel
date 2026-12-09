@@ -210,7 +210,6 @@ int	t150_backend_hid(struct t150_backend *be,
 #define T150_SAID_STARTED	0x01u
 #define T150_SAID_REFUSED	0x02u
 
-
 /*
  * The longest sequence a wheel operation below returns, which is the T150's
  * scrub: one stop for each of its sixteen slots.
@@ -427,7 +426,7 @@ struct t150_session {
 	 */
 	struct t150_mix		 mix;
 	uint64_t		 next_mix_ms;
-	uint64_t		 mix_due_ms;	/* the last pass stops being true */
+	uint64_t		 mix_due_ms;	/* the last pass goes stale */
 	uint8_t			 mix_owed;
 	uint8_t			 mix_failed;
 	/*

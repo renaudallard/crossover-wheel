@@ -5,8 +5,10 @@
  * Nothing selects this yet. The daemon always drives the T150, and this is
  * reached only from tests/daemon_check.c, which is how the session's mixer
  * path is exercised before any G923 has been near it. What a real one still
- * needs is in RESEARCH.md G3: its switch out of PlayStation mode (G2), the
- * report framing macOS wants, and the proxy recognising it.
+ * needs is in RESEARCH.md G3: the daemon choosing it by what is on the bus,
+ * its switch out of PlayStation mode (G2), the report framing macOS wants,
+ * the proxy recognising it, and a write queue that knows its packets before
+ * -w will take it.
  *
  * The packets are the classic Logitech commands RESEARCH.md G8 reads out of
  * new-lg4ff. The code is this project's own, and so are the scales: how a

@@ -14,8 +14,8 @@
  *
  * session.c drives it for a wheel whose descriptor sets host_mixer, and
  * nothing here has been near a wheel. The wire layout is the one
- * RESEARCH.md G3 and G7 read out of the Linux drivers. The code is this project's own, because those drivers are
- * GPL and this project is not.
+ * RESEARCH.md G3 reads out of the Linux drivers. The code is this
+ * project's own, because those drivers are GPL and this project is not.
  *
  * Copyright (c) 2026 Renaud Allard
  * SPDX-License-Identifier: BSD-2-Clause

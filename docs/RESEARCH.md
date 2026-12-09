@@ -3137,8 +3137,9 @@ and which are reported.
 What is ready for it is one seam in the daemon: `struct t150_wheel` in
 `src/t150d/t150d.h` holds a wheel's identity, boot switch, rotation bounds and
 the packets for its scrub, centring spring, input, gain and range, and the
-backend and session read those from it. The effect path is not behind it,
-for the reasons G3 and G4 give.
+backend and session read those from it. It also says which effect path the
+session takes, the T150's upload or the host mixer, but no effect path is
+behind it as an interface, for the reasons G3 and G4 give.
 
 Sources, fetched 2026-12-09: berarma/new-lg4ff at commit `2092db1`
 (2025-05-28), and Linux `master` of the same day for
@@ -3202,10 +3203,11 @@ the sum into slot 0 whenever it changed.
 **This is the opposite of the T150**, which is given an effect once and
 renders it itself (PROTOCOL.md, "Force feedback upload"). A daemon driving
 this wheel needs a mixer that runs as long as anything plays and writes at up
-to 500 Hz, which t150d does not have: its emitter (`T150_EMIT_MS` in
-`t150d.h`) coalesces packets a game caused, and computes no force of its own.
-Its idle sleep, its watchdog arithmetic and every rule about when a packet is
-owed are written against a wheel that needs nothing while nothing changes.
+to 500 Hz. t150d's emitter (`T150_EMIT_MS` in `t150d.h`) does not do that:
+it coalesces packets a game caused, and computes no force of its own. Its
+idle sleep, its watchdog arithmetic and every rule about when a packet is
+owed were written against a wheel that needs nothing while nothing changes,
+which is why the mixer below is a path of its own beside it.
 
 **The mixer exists, and the session drives it.** `src/t150d/mixer.c`
 computes the sum and the three condition slots from the session's effects
@@ -3213,9 +3215,13 @@ and the time, and returns the slot commands that changed, checked by
 `tests/mixer_check.c` in simulated time. It is this project's own code, not a
 port, because new-lg4ff is GPL. On a wheel whose descriptor sets
 `host_mixer`, `t150_wheel_g923`, the session keeps each slot's play state
-itself, runs a pass for every start and stop, and passes every 2 ms while
-anything time varying plays; `tests/daemon_check.c` drives that through the
-same watchdog, replug and failed write paths as the T150's. Nothing selects
+itself, runs a pass for every start and stop, and passes again no sooner
+than every 2 ms and only when what it renders will change, or when a pass
+left work for the next. Each condition keeps its wheel slot while it runs,
+and a slot is stopped before anything else is loaded into it.
+`tests/daemon_check.c` drives that through the watchdog and its recovery, a
+replug, a failed write, a refused stop, a reset and stops inherited by a
+displacing session, as it does the T150's. Nothing selects
 that descriptor yet. Still missing are choosing it by what is on the bus,
 the boot switch of G2, the report framing on macOS, the proxy recognising
 `046d:c266`, and a write queue that knows the classic packets: until then

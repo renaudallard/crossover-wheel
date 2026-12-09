@@ -217,8 +217,9 @@ What the daemon knows about the wheel outside its effects is one descriptor,
 `struct t150_wheel` in `t150d.h`, with the T150's in `wheel_t150.c`: the USB
 identity, the boot switch, the rotation bounds, and the packets for the scrub,
 the centring spring, the input and the gain and range. The backend and the
-session read those from it rather than calling the encoders. The effect path
-is not behind it on purpose: the three packet upload, the ramp slicer and the
+session read those from it rather than calling the encoders. It says which
+effect path the session takes, but no effect path is behind it as an
+interface, on purpose: the three packet upload, the ramp slicer and the
 write queue's merge rule are the T150's own, and neither edition of the
 Logitech G923 could share them (RESEARCH.md G3, G4). A second wheel brings
 its own effect path. The first part of the G923's, the classic Logitech
