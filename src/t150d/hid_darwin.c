@@ -22,10 +22,10 @@
  * next game need. Every slot is scrubbed first for the same inheritance
  * reason.
  *
- * Which packets those are is the wheel's, from its descriptor in t150d.h, and
- * so are the identity this looks for and the boot switch it tries. The
- * reasons given below for each step are the T150's, which is the only wheel
- * any of them was measured on.
+ * Which packets those are is the wheel's, from its struct t150_wheel (the
+ * T150's is in wheel_t150.c), and so are the identity this looks for and the
+ * boot switch it tries. The reasons given below for each step are the T150's,
+ * which is the only wheel any of them was measured on.
  *
  * NOT reentrant and not thread safe, which suits the single threaded daemon
  * that owns it.

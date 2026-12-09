@@ -245,7 +245,6 @@ struct t150_wire {
  * meant before this existed.
  */
 struct t150_wheel {
-	const char	*name;
 	uint16_t	 vid;
 	uint16_t	 pid;		/* the identity that is driven */
 	/*

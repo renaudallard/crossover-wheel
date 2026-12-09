@@ -102,7 +102,6 @@ t150_range(struct t150_wire *out, size_t max, unsigned int degrees)
 }
 
 const struct t150_wheel t150_wheel_t150 = {
-	.name		= "T150",
 	.vid		= T150_VID,
 	.pid		= T150_PID_FIRMWARE,
 	.boot_pid	= T150_PID_BOOT,
