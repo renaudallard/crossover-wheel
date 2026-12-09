@@ -109,6 +109,14 @@ struct hid_be {
 	uint64_t	 boot_wait_until;
 	size_t		 boot_wait_index;
 	/*
+	 * Set when a write found a different wheel than the one its packet
+	 * was built for, and cleared by the next tick: until then every write
+	 * is refused, because the rest of the sequence that packet began was
+	 * built for the old wheel too. The main loop ticks the backend just
+	 * before the session, which reconciles with the epoch then.
+	 */
+	int		 swap_hold;
+	/*
 	 * What to leave the wheel's own centring spring at on every acquire.
 	 * Zero, the default, releases it, which is what a game wants: its own
 	 * forces do the centring and the firmware's spring only fights them.
@@ -1089,6 +1097,9 @@ hid_write(void *priv, const uint8_t *buf, size_t len)
 	if (h->threaded)
 		return queue_push(h, buf, len);
 
+	if (h->swap_hold)
+		return -1;
+
 	if (h->dev == NULL) {
 		const struct t150_wheel *was = h->wheel;
 		uint64_t now = mono_ms();
@@ -1101,12 +1112,15 @@ hid_write(void *priv, const uint8_t *buf, size_t len)
 			return -1;
 		/*
 		 * Not to a different wheel. The packet was built for the one
-		 * that went away, and the one found in its place has just been
-		 * scrubbed: the session hears of the swap from the epoch on its
-		 * next tick and builds this wheel's packets then.
+		 * that went away, and so may the rest of what the session is
+		 * writing be: a safe state's autocentre is two packets written
+		 * whatever the first one's answer. So nothing goes until the
+		 * next tick, see swap_hold.
 		 */
-		if (h->wheel != was)
+		if (h->wheel != was) {
+			h->swap_hold = 1;
 			return -1;
+		}
 	}
 
 	r = raw_write(h, buf, len);
@@ -1176,6 +1190,12 @@ hid_tick(void *priv, uint64_t now_ms)
 	io_service_t svc;
 
 	(void)now_ms;	/* the backend keeps its own monotonic clock */
+
+	/*
+	 * The session ticks next and reconciles with the epoch a swap moved,
+	 * so what it writes from here on is built for the wheel there is.
+	 */
+	h->swap_hold = 0;
 
 	/*
 	 * The writer owns the device when there is one, and does this same
