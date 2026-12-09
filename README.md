@@ -430,7 +430,7 @@ in-bottle bus driver was considered and rejected.
 | `t150d` protocol, slots, downgrades, watchdog | written and tested on Linux |
 | `src/t150d/wirequeue.c` the writer's coalescing queue | written and tested on Linux; the threading around it is macOS only |
 | `src/t150d/wheel_t150.c` the wheel descriptor | written and tested on Linux; the T150 is the only wheel in it |
-| `src/t150d/mixer.c` the G923 host mixer | written and tested on Linux, and driven by the session; the daemon picks a G923 at `046d:c266` off the bus, but nothing has run on one |
+| `src/t150d/mixer.c` the G923 host mixer | written and tested on Linux, and driven by the session; the daemon picks a G923 at `046d:c266` off the bus, except with `-w`, which the app always passes; nothing has run on one |
 | `t150d` macOS HID backend | working: drives a real wheel unprivileged under a running game, survives unplug and replug, and its shutdown stops a runaway effect |
 | `t150-dinput8.dll` the in-bottle proxy | working: Assetto Corsa drives the wheel through it, and it reconnects by itself to a restarted daemon |
 | `probe_dinput.exe` the in-bottle probe | run on hardware in test 27: it mapped the wheel, walked all twenty one controls with a person answering, and played two effects that were felt. Also runs under Wine in CI against a wheel shaped uinput device |
@@ -826,6 +826,13 @@ agree there too. **That direction has not been tested under a game.** The
 wheel was left at its own 1080 in every session that produced the result
 above.
 
+`-r` takes any number one of the daemon's wheels takes, 40 to 1080, because
+which wheel is attached is not known when it is read. A number the wheel
+found does not take is left out, and the wheel keeps its own range, with a
+line saying so under `-v`: a T150 takes 270 to 1080, so `-r 100` no longer
+stops the daemon at startup as it used to, but it does not reach the wheel
+either.
+
 This README said the opposite until 0.1.27, in bold: do not use `-r` with a
 game. That rested on a test which set 270, 900 and 1080 under a game and felt
 no difference from any of them, run before the range had ever been confirmed
@@ -1205,9 +1212,11 @@ not by accident. The Logitech G923 PlayStation edition is being prepared and
 does not work yet: section G of [`docs/RESEARCH.md`](docs/RESEARCH.md)
 records what its two editions need, and why they need different work. The
 daemon already picks a G923 off the bus once it is at `046d:c266`, preferring
-a T150 when both are attached, and drives it through a host mixer, but
-nothing switches it there from the `046d:c267` it comes up as, the proxy
-does not recognise it, and no G923 has been near any of this.
+a T150 when both are there as it looks, and drives it through a host mixer.
+But nothing switches it there from the `046d:c267` it comes up as, the proxy
+does not recognise it, `-w` leaves it alone, and the menu bar app always runs
+the daemon with `-w`, so only a daemon started by hand without it would pick
+one. No G923 has been near any of this.
 
 In the bottle, DirectInput 8 games and SDL games both count: SDL implements
 Windows force feedback over DirectInput 8, so the same proxy serves both, as

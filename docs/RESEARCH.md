@@ -3222,8 +3222,9 @@ and a slot is stopped before anything else is loaded into it.
 `tests/daemon_check.c` drives that through the watchdog and its recovery, a
 replug, a failed write, a refused stop, a reset and stops inherited by a
 displacing session, as it does the T150's. The macOS backend picks that
-descriptor when a wheel at `046d:c266` is on the bus and no T150 is, and a
-swap of wheels under a session reaches it as a re-acquire. Still missing are
+descriptor when a wheel at `046d:c266` is on the bus and no T150 is, at
+either of its ids, and a swap of wheels under a session reaches it as a
+re-acquire. With `-w` it drives only the T150. Still missing are
 the boot switch of G2, the report framing on macOS, the proxy recognising
 `046d:c266`, and a write queue that knows the classic packets: until then
 `-w` leaves such a wheel alone, because the queue reorders a reload ahead of

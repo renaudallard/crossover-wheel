@@ -547,7 +547,10 @@ consume(struct t150_session *s, int fd, uint8_t *buf, size_t have, int *done)
 	return (ssize_t)off;
 }
 
-/* Degrees lock to lock, refusing anything the wheel will not take. */
+/*
+ * Degrees lock to lock, refusing anything none of the wheels will take. The
+ * session leaves out what the wheel it finds does not take.
+ */
 static int
 parse_range(const char *s, unsigned int *out)
 {
