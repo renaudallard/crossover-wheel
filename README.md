@@ -1199,7 +1199,9 @@ and CI resolves the same chain in a Wine prefix on every push.
 
 The T150 only, on macOS 26 or newer, on Apple Silicon. Other Thrustmaster and
 Logitech wheels use different wire protocols and are out of scope by choice,
-not by accident.
+not by accident. The Logitech G923 has been researched but nothing drives
+one yet: section G of [`docs/RESEARCH.md`](docs/RESEARCH.md) records what its
+two editions need, and why they need different work.
 
 In the bottle, DirectInput 8 games and SDL games both count: SDL implements
 Windows force feedback over DirectInput 8, so the same proxy serves both, as

@@ -3117,3 +3117,129 @@ Probes 1 to 6 are what `src/probe/` exists to answer. See
 - **CodeWeavers** has no wheel force feedback solution. Staff answer on the
   "Logitech G923 Wheel Force Feedback not working through Crossover" thread,
   2021-12-23.
+
+---
+
+## G. The Logitech G923, prepared and not supported
+
+Nothing in this project drives a G923, and no G923 has been near it. This
+section records what the Linux drivers say, so that whoever adds one starts
+from sources rather than from memory. Everything in G1 to G5 is read from
+code; G6 is what only a G923 on a Mac can answer, and it is open in the sense
+section E uses.
+
+Sources, fetched 2026-12-09: berarma/new-lg4ff at commit `2092db1`
+(2025-05-28), and Linux `master` of the same day for
+`drivers/hid/hid-ids.h` and `drivers/hid/hid-logitech-hidpp.c`.
+
+**G1. There are two G923s and they share nothing below the name.**
+
+| Edition | Plugs in as | After its switch | Force feedback protocol | Linux driver |
+| --- | --- | --- | --- | --- |
+| PlayStation and PC | `046d:c267` | `046d:c266` | classic Logitech, 7 byte output reports | new-lg4ff only, not mainline |
+| Xbox and PC | `046d:c26d` | `046d:c26e` | HID++ 2.0 feature `0x8123` | mainline `hid-logitech-hidpp` |
+
+Supporting "the G923" therefore means supporting one of these, and the
+choice decides almost everything: the mode switch, the encoder and the shape
+of the daemon's session all differ. A G923 in the wrong edition is a
+different device from this project's point of view, the way a T150 in its
+PS4 position is (A4).
+
+> new-lg4ff `hid-ids.h:828-830`; Linux `hid-ids.h:963`, which has `c26e`
+> and no PlayStation id; new-lg4ff `README.md`, "not compatible with the
+> Logitech G920 Driving Force and XBOX/PC version of the Logitech G923
+> (046d:c26d, 046d:c26e). Both wheels use the HID++ protocol and are
+> supported by the HID++ driver as of kernel 6.3."
+
+**G2. The PlayStation edition switches with one output report.** It comes up
+at `c267` and is moved to `c266` with report id `0x30`, payload
+`f8 09 07 01 01 00 00`, sent as a HID SET_REPORT. new-lg4ff does it on probe
+unless told not to, and the wheel re-enumerates. Compare the T150, whose
+switch is two vendor control transfers on endpoint 0 (PROTOCOL.md): this one
+goes through the HID layer, so `IOHIDDeviceSetReport` should be able to send
+it, though that is G6 and not measured.
+
+new-lg4ff binds only interface 0 of either PlayStation id.
+
+> new-lg4ff `hid-lg4ff.c:416-421` (`lg4ff_mode_switch_30_g923`),
+> `:1577-1598` (`lg4ff_switch_from_ps_mode`, through
+> `lg4ff_send_cmd_with_id` at `:480`, which ends in `hid_hw_request(...,
+> HID_REQ_SET_REPORT)`), `:2244-2263` (the automatic switch);
+> `hid-lg.c:770-777`.
+
+**G3. The PlayStation edition renders four things and the host computes the
+rest.** The wheel has four force slots. Slot 0 is a constant force, and
+slots 1 to 3 each take one condition: spring (`0x0b`), damper (`0x0c`) or
+friction (`0x0e`), with inertia cast to damper as the Windows driver does. A
+fourth simultaneous condition is not rendered at all. Periodic effects,
+ramps and envelopes have no slot: new-lg4ff evaluates every running constant,
+ramp and periodic effect on a timer, 2 ms by default, sums them, and writes
+the sum into slot 0 whenever it changed.
+
+**This is the opposite of the T150**, which is given an effect once and
+renders it itself (PROTOCOL.md, "Force feedback upload"). A daemon driving
+this wheel needs a mixer that runs as long as anything plays and writes at up
+to 500 Hz, which t150d does not have: its emitter (`T150_EMIT_MS` in
+`t150d.h`) coalesces packets a game caused, and computes no force of its own.
+Its idle sleep, its watchdog arithmetic and every rule about when a packet is
+owed are written against a wheel that needs nothing while nothing changes.
+
+> new-lg4ff `hid-lg4ff.c:89` (`DEFAULT_TIMER_PERIOD 2`), `:516-617`
+> (`lg4ff_update_slot`, the opcodes and the per slot constant byte),
+> `:797-967` (`lg4ff_timer`, the sum into `parameters[0]`), `:996-1019`
+> (`lg4ff_init_slots`, four slots, slot 0 constant), `:1094-1112` (the
+> condition slot search and the inertia cast).
+
+**G4. The Xbox edition renders effects itself, and answers.** HID++ feature
+`0x8123` has download, set state (play, stop, pause), destroy, reset all,
+global gain and aperture (range) commands, and native types for constant,
+the five periodics, spring, damper, friction, inertia and ramp. That maps
+onto the session's upload, start and stop far better than G3 does.
+
+**But the wheel picks the slot, and says which in its reply.** A download is
+sent and its response read synchronously, and the slot the effect landed in
+is `response.fap.params[0]`; later commands address that slot. t150d has
+never read anything back from a wheel (the T150 assigns nothing and
+acknowledges nothing), so a HID++ backend needs an input report path the
+daemon does not have, and the effect id the game knows can no longer be the
+wheel's slot number.
+
+Mainline also flags this wheel `HIDPP_QUIRK_FORCE_OUTPUT_REPORTS`, which
+sends its HID++ requests with `hid_hw_output_report`, the interrupt OUT
+path, instead of a SET_REPORT control request. Which of the two
+`IOHIDDeviceSetReport` uses for it on macOS is not known.
+
+> Linux `hid-logitech-hidpp.c:2366-2391` (commands and effect types),
+> `:2472-2530` (`hidpp_ff_work_handler`, the synchronous send and the slot
+> taken from the response), `:274-280` (what the quirk changes),
+> `:4904-4906` (the `c26e` entry and its quirks).
+
+**G5. Nothing in the kernel moves the Xbox edition out of Xbox mode.** At
+`c26d` it is an Xbox accessory rather than a HID device, and no file read for
+this section contains the switch to `c26e`: the HID++ driver binds `c26e`
+only. On Linux that step belongs to userspace; on a Mac it is what Logitech's
+own software does. How to do it without that software, and whether an
+unprivileged process can, is G6.
+
+> Linux `hid-ids.h` has no `c26d`; `hid-logitech-hidpp.c` matches only
+> `c26e`.
+
+**G6. Open. Only a G923 on a Mac can answer these.**
+
+1. Does macOS enumerate either edition as a HID game controller with no
+   Logitech software installed, and at which product id? CrossWheel's claim
+   for the G29 (A1) says nothing about the G923.
+2. PlayStation edition: does a non-seizing `IOHIDDeviceSetReport` of report
+   `0x30` from an unprivileged process switch it to `c266`, and does the
+   switch survive until the next unplug?
+3. Xbox edition: what moves it from `c26d` to `c26e` on macOS, and does it
+   need anything A2 does not grant?
+4. Does CrossOver carry the switched wheel into the bottle, with the
+   `SDL_JOYSTICK_HIDAPI=0` and hidraw settings the installer applies for the
+   T150 (B11, A25)? Those were chosen for a Thrustmaster wheel.
+5. Does the firmware need anything opened or enabled before it renders, the
+   way the T150 renders nothing until an application opens its input (A28)?
+   Nothing new-lg4ff sends looks like such an open: its setup is a fixed
+   loop command (`0x0d`) and the four slots, and its other commands set
+   autocentre, range and LEDs, switch modes, and stop everything (`0xf3`).
+   That is a reason to expect no, not a measurement.
