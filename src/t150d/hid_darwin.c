@@ -512,17 +512,6 @@ acquire(struct hid_be *h)
 	}
 
 	/*
-	 * Before anything is written, since every packet below is this
-	 * wheel's. The session reads the backend's copy on its own thread:
-	 * with a writer that is another thread, which is why a writer is never
-	 * given a wheel it could switch to, and without one this runs on the
-	 * session's thread.
-	 */
-	h->wheel = h->wheels[best];
-	if (h->be != NULL && h->be->wheel != h->wheel)
-		h->be->wheel = h->wheel;
-
-	/*
 	 * kIOHIDOptionsTypeNone, never kIOHIDOptionsTypeSeizeDevice. Seizing
 	 * would take the wheel away from CrossOver, which is exactly what
 	 * this whole design exists to avoid.
@@ -530,8 +519,10 @@ acquire(struct hid_be *h)
 	r = IOHIDDeviceOpen(h->dev, kIOHIDOptionsTypeNone);
 	if (r != kIOReturnSuccess) {
 		if (h->verbose)
-			fprintf(stderr, "t150d: cannot open the wheel: "
-			    "0x%08x%s\n", (unsigned int)r,
+			fprintf(stderr, "t150d: cannot open the wheel "
+			    "%04x:%04x: 0x%08x%s\n",
+			    (unsigned int)h->wheels[best]->vid,
+			    (unsigned int)h->wheels[best]->pid, (unsigned int)r,
 			    r == kIOReturnExclusiveAccess ?
 			    ", something has seized it" : "");
 		h->dev = NULL;
@@ -540,6 +531,18 @@ acquire(struct hid_be *h)
 		return -1;
 	}
 	h->opened = 1;
+
+	/*
+	 * Only once it is open, so the wheel never changes without the epoch
+	 * bump below that tells the session, and before anything is written,
+	 * since every packet below is this wheel's. The session reads the
+	 * backend's copy on its own thread: with a writer that is another
+	 * thread, which is why a writer is never given a wheel it could switch
+	 * to, and without one this runs on the session's thread.
+	 */
+	h->wheel = h->wheels[best];
+	if (h->be != NULL && h->be->wheel != h->wheel)
+		h->be->wheel = h->wheel;
 
 	/*
 	 * The wheel keeps whatever it was last told, and the input open
