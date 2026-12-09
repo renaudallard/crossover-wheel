@@ -3136,7 +3136,8 @@ for the reasons G3 and G4 give.
 
 Sources, fetched 2026-12-09: berarma/new-lg4ff at commit `2092db1`
 (2025-05-28), and Linux `master` of the same day for
-`drivers/hid/hid-ids.h` and `drivers/hid/hid-logitech-hidpp.c`.
+`drivers/hid/hid-ids.h`, `drivers/hid/hid-logitech-hidpp.c` and
+`drivers/hid/usbhid/hid-core.c`.
 
 **G1. There are two G923s and they share nothing below the name.**
 
@@ -3159,11 +3160,14 @@ PS4 position is (A4).
 
 **G2. The PlayStation edition switches with one output report.** It comes up
 at `c267` and is moved to `c266` with report id `0x30`, payload
-`f8 09 07 01 01 00 00`, sent as a HID SET_REPORT. new-lg4ff does it on probe
-unless told not to, and the wheel re-enumerates. Compare the T150, whose
-switch is two vendor control transfers on endpoint 0 (PROTOCOL.md): this one
-goes through the HID layer, so `IOHIDDeviceSetReport` should be able to send
-it, though that is G6 and not measured.
+`f8 09 07 01 01 00 00`. new-lg4ff does it on probe unless told not to, and the
+wheel re-enumerates. It asks the HID layer for a SET_REPORT, which on Linux
+puts an output report on the interrupt OUT endpoint when the device has one
+(C4), not on the control pipe; every other command new-lg4ff sends goes the
+same way. Compare the T150, whose switch is two vendor control transfers on
+endpoint 0 (PROTOCOL.md): this one is an ordinary output report, so
+`IOHIDDeviceSetReport` should be able to send it, though that is G6 and not
+measured.
 
 new-lg4ff binds only interface 0 of either PlayStation id.
 
@@ -3171,7 +3175,9 @@ new-lg4ff binds only interface 0 of either PlayStation id.
 > `:1577-1598` (`lg4ff_switch_from_ps_mode`, through
 > `lg4ff_send_cmd_with_id` at `:480`, which ends in `hid_hw_request(...,
 > HID_REQ_SET_REPORT)`), `:2244-2263` (the automatic switch);
-> `hid-lg.c:770-777`.
+> `hid-lg.c:770-777`. Linux `drivers/hid/usbhid/hid-core.c`, `usbhid_request`
+> at `:1303` and `__usbhid_submit_report` at `:525-535`, which queue an output
+> report on the interrupt OUT URB whenever one exists.
 
 **G3. The PlayStation edition renders four things and the host computes the
 rest.** The wheel has four force slots. Slot 0 is a constant force, and
@@ -3221,7 +3227,9 @@ path, instead of a SET_REPORT control request. Which of the two
 > Linux `hid-logitech-hidpp.c:2366-2391` (commands and effect types),
 > `:2472-2530` (`hidpp_ff_work_handler`, the synchronous send and the slot
 > taken from the response), `:274-280` (what the quirk changes),
-> `:4904-4906` (the `c26e` entry and its quirks).
+> `:4904-4906` (the `c26e` entry and its quirks); `usbhid/hid-core.c`
+> `usbhid_set_raw_report` at `:914-948`, the control transfer the quirk
+> avoids, and `usbhid_output_report` at `:950`, the interrupt write it uses.
 
 **G5. Nothing in the kernel moves the Xbox edition out of Xbox mode.** At
 `c26d` it is an Xbox accessory rather than a HID device, and no file read for
