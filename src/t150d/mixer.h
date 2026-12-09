@@ -28,7 +28,7 @@
 #include <stdint.h>
 
 #include "t150/effect.h"
-#include "t150d.h"
+#include "wire.h"
 
 /*
  * The wheel's force slots. Slot 0 is the constant force, and the other

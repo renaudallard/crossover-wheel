@@ -22,6 +22,9 @@
 #include "t150/effect.h"
 #include "t150/proto.h"
 
+#include "mixer.h"
+#include "wire.h"
+
 struct t150_wheel;
 
 /*
@@ -197,9 +200,6 @@ int	t150_backend_hid(struct t150_backend *be,
  */
 #define T150_EMIT_SLOTS		4u
 
-/* Every packet the daemon builds fits in this. */
-#define T150_PKT_MAX		16u
-
 /*
  * What the -v log has already said about starting a slot. Two bits rather than
  * one flag, because a start has two answers and each is worth exactly one
@@ -210,11 +210,6 @@ int	t150_backend_hid(struct t150_backend *be,
 #define T150_SAID_STARTED	0x01u
 #define T150_SAID_REFUSED	0x02u
 
-/* One packet exactly as it went out, for deciding whether it need go again. */
-struct t150_wire {
-	uint8_t	len;			/* 0 when nothing has been sent yet */
-	uint8_t	buf[T150_PKT_MAX];
-};
 
 /*
  * The longest sequence a wheel operation below returns, which is the T150's
