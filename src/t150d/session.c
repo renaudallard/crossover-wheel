@@ -477,6 +477,7 @@ t150_session_init(struct t150_session *s, struct t150_backend *be,
 	 */
 	s->epoch = atomic_load(&be->epoch);
 	s->lost = atomic_load(&be->lost);
+	s->wheel = be->wheel;
 	s->gain = T150_DI_MAX;
 	/* Nothing rendered yet, so nothing that will change. */
 	s->mix_due_ms = UINT64_MAX;
@@ -2260,8 +2261,9 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	 * session_replay_starts for why a wheel that begins pushing again
 	 * after a replug is the outcome to want rather than the one to avoid.
 	 */
-	if (s->epoch != s->be->epoch) {
+	if (s->epoch != s->be->epoch || s->wheel != s->be->wheel) {
 		s->epoch = s->be->epoch;
+		s->wheel = s->be->wheel;
 		session_forget_wheel(s);
 		s->replay_starts = 1;
 		s->replay_why = ", the wheel had been away";

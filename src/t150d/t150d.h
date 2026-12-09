@@ -374,6 +374,12 @@ struct t150_session {
 	uint64_t		 next_ramp_ms;	/* no ramp recompute before this */
 	uint64_t		 last_param_log_ms;	/* -v effect parameters, rate limited */
 	unsigned int		 epoch;		/* the backend epoch we believe */
+	/*
+	 * And the wheel this session last built its packets for. A wheel
+	 * that changes is a wheel that has been away, whether or not the
+	 * epoch has moved with it yet.
+	 */
+	const struct t150_wheel	*wheel;
 	unsigned int		 lost;		/* and its dropped packet count */
 	int			 hello;
 	/*

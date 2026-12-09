@@ -4503,8 +4503,12 @@ test_a_swapped_wheel(void)
 	expect_log("a T150 swapped for a G923 plays through the mixer",
 	    "write 7: 11 00 ff 00 00 00 00\n" G_SLOTS_QUIET);
 
+	/*
+	 * And back again, this time with the wheel changed and the epoch not
+	 * moved, which the session takes for a wheel that has been away all
+	 * the same.
+	 */
 	be.wheel = &t150_wheel_t150;
-	be.epoch++;
 	(void)tick(20);
 	expect_log("and through the T150's upload once it is back",
 	    "write 2: 43 80\n"
