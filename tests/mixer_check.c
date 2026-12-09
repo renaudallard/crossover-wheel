@@ -664,7 +664,9 @@ test_condition_slots(void)
 		    5000, 10000);
 		struct t150_effect lo = condition(T150_EFFECT_DAMPER, 3,
 		    5000, 10000);
-		struct t150_mix_effect two[2] = { { &hi, 0, 0 }, { &lo, 0, 0 } };
+		struct t150_mix_effect two[2] = {
+			{ &hi, 0, 0 }, { &lo, 0, 0 }
+		};
 
 		fresh(&m);
 		(void)t150_mix_pass(&m, two, 1, T150_DI_MAX, 0, out,
@@ -683,7 +685,9 @@ test_condition_slots(void)
 	 */
 	{
 		struct t150_effect c = constant(5000, 9000);
-		struct t150_mix_effect both[2] = { { &c, 0, 0 }, { &sp, 0, 0 } };
+		struct t150_mix_effect both[2] = {
+			{ &c, 0, 0 }, { &sp, 0, 0 }
+		};
 
 		fresh(&m);
 		if (t150_mix_pass(&m, both, 2, T150_DI_MAX, 0, out, 1) != 1)
