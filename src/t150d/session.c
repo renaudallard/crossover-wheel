@@ -200,6 +200,111 @@ static int32_t ramp_level(const struct t150_slot *sl, uint64_t now_ms);
 /* Whether a slot's own window has passed. Defined with the emitter. */
 static int slot_expired(const struct t150_slot *sl, uint64_t now_ms);
 
+/* Whether this wheel takes its forces from the host mixer. See t150d.h. */
+static int
+host_mixer(const struct t150_session *s)
+{
+	return s->be->wheel->host_mixer;
+}
+
+/*
+ * One pass of the host mixer over every slot it renders, written to the
+ * wheel. Returns 0 when everything the pass produced was taken, which
+ * includes a pass that had nothing to send.
+ *
+ * A refused write leaves the mixer believing nothing about the wheel, so the
+ * next pass states every slot again: the mixer records a packet as sent when
+ * it hands it out, and only forgetting undoes that.
+ */
+static int
+mix_pass(struct t150_session *s)
+{
+	struct t150_effect ef[T150_SLOT_MAX];
+	struct t150_mix_effect fx[T150_SLOT_MAX];
+	struct t150_wire out[T150_MIX_SLOTS];
+	size_t i, n = 0, w;
+
+	for (i = 0; i < T150_SLOT_MAX; i++) {
+		const struct t150_slot *sl = &s->slots[i];
+
+		if (!sl->used || !sl->mix_on ||
+		    sl->ef.kind == T150_EFFECT_NONE)
+			continue;
+		ef[n] = sl->ef;
+		/*
+		 * The slot keeps a ramp as a constant, which is what the T150's
+		 * slicer walks. The mixer renders the slide itself, so it is
+		 * given the ramp the game asked for, with the effect's gain on
+		 * both ends the way do_upload puts it on the start.
+		 */
+		if (sl->source_kind == T150_EFFECT_RAMP) {
+			ef[n].kind = T150_EFFECT_RAMP;
+			ef[n].u.ramp.start = apply_gain(sl->ramp.start,
+			    sl->ef.gain);
+			ef[n].u.ramp.end = apply_gain(sl->ramp.end,
+			    sl->ef.gain);
+		}
+		fx[n].ef = &ef[n];
+		fx[n].started_ms = sl->started_ms;
+		fx[n].iterations = sl->iterations;
+		n++;
+	}
+
+	w = t150_mix_pass(&s->mix, fx, n, s->gain, s->clock_ms, out,
+	    T150_MIX_SLOTS);
+	s->next_mix_ms = s->clock_ms + T150_MIX_PERIOD_MS;
+
+	for (i = 0; i < w; i++) {
+		if (emit(s, out[i].buf, out[i].len) != 0) {
+			t150_mix_forget(&s->mix);
+			s->mix_owed = 1;
+			s->mix_failed = 1;
+			return -1;
+		}
+	}
+	s->mix_owed = 0;
+	s->mix_failed = 0;
+
+	return 0;
+}
+
+/*
+ * Whether anything the mixer renders changes with time on its own, so the
+ * tick has to keep passing: a periodic, a ramp, an envelope, a start delay
+ * still to run out, or a window that ends. A plain endless constant or
+ * condition is settled by the pass that started it.
+ */
+static int
+mix_animated(const struct t150_session *s)
+{
+	size_t i;
+
+	for (i = 0; i < T150_SLOT_MAX; i++) {
+		const struct t150_slot *sl = &s->slots[i];
+		const struct t150_effect *ef = &sl->ef;
+
+		if (!sl->used || !sl->mix_on || ef->kind == T150_EFFECT_NONE)
+			continue;
+		if (sl->source_kind == T150_EFFECT_RAMP ||
+		    ef->envelope.present || ef->start_delay >= 1000 ||
+		    (ef->duration != 0 &&
+		     ef->duration != T150_DURATION_INFINITE))
+			return 1;
+		switch (ef->kind) {
+		case T150_EFFECT_SQUARE:
+		case T150_EFFECT_SINE:
+		case T150_EFFECT_TRIANGLE:
+		case T150_EFFECT_SAWTOOTH_UP:
+		case T150_EFFECT_SAWTOOTH_DOWN:
+			return 1;
+		default:
+			break;
+		}
+	}
+
+	return 0;
+}
+
 /*
  * Returns 0 when the wheel already holds the effect and nothing was sent,
  * 1 when only the update went, 2 when the whole set went, -1 when a write
@@ -213,6 +318,15 @@ flush_slot(struct t150_session *s, struct t150_slot *sl)
 	struct t150_wire pkt[3];
 	size_t i, first, last;
 	int moved[3];
+
+	/*
+	 * A wheel with a host mixer is not given effects, so there is nothing
+	 * to upload. A slot it renders is brought up to date by a pass, and
+	 * one it does not render is used as it stands the moment it is
+	 * started. Never 1: the re-play below that answer is the T150's.
+	 */
+	if (host_mixer(s))
+		return sl->mix_on && mix_pass(s) != 0 ? -1 : 0;
 
 	memset(pkt, 0, sizeof(pkt));
 	pkt[0].len = (uint8_t)t150_enc_ff_first(pkt[0].buf, sizeof(pkt[0].buf),
@@ -279,6 +393,18 @@ control(struct t150_session *s, uint8_t slot, int play, uint8_t iterations)
 {
 	uint8_t pkt[PKT_MAX];
 	size_t n;
+
+	/*
+	 * On a wheel with a host mixer the play state is kept here, so a start
+	 * or a stop is this flag and a pass that puts the result on the wheel.
+	 * The answer is the pass's, which is what lets every rule about a
+	 * refused stop work unchanged. The iterations are already in the slot,
+	 * where the mixer reads them.
+	 */
+	if (host_mixer(s)) {
+		s->slots[slot].mix_on = play != 0;
+		return mix_pass(s);
+	}
 
 	n = t150_enc_control(pkt, sizeof(pkt), slot, play, iterations);
 
@@ -584,7 +710,8 @@ session_release(struct t150_session *s, const char *why, int force)
 	session_safe_state(s, why, 0);
 
 	if (force) {
-		n = s->be->wheel->input(seq, T150_SEQ_MAX, 0);
+		n = s->be->wheel->input != NULL ?
+		    s->be->wheel->input(seq, T150_SEQ_MAX, 0) : 0;
 		for (i = 0; i < n; i++)
 			(void)s->be->write(s->be->priv, seq[i].buf,
 			    seq[i].len);
@@ -759,7 +886,18 @@ session_apply_settings(struct t150_session *s)
 	 * been sent because the option was not passed. Three different faults
 	 * with one silence between them is not a diagnosis anybody can make.
 	 */
-	if ((n = s->be->wheel->gain(seq, T150_SEQ_MAX, s->gain)) > 0) {
+	if (s->be->wheel->gain == NULL) {
+		/*
+		 * A wheel with no gain of its own on the wire, whose forces
+		 * the host mixer scales: the next pass is owed, since what it
+		 * renders depends on this.
+		 */
+		s->mix_owed = 1;
+		if (s->verbose)
+			fprintf(stderr, "t150d: device gain set to %u of %u: "
+			    "applied by the daemon\n", s->gain,
+			    (unsigned)T150_DI_MAX);
+	} else if ((n = s->be->wheel->gain(seq, T150_SEQ_MAX, s->gain)) > 0) {
 		int r = emit_seq(s, seq, n);
 
 		if (s->verbose)
@@ -817,6 +955,7 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	struct t150_wire sent[3];
 	uint64_t started_ms;
 	uint8_t want, was_playing, was_ramp, was_owed, was_said, iterations;
+	uint8_t mix_on;
 
 	if (len < T150_PROTO_EFFECT_LEN ||
 	    t150_proto_unpack_effect(payload, len, &ef) != 0) {
@@ -904,6 +1043,12 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	 * wheel rather than the game's wishes.
 	 */
 	memcpy(sent, sl->sent, sizeof(sent));
+	/*
+	 * And the play state a host mixer keeps for the wheel, for the same
+	 * reason: re-uploading an effect that plays changes its parameters,
+	 * not whether the wheel renders it.
+	 */
+	mix_on = sl->mix_on;
 
 	memset(sl, 0, sizeof(*sl));
 	sl->playing = was_playing;
@@ -912,6 +1057,7 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	sl->started_ms = started_ms;
 	sl->iterations = iterations;
 	memcpy(sl->sent, sent, sizeof(sl->sent));
+	sl->mix_on = mix_on;
 	sl->source_kind = want;
 	if (want == T150_EFFECT_RAMP) {
 		struct t150_effect raw;
@@ -1010,6 +1156,7 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	 * try again promptly.
 	 */
 	s->emit_failed = 0;
+	s->mix_failed = 0;
 
 	/*
 	 * The effect is accepted, and the tick will have it on the wheel
@@ -1309,7 +1456,8 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 
 	switch (op) {
 	case T150_OP_SET_GAIN:
-		if (emit_seq(s, seq, wh->gain(seq, T150_SEQ_MAX, v)) != 0) {
+		if (wh->gain != NULL &&
+		    emit_seq(s, seq, wh->gain(seq, T150_SEQ_MAX, v)) != 0) {
 			reply_err(rep, T150_ERR_DEVICE_IO);
 			return;
 		}
@@ -1335,6 +1483,15 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		 * can put it back. See session_apply_settings.
 		 */
 		s->gain = v;
+		/*
+		 * A wheel whose gain the host mixer applies hears of it only
+		 * through a pass, so this is the write, and its answer is the
+		 * one a gain on the wire would have given.
+		 */
+		if (wh->gain == NULL && host_mixer(s) && mix_pass(s) != 0) {
+			reply_err(rep, T150_ERR_DEVICE_IO);
+			return;
+		}
 		break;
 	case T150_OP_SET_RANGE:
 		/*
@@ -1551,6 +1708,7 @@ t150_session_frame(struct t150_session *s, uint8_t op, const uint8_t *payload,
 	struct t150_wire seq[T150_SEQ_MAX];
 
 	s->last_frame_ms = now_ms;
+	s->clock_ms = now_ms;
 
 	/*
 	 * Before the frame is looked at, so that whatever the game asks for
@@ -1580,8 +1738,9 @@ t150_session_frame(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		 * eleven sessions, and nothing on macOS opens it on our
 		 * behalf. RESEARCH.md A28.
 		 */
-		(void)emit_seq(s, seq, s->be->wheel->input(seq, T150_SEQ_MAX,
-		    1));
+		if (s->be->wheel->input != NULL)
+			(void)emit_seq(s, seq, s->be->wheel->input(seq,
+			    T150_SEQ_MAX, 1));
 		s->input_open = 1;
 		if (s->pending)
 			s->settings_owed = 1;
@@ -1733,6 +1892,21 @@ session_forget_wheel(struct t150_session *s)
 {
 	size_t i;
 
+	/*
+	 * A host mixer's record goes too, and so does the play state it keeps,
+	 * because the scrub stopped every slot on the wheel: what the T150
+	 * forgets in its firmware this forgets here. The replay puts back
+	 * what the game had playing. A session that never reached the wheel
+	 * owes it nothing.
+	 */
+	if (host_mixer(s)) {
+		t150_mix_forget(&s->mix);
+		for (i = 0; i < T150_SLOT_MAX; i++)
+			s->slots[i].mix_on = 0;
+		if (session_touched_wheel(s))
+			s->mix_owed = 1;
+	}
+
 	for (i = 0; i < T150_SLOT_MAX; i++) {
 		memset(s->slots[i].sent, 0, sizeof(s->slots[i].sent));
 		/*
@@ -1786,6 +1960,12 @@ static void
 session_forget_wire(struct t150_session *s)
 {
 	size_t i;
+
+	/* The mixer states every slot again; nothing was scrubbed. */
+	if (host_mixer(s)) {
+		t150_mix_forget(&s->mix);
+		s->mix_owed = 1;
+	}
 
 	for (i = 0; i < T150_SLOT_MAX; i++) {
 		memset(s->slots[i].sent, 0, sizeof(s->slots[i].sent));
@@ -2040,7 +2220,9 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	unsigned int next = T150_WATCHDOG_MS;
 	uint64_t quiet;
 	size_t i;
-	int sliding = 0;
+	int sliding = 0, animated;
+
+	s->clock_ms = now_ms;
 
 	/*
 	 * The backend re-acquires the wheel on its own account, and acquiring
@@ -2171,8 +2353,9 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 		struct t150_slot *sl = &s->slots[i];
 		int32_t level;
 
+		/* A host mixer renders the slide itself. */
 		if (!sl->used || !sl->playing ||
-		    sl->source_kind != T150_EFFECT_RAMP)
+		    sl->source_kind != T150_EFFECT_RAMP || host_mixer(s))
 			continue;
 
 		sliding = 1;
@@ -2209,6 +2392,20 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 		s->replay_starts = 0;
 
 	/*
+	 * A host mixer recomputes what changes with time every
+	 * T150_MIX_PERIOD_MS, and runs once more for anything owed, such as a
+	 * gain or a forgotten wheel. A pass that failed is retried when the
+	 * session next wakes for any other reason, never sooner, for the
+	 * reason emit_failed gives: a wheel that is not there must not turn
+	 * this into a spin. Its error goes to the next upload like the
+	 * emitter's.
+	 */
+	animated = host_mixer(s) && mix_animated(s);
+	if (host_mixer(s) && (s->mix_owed || animated) &&
+	    now_ms >= s->next_mix_ms && mix_pass(s) != 0)
+		s->io_err = 1;
+
+	/*
 	 * The timeout is the soonest thing that has to happen. Work that is
 	 * only pending does not shorten it, which is what keeps an idle
 	 * daemon sleeping until the watchdog rather than waking to find
@@ -2221,6 +2418,10 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	    s->next_emit_ms > now_ms &&
 	    next > (unsigned int)(s->next_emit_ms - now_ms))
 		next = (unsigned int)(s->next_emit_ms - now_ms);
+	if ((s->mix_owed || animated) && !s->mix_failed &&
+	    s->next_mix_ms > now_ms &&
+	    next > (unsigned int)(s->next_mix_ms - now_ms))
+		next = (unsigned int)(s->next_mix_ms - now_ms);
 
 	return next;
 }

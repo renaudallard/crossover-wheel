@@ -430,7 +430,7 @@ in-bottle bus driver was considered and rejected.
 | `t150d` protocol, slots, downgrades, watchdog | written and tested on Linux |
 | `src/t150d/wirequeue.c` the writer's coalescing queue | written and tested on Linux; the threading around it is macOS only |
 | `src/t150d/wheel_t150.c` the wheel descriptor | written and tested on Linux; the T150 is the only wheel in it |
-| `src/t150d/mixer.c` the G923 host mixer | written and tested on Linux; not wired into the daemon, never run on a wheel |
+| `src/t150d/mixer.c` the G923 host mixer | written and tested on Linux, and driven by the session in tests; nothing selects the G923 yet, never run on a wheel |
 | `t150d` macOS HID backend | working: drives a real wheel unprivileged under a running game, survives unplug and replug, and its shutdown stops a runaway effect |
 | `t150-dinput8.dll` the in-bottle proxy | working: Assetto Corsa drives the wheel through it, and it reconnects by itself to a restarted daemon |
 | `probe_dinput.exe` the in-bottle probe | run on hardware in test 27: it mapped the wheel, walked all twenty one controls with a person answering, and played two effects that were felt. Also runs under Wine in CI against a wheel shaped uinput device |

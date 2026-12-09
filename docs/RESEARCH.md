@@ -3207,15 +3207,21 @@ to 500 Hz, which t150d does not have: its emitter (`T150_EMIT_MS` in
 Its idle sleep, its watchdog arithmetic and every rule about when a packet is
 owed are written against a wheel that needs nothing while nothing changes.
 
-**The mixer itself now exists and is not wired in.** `src/t150d/mixer.c`
+**The mixer exists, and the session drives it.** `src/t150d/mixer.c`
 computes the sum and the three condition slots from the session's effects
 and the time, and returns the slot commands that changed, checked by
 `tests/mixer_check.c` in simulated time. It is this project's own code, not a
-port, because new-lg4ff is GPL. The pieces still missing are the session
-driving it every 2 ms while something plays, the boot switch of G2, the
-report framing on macOS, and the proxy recognising `046d:c266`. The wire
-direction of a positive force, which way a byte above `0x80` turns the rim,
-is not known from any source read here and needs the wheel.
+port, because new-lg4ff is GPL. On a wheel whose descriptor sets
+`host_mixer`, `t150_wheel_g923`, the session keeps each slot's play state
+itself, runs a pass for every start and stop, and passes every 2 ms while
+anything time varying plays; `tests/daemon_check.c` drives that through the
+same watchdog, replug and failed write paths as the T150's. Nothing selects
+that descriptor yet. Still missing are choosing it by what is on the bus,
+the boot switch of G2, the report framing on macOS, the proxy recognising
+`046d:c266`, and a write queue that knows the classic packets: until then
+`-w` refuses such a wheel, because the queue reorders a reload ahead of a
+stop. The wire direction of a positive force, which way a byte above `0x80`
+turns the rim, is not known from any source read here and needs the wheel.
 
 > new-lg4ff `hid-lg4ff.c:89` (`DEFAULT_TIMER_PERIOD 2`), `:516-617`
 > (`lg4ff_update_slot`, the opcodes and the per slot constant byte),

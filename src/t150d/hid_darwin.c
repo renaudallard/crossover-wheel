@@ -504,13 +504,15 @@ acquire(struct hid_be *h)
 	 * session no longer closes it when a client goes either, only when the
 	 * daemon itself is leaving.
 	 */
-	nseq = h->wheel->input(seq, T150_SEQ_MAX, 0);
+	nseq = h->wheel->input != NULL ?
+	    h->wheel->input(seq, T150_SEQ_MAX, 0) : 0;
 	for (i = 0; i < nseq; i++) {
 		(void)acq_write(h, &aw, seq[i].buf, seq[i].len);
 		nap_ms(h->gap_ms);
 	}
 
-	nseq = h->wheel->input(seq, T150_SEQ_MAX, 1);
+	nseq = h->wheel->input != NULL ?
+	    h->wheel->input(seq, T150_SEQ_MAX, 1) : 0;
 	for (i = 0; i < nseq; i++) {
 		if (i > 0)
 			nap_ms(h->gap_ms);
@@ -1053,7 +1055,22 @@ t150_backend_hid(struct t150_backend *be, const struct t150_wheel *wheel,
 {
 	struct hid_be *h;
 
-	if (wheel == NULL || (h = calloc(1, sizeof(*h))) == NULL)
+	if (wheel == NULL)
+		return -1;
+	/*
+	 * Not with a writer. Its queue merges packets by the T150's opcodes,
+	 * and a host mixer's slot commands are not those: a condition slot
+	 * loaded, stopped and loaded again comes out loaded and stopped,
+	 * because the second load merges into the first one, ahead of the
+	 * stop. Refused until the queue knows that protocol.
+	 */
+	if (threaded && wheel->host_mixer) {
+		if (verbose)
+			fprintf(stderr, "t150d: -w is not available for this "
+			    "wheel yet\n");
+		return -1;
+	}
+	if ((h = calloc(1, sizeof(*h))) == NULL)
 		return -1;
 
 	/* Both before the first acquire, which reads the wheel's packets. */

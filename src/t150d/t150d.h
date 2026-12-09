@@ -231,13 +231,16 @@ int	t150_backend_hid(struct t150_backend *be,
  * other picks the slot itself and says which in a reply this daemon has
  * never read. An interface written around the T150's upload would fit
  * neither, so a second wheel brings its own effect path. RESEARCH.md G3
- * and G4.
+ * and G4. What is here is which of the two paths the session takes.
  *
  * Every operation fills out with the packets to write, in order, and returns
  * how many. 0 means it could not, because max was too small or a packet would
  * not encode, and nothing in out is to be sent. A caller that needs the
  * packets treats 0 as a failed write, which is what an encoder returning 0
  * meant before this existed.
+ *
+ * input and gain may be NULL, for a wheel that has no such packet at all:
+ * then there is nothing to send, which is not a failure.
  */
 struct t150_wheel {
 	uint16_t	 vid;
@@ -256,15 +259,24 @@ struct t150_wheel {
 	 */
 	unsigned int	 range_min;
 	unsigned int	 range_max;
+	/*
+	 * Whether the wheel renders only a constant and three conditions, so
+	 * that the session keeps each slot's play state itself and has
+	 * mixer.c put the sum on the wheel, rather than uploading effects for
+	 * the wheel to render the way the T150 is given them. The writer
+	 * thread's queue does not know such a wheel's packets, so -w refuses
+	 * it: see t150_backend_hid.
+	 */
+	uint8_t		 host_mixer;
 	/* Stop everything an inherited wheel may still be rendering. */
 	size_t		(*scrub)(struct t150_wire *out, size_t max);
 	/* The centring spring, 0 to 10000, where 0 releases it. */
 	size_t		(*autocenter)(struct t150_wire *out, size_t max,
 			    uint32_t force);
-	/* Open or close the wheel's input, see t150_enc_input_open. */
+	/* Open or close the wheel's input, see t150_enc_input_open. NULL ok. */
 	size_t		(*input)(struct t150_wire *out, size_t max,
 			    int open);
-	/* The device gain, 0 to 10000. */
+	/* The device gain, 0 to 10000. NULL for one the host applies. */
 	size_t		(*gain)(struct t150_wire *out, size_t max,
 			    uint32_t gain);
 	/* The rotation range, already checked against the two bounds above. */
@@ -272,8 +284,9 @@ struct t150_wheel {
 			    unsigned int degrees);
 };
 
-/* The only wheel there is so far. */
+/* The wheels there are. Nothing selects the G923 yet: see wheel_g923.c. */
 extern const struct t150_wheel t150_wheel_t150;
+extern const struct t150_wheel t150_wheel_g923;
 
 struct t150_slot {
 	uint8_t			used;
@@ -329,6 +342,14 @@ struct t150_slot {
 	struct t150_ramp	ramp;		/* kept for the slicing */
 	struct t150_effect	ef;		/* downgraded, as desired */
 	struct t150_wire	sent[3];	/* first, update and commit as sent */
+	/*
+	 * On a wheel with a host mixer, whether the mixer renders this slot:
+	 * its play state, which the T150 keeps in its firmware and such a
+	 * wheel does not have. control() is the only thing that moves it, so
+	 * every stop and start in session.c means the same on both wheels.
+	 * Like sent[], it describes the wheel rather than the game.
+	 */
+	uint8_t			mix_on;
 };
 
 struct t150_session {
@@ -395,6 +416,23 @@ struct t150_session {
 	 */
 	const char		*replay_why;
 	uint8_t			 emit_failed;	/* last pass failed, do not spin on it */
+	/*
+	 * The host mixer, on a wheel that has one: what it believes the
+	 * wheel's four slots hold, when it may next run, whether a pass is
+	 * owed whatever plays, and whether the last one failed, which like
+	 * emit_failed stops the tick waking early to retry against a wheel
+	 * that is not there.
+	 */
+	struct t150_mix		 mix;
+	uint64_t		 next_mix_ms;
+	uint8_t			 mix_owed;
+	uint8_t			 mix_failed;
+	/*
+	 * The latest time the session has been handed, by a frame or a tick.
+	 * The mixer needs one wherever a stop or a start is written, and
+	 * control() is reached from paths that have no time of their own.
+	 */
+	uint64_t		 clock_ms;
 	/*
 	 * A start frame that named a slot this daemon does not have, said once
 	 * for the session. Our own proxy cannot send one, so a second is a

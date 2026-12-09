@@ -3952,6 +3952,315 @@ test_the_t150_descriptor(void)
 		fail("an operation with no room gave a packet");
 }
 
+/* ------------------------------------------------------------------ */
+/*
+ * The G923's path: the same session, driven through the host mixer.
+ *
+ * Every packet below is a classic Logitech command of seven bytes, worked
+ * out by hand from RESEARCH.md G3 and G8: slot 0 is the constant force, its
+ * byte 0x80 for no force and 0x80 + level * 128 / 10000 otherwise, and the
+ * header is 0x10 shifted by the slot plus 0x01 to load, 0x0c to update or
+ * 0x03 to stop.
+ */
+
+static struct t150_backend gbe;
+static struct t150_session gsess;
+
+#define G_SLOTS_QUIET							\
+	"write 7: 23 00 00 00 00 00 00\n"				\
+	"write 7: 43 00 00 00 00 00 00\n"				\
+	"write 7: 83 00 00 00 00 00 00\n"
+
+static void
+g_reset(void)
+{
+	write_fails = 0;
+	t150_session_init(&gsess, &gbe, TOKEN);
+	drain_log();
+}
+
+static void
+g_frame(uint8_t op, const uint8_t *payload, size_t len, uint64_t now,
+    uint8_t want_op, enum t150_proto_err want_err)
+{
+	frame_on(&gsess, op, payload, len, now, want_op, want_err);
+}
+
+static void
+g_upload(struct t150_effect *ef, uint64_t now)
+{
+	uint8_t buf[T150_PROTO_EFFECT_LEN];
+
+	g_frame(T150_OP_EFFECT_UPLOAD, buf, pack(buf, ef), now, T150_OP_OK,
+	    T150_ERR_NONE);
+}
+
+static void
+g_start(uint8_t slot, uint64_t now)
+{
+	uint8_t p[2] = { slot, 1 };
+
+	g_frame(T150_OP_EFFECT_START, p, 2, now, T150_OP_OK, T150_ERR_NONE);
+}
+
+static void
+g_setting(uint8_t op, uint32_t v, uint64_t now, uint8_t want_op,
+    enum t150_proto_err want_err)
+{
+	uint8_t p[4];
+
+	put_u32(p, v);
+	g_frame(op, p, 4, now, want_op, want_err);
+}
+
+/*
+ * A hello and the first pass, which states every slot because the mixer of
+ * a new session knows nothing about the wheel.
+ */
+static void
+g_hello(uint64_t now)
+{
+	g_frame(T150_OP_HELLO, (const uint8_t *)TOKEN, T150_TOKEN_LEN, now,
+	    T150_OP_OK, T150_ERR_NONE);
+	expect_log("a G923 hello writes nothing: no input, no gain", "");
+	(void)t150_session_tick(&gsess, now);
+	expect_log("the first pass states every slot",
+	    "write 7: 11 00 80 00 00 00 00\n" G_SLOTS_QUIET);
+}
+
+static void
+test_g923_constant(void)
+{
+	struct t150_effect ef;
+	uint8_t slot0 = 0;
+	unsigned int wait;
+
+	g_reset();
+	g_hello(0);
+
+	constant(&ef, 0, 5000);
+	g_upload(&ef, 1);
+	expect_log("a G923 upload writes nothing by itself", "");
+	(void)t150_session_tick(&gsess, 1 + T150_EMIT_MS);
+	expect_log("a stopped slot is not rendered", "");
+
+	/* 5000 is 0x80 + 64, and the slot already plays, so an update. */
+	g_start(0, 10);
+	expect_log("a start renders the constant",
+	    "write 7: 1c 00 c0 00 00 00 00\n");
+
+	wait = t150_session_tick(&gsess, 12);
+	expect_log("an unchanged constant is not sent again", "");
+	if (wait <= T150_MIX_PERIOD_MS)
+		fail("a plain constant kept the session waking for the mixer");
+
+	/* A re-upload of a playing slot reaches the wheel with the emitter. */
+	constant(&ef, 0, -5000);
+	g_upload(&ef, 20);
+	(void)t150_session_tick(&gsess, 20 + T150_EMIT_MS);
+	expect_log("a re-upload moves the force",
+	    "write 7: 1c 00 40 00 00 00 00\n");
+
+	/* Half the device gain: -2500 is 0x80 - 32. */
+	g_setting(T150_OP_SET_GAIN, 5000, 30, T150_OP_OK, T150_ERR_NONE);
+	expect_log("the device gain is applied by the mixer",
+	    "write 7: 1c 00 60 00 00 00 00\n");
+
+	g_frame(T150_OP_EFFECT_STOP, &slot0, 1, 40, T150_OP_OK, T150_ERR_NONE);
+	expect_log("a stop takes the force off",
+	    "write 7: 1c 00 80 00 00 00 00\n");
+}
+
+static void
+test_g923_periodic_and_ramp(void)
+{
+	struct t150_effect ef;
+	unsigned int wait;
+
+	g_reset();
+	g_hello(0);
+
+	/* A 100 ms square of 4000: 0x80 + 51 up, 0x80 - 51 down. */
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_SQUARE;
+	ef.slot = 2;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.direction = 9000;
+	ef.gain = T150_DI_MAX;
+	ef.u.periodic.magnitude = 4000;
+	ef.u.periodic.period = 100000;
+	g_upload(&ef, 100);
+	g_start(2, 100);
+	expect_log("a square starts on its high half",
+	    "write 7: 1c 00 b3 00 00 00 00\n");
+
+	wait = t150_session_tick(&gsess, 102);
+	expect_log("the square holds through its high half", "");
+	if (wait > T150_MIX_PERIOD_MS)
+		fail("a playing square let the session sleep past a pass");
+
+	(void)t150_session_tick(&gsess, 150);
+	expect_log("the square turns over half way",
+	    "write 7: 1c 00 4d 00 00 00 00\n");
+
+	/*
+	 * A ramp from -10000 to 10000 over a second, rendered by the mixer
+	 * rather than walked by the slicer: 0x00 at its start, 0x80 half way.
+	 * The square is stopped first so the ramp is alone in the sum.
+	 */
+	g_frame(T150_OP_EFFECT_STOP, &ef.slot, 1, 200, T150_OP_OK,
+	    T150_ERR_NONE);
+	drain_log();
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_RAMP;
+	ef.slot = 3;
+	ef.duration = 1000000;
+	ef.direction = 9000;
+	ef.gain = T150_DI_MAX;
+	ef.u.ramp.start = -10000;
+	ef.u.ramp.end = 10000;
+	g_upload(&ef, 1000);
+	g_start(3, 1000);
+	expect_log("a ramp starts at its start",
+	    "write 7: 1c 00 00 00 00 00 00\n");
+	/* A keepalive, or half a second of silence is the watchdog's. */
+	g_frame(T150_OP_KEEPALIVE, NULL, 0, 1400, T150_OP_OK, T150_ERR_NONE);
+	drain_log();
+	(void)t150_session_tick(&gsess, 1500);
+	expect_log("a ramp is half way at half its time",
+	    "write 7: 1c 00 80 00 00 00 00\n");
+}
+
+static void
+test_g923_condition_and_settings(void)
+{
+	struct t150_effect ef;
+	uint8_t slot5 = 5;
+
+	g_reset();
+	gsess.range_deg = 900;
+	g_frame(T150_OP_HELLO, (const uint8_t *)TOKEN, T150_TOKEN_LEN, 0,
+	    T150_OP_OK, T150_ERR_NONE);
+	/* 900 degrees is 0x0384, little endian. */
+	expect_log("the hello states the range",
+	    "write 7: f8 81 84 03 00 00 00\n");
+	(void)t150_session_tick(&gsess, 0);
+	drain_log();
+
+	/*
+	 * A full spring in game slot 5 takes the wheel's slot 1: centre 1023
+	 * on both edges, 15 each side, full saturation. RESEARCH.md G3.
+	 */
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_SPRING;
+	ef.slot = 5;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.gain = T150_DI_MAX;
+	ef.u.condition.pos_coeff = 10000;
+	ef.u.condition.neg_coeff = 10000;
+	ef.u.condition.pos_saturation = 10000;
+	ef.u.condition.neg_saturation = 10000;
+	g_upload(&ef, 10);
+	g_start(5, 10);
+	expect_log("a spring loads the first condition slot",
+	    "write 7: 21 0b 7f 7f ff ee ff\n");
+	g_frame(T150_OP_EFFECT_STOP, &slot5, 1, 20, T150_OP_OK, T150_ERR_NONE);
+	expect_log("a stopped spring stops its slot",
+	    "write 7: 23 00 00 00 00 00 00\n");
+
+	/* The G923's bounds, not the T150's. */
+	g_setting(T150_OP_SET_RANGE, 1000, 30, T150_OP_ERROR,
+	    T150_ERR_BAD_FRAME);
+	g_setting(T150_OP_SET_RANGE, 30, 30, T150_OP_ERROR, T150_ERR_BAD_FRAME);
+	g_setting(T150_OP_SET_RANGE, 40, 30, T150_OP_OK, T150_ERR_NONE);
+	expect_log("40 degrees is in range for a G923",
+	    "write 7: f8 81 28 00 00 00 00\n");
+
+	/* Full centring is slope 7 and saturation 255, then on; 0 is off. */
+	g_setting(T150_OP_SET_AUTOCENTER, 10000, 40, T150_OP_OK, T150_ERR_NONE);
+	expect_log("full centring",
+	    "write 7: fe 0d 07 07 ff 00 00\n"
+	    "write 7: 14 00 00 00 00 00 00\n");
+	g_setting(T150_OP_SET_AUTOCENTER, 0, 50, T150_OP_OK, T150_ERR_NONE);
+	expect_log("centring off", "write 7: f5 00 00 00 00 00 00\n");
+}
+
+static void
+test_g923_watchdog_and_replug(void)
+{
+	struct t150_effect ef;
+
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	g_upload(&ef, 0);
+	g_start(0, 0);
+	drain_log();
+
+	/* The watchdog takes the force off and releases the centring. */
+	(void)t150_session_tick(&gsess, T150_WATCHDOG_MS);
+	expect_log("the watchdog makes a G923 safe",
+	    "write 7: 1c 00 80 00 00 00 00\n"
+	    "write 7: f5 00 00 00 00 00 00\n");
+
+	/* The game was still there, so its force comes back. */
+	g_frame(T150_OP_KEEPALIVE, NULL, 0, T150_WATCHDOG_MS + 10, T150_OP_OK,
+	    T150_ERR_NONE);
+	(void)t150_session_tick(&gsess, T150_WATCHDOG_MS + 10);
+	expect_log("a parked force comes back on a G923",
+	    "write 7: 1c 00 c0 00 00 00 00\n");
+
+	/*
+	 * A re-acquired wheel was scrubbed, so the mixer forgets what it held
+	 * and the replay states every slot with the force back on.
+	 */
+	gbe.epoch++;
+	(void)t150_session_tick(&gsess, T150_WATCHDOG_MS + 20);
+	expect_log("a replugged G923 gets its force back",
+	    "write 7: 11 00 c0 00 00 00 00\n" G_SLOTS_QUIET);
+}
+
+static void
+test_g923_failed_pass(void)
+{
+	struct t150_effect ef;
+	unsigned int wait;
+
+	g_reset();
+	g_hello(0);
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_SINE;
+	ef.slot = 0;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.direction = 9000;
+	ef.gain = T150_DI_MAX;
+	ef.u.periodic.magnitude = 4000;
+	ef.u.periodic.period = 100000;
+	g_upload(&ef, 0);
+	g_start(0, 0);
+	drain_log();
+
+	/* The wheel goes: a pass fails, and the session stops waking for it. */
+	write_fails = 1;
+	wait = t150_session_tick(&gsess, 25);
+	if (wait <= T150_MIX_PERIOD_MS)
+		fail("a failed pass kept the session waking every period");
+	write_fails = 0;
+	expect_log("a failed pass wrote nothing", "");
+
+	/* The error goes to the next upload, and the wheel is told it all. */
+	{
+		uint8_t buf[T150_PROTO_EFFECT_LEN];
+
+		g_frame(T150_OP_EFFECT_UPLOAD, buf, pack(buf, &ef), 30,
+		    T150_OP_ERROR, T150_ERR_DEVICE_IO);
+	}
+	(void)t150_session_tick(&gsess, 30);
+	/* 30 ms into a 100 ms sine: 4000 * sin(108 degrees), 0x80 + 48. */
+	expect_log("after a failure every slot is stated again",
+	    "write 7: 11 00 b0 00 00 00 00\n" G_SLOTS_QUIET);
+}
+
 /*
  * A rotation range the wheel will not take is refused rather than sent.
  *
@@ -4075,6 +4384,11 @@ main(void)
 	 */
 	real_write = be.write;
 	be.write = failing_write;
+	if (t150_backend_fake(&gbe, &t150_wheel_g923, logfp) != 0) {
+		fprintf(stderr, "daemon_check: cannot open a G923 backend\n");
+		return 1;
+	}
+	gbe.write = failing_write;
 
 	test_handshake();
 	test_in_use();
@@ -4154,6 +4468,11 @@ main(void)
 	test_the_replay_says_why_it_is_replaying();
 	test_the_logging_backend_fills_in_every_hook();
 	test_the_t150_descriptor();
+	test_g923_constant();
+	test_g923_periodic_and_ramp();
+	test_g923_condition_and_settings();
+	test_g923_watchdog_and_replug();
+	test_g923_failed_pass();
 	test_a_range_outside_the_bounds_is_refused();
 	test_a_parked_slot_is_taught_only_when_the_game_returns();
 
