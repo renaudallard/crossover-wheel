@@ -91,7 +91,7 @@ DAEMON_LIB_OBJS  = $(addprefix $(DAEMONOBJ)/,$(addsuffix .o,$(DAEMON_LIB_NAMES))
 DAEMON_BIN	 = $(BIN)/t150d
 
 TEST_NAMES = header_check encode_check proto_check daemon_check socket_check \
-             usage_check wirequeue_check
+             usage_check wirequeue_check mixer_check
 TEST_BINS  = $(addprefix $(BIN)/,$(TEST_NAMES))
 
 # The in-bottle proxy. A PE, so it is cross compiled, and only when the
@@ -310,6 +310,12 @@ $(BIN)/usage_check: tests/usage_check.c | $(BIN)
 # builds rather than against bytes copied into the test.
 $(BIN)/wirequeue_check: tests/wirequeue_check.c $(DAEMONOBJ)/wirequeue.o \
     $(LIB_OBJS) | $(BIN)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+
+# mixer_check drives the classic Logitech mixer, which lives with the daemon
+# but is not wired into it yet, so it is linked on its own.
+$(BIN)/mixer_check: tests/mixer_check.c $(DAEMONOBJ)/mixer.o $(LIB_OBJS) \
+    | $(BIN)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 $(BIN)/%_check: tests/%_check.c $(LIB_OBJS) | $(BIN)

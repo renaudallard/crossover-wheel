@@ -221,7 +221,8 @@ session read those from it rather than calling the encoders. The effect path
 is not behind it on purpose: the three packet upload, the ramp slicer and the
 write queue's merge rule are the T150's own, and neither edition of the
 Logitech G923 could share them (RESEARCH.md G3, G4). A second wheel brings
-its own effect path.
+its own effect path. The first part of the G923's, the classic Logitech
+mixer in `mixer.c`, is written and tested and not yet wired in.
 
 ## Status
 

@@ -1,0 +1,565 @@
+/*
+ * mixer_check - the classic Logitech mixer, through simulated time.
+ *
+ * Every expected byte below is worked out from the wire layout in
+ * RESEARCH.md G3 and from what DirectInput says an effect does, and is
+ * written out by hand next to the arithmetic that gives it, so a failure
+ * says which of the two the mixer got wrong.
+ *
+ * Copyright (c) 2026 Renaud Allard
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <stdio.h>
+#include <string.h>
+
+#include "mixer.h"
+
+static int failures;
+
+static void
+fail(const char *what)
+{
+	fprintf(stderr, "FAIL %s\n", what);
+	failures++;
+}
+
+static void
+expect_pkt(const char *what, const struct t150_wire *w, const uint8_t *want)
+{
+	if (w->len != T150_MIX_CMD_LEN ||
+	    memcmp(w->buf, want, T150_MIX_CMD_LEN) != 0) {
+		fprintf(stderr, "FAIL %s: got", what);
+		for (size_t i = 0; i < w->len; i++)
+			fprintf(stderr, " %02x", w->buf[i]);
+		fprintf(stderr, "\n");
+		failures++;
+	}
+}
+
+static struct t150_effect
+constant(int32_t magnitude, uint32_t direction)
+{
+	struct t150_effect ef;
+
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_CONSTANT;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.gain = T150_DI_MAX;
+	ef.direction = direction;
+	ef.u.constant.magnitude = magnitude;
+	return ef;
+}
+
+static struct t150_effect
+periodic(uint8_t kind, int32_t magnitude, uint32_t period_us)
+{
+	struct t150_effect ef;
+
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = kind;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.gain = T150_DI_MAX;
+	ef.direction = 9000;
+	ef.u.periodic.magnitude = magnitude;
+	ef.u.periodic.period = period_us;
+	return ef;
+}
+
+static struct t150_effect
+condition(uint8_t kind, int32_t coeff, int32_t saturation)
+{
+	struct t150_effect ef;
+
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = kind;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.gain = T150_DI_MAX;
+	ef.u.condition.pos_coeff = coeff;
+	ef.u.condition.neg_coeff = coeff;
+	ef.u.condition.pos_saturation = saturation;
+	ef.u.condition.neg_saturation = saturation;
+	return ef;
+}
+
+/* A mixer just set up, so every slot is known and quiet. */
+static void
+fresh(struct t150_mix *m)
+{
+	struct t150_wire out[T150_MIX_SETUP_LEN];
+
+	t150_mix_forget(m);
+	if (t150_mix_setup(m, out, T150_MIX_SETUP_LEN) != T150_MIX_SETUP_LEN)
+		fail("setup refused room for itself");
+}
+
+/* The constant byte one pass gives a single effect at now. */
+static int
+constant_byte(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
+    uint32_t gain, uint64_t now)
+{
+	struct t150_wire out[T150_MIX_SLOTS];
+	size_t i, got;
+
+	got = t150_mix_pass(m, fx, n, gain, now, out, T150_MIX_SLOTS);
+	for (i = 0; i < got; i++)
+		if ((out[i].buf[0] & 0xf0) == 0x10)
+			return out[i].buf[2];
+
+	return -1;	/* unchanged */
+}
+
+static void
+test_setup(void)
+{
+	struct t150_mix m;
+	struct t150_wire out[T150_MIX_SETUP_LEN];
+	static const uint8_t loop[] = { 0x0d, 0, 0, 0, 0, 0, 0 };
+	/* Slot 0 loaded as a constant at 0x80, no force. */
+	static const uint8_t s0[] = { 0x11, 0x00, 0x80, 0, 0, 0, 0 };
+	/* Slots 1 to 3 stopped: 0x20, 0x40, 0x80 plus 3. */
+	static const uint8_t s1[] = { 0x23, 0, 0, 0, 0, 0, 0 };
+	static const uint8_t s2[] = { 0x43, 0, 0, 0, 0, 0, 0 };
+	static const uint8_t s3[] = { 0x83, 0, 0, 0, 0, 0, 0 };
+
+	t150_mix_forget(&m);
+	if (t150_mix_setup(&m, out, T150_MIX_SETUP_LEN - 1) != 0)
+		fail("setup wrote into too small an array");
+	if (t150_mix_setup(&m, out, T150_MIX_SETUP_LEN) != T150_MIX_SETUP_LEN) {
+		fail("setup is not five packets");
+		return;
+	}
+	expect_pkt("setup loop mode", &out[0], loop);
+	expect_pkt("setup constant slot", &out[1], s0);
+	expect_pkt("setup slot 1 stopped", &out[2], s1);
+	expect_pkt("setup slot 2 stopped", &out[3], s2);
+	expect_pkt("setup slot 3 stopped", &out[4], s3);
+
+	if (t150_mix_pass(&m, NULL, 0, T150_DI_MAX, 0, out, T150_MIX_SLOTS)
+	    != 0)
+		fail("a pass with nothing to play after setup sent something");
+}
+
+static void
+test_constant(void)
+{
+	struct t150_mix m;
+	struct t150_wire out[T150_MIX_SLOTS];
+	struct t150_effect ef = constant(5000, 9000);
+	struct t150_mix_effect fx = { &ef, 0, 0 };
+	/* 0x80 + 5000 * 128 / 10000 = 0x80 + 64, updated with 0x0c. */
+	static const uint8_t half[] = { 0x1c, 0x00, 0xc0, 0, 0, 0, 0 };
+
+	fresh(&m);
+	if (t150_mix_pass(&m, &fx, 1, T150_DI_MAX, 0, out, T150_MIX_SLOTS)
+	    != 1) {
+		fail("a constant is not one packet");
+		return;
+	}
+	expect_pkt("constant at half", &out[0], half);
+
+	if (t150_mix_pass(&m, &fx, 1, T150_DI_MAX, 2, out, T150_MIX_SLOTS)
+	    != 0)
+		fail("an unchanged constant was sent again");
+
+	/* Half again from the device gain: 2500 is 0x80 + 32. */
+	if (constant_byte(&m, &fx, 1, 5000, 4) != 0xa0)
+		fail("the device gain did not scale the constant");
+
+	/* Full scale each way, 0x80 + 128 clamped to 0xff, and 0x00. */
+	ef.u.constant.magnitude = T150_DI_MAX;
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 6) != 0xff)
+		fail("full positive force is not 0xff");
+	ef.u.constant.magnitude = -T150_DI_MAX;
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 8) != 0x00)
+		fail("full negative force is not 0x00");
+
+	/* Aimed west, the same magnitude pushes the other way: 0x80 - 64. */
+	ef.u.constant.magnitude = 5000;
+	ef.direction = 27000;
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 10) != 0x40)
+		fail("a constant aimed west did not reverse");
+
+	/* Aimed north, nothing reaches a wheel that turns east and west. */
+	ef.direction = 0;
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 12) != 0x80)
+		fail("a constant aimed north still pushed");
+
+	/* A magnitude past full scale is held at full scale. */
+	ef.direction = 9000;
+	ef.u.constant.magnitude = 400000;
+	if (t150_mix_level(&fx, 14) != T150_DI_MAX)
+		fail("a constant past full scale left the range");
+
+	/* Two constants add, and the sum clamps rather than wraps. */
+	{
+		struct t150_effect a = constant(8000, 9000);
+		struct t150_effect b = constant(8000, 9000);
+		struct t150_mix_effect two[2] = { { &a, 0, 0 }, { &b, 0, 0 } };
+
+		if (constant_byte(&m, two, 2, T150_DI_MAX, 14) != 0xff)
+			fail("two strong constants wrapped");
+	}
+}
+
+static void
+test_window(void)
+{
+	struct t150_mix m;
+	struct t150_effect ef = constant(5000, 9000);
+	struct t150_mix_effect fx = { &ef, 100, 2 };
+
+	/* 100 ms of delay, then two passes of 50 ms: 200 to 300. */
+	ef.start_delay = 100000;
+	ef.duration = 50000;
+
+	if (t150_mix_running(&fx, 150) || t150_mix_running(&fx, 199))
+		fail("an effect ran during its start delay");
+	if (!t150_mix_running(&fx, 200) || !t150_mix_running(&fx, 299))
+		fail("an effect did not run through both iterations");
+	if (t150_mix_running(&fx, 300))
+		fail("an effect ran past its iterations");
+	if (t150_mix_running(&fx, 50))
+		fail("an effect ran before it was started");
+
+	fresh(&m);
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 250) != 0xc0)
+		fail("a running effect pushed nothing");
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 300) != 0x80)
+		fail("an expired effect was not released");
+
+	/* A duration of 0 never ends, as the session has it. */
+	ef.start_delay = 0;
+	ef.duration = 0;
+	fx.iterations = 0;
+	if (!t150_mix_running(&fx, 1000000))
+		fail("a duration of 0 ended");
+}
+
+static void
+test_periodic(void)
+{
+	struct t150_effect ef = periodic(T150_EFFECT_SQUARE, 4000, 100000);
+	struct t150_mix_effect fx = { &ef, 0, 0 };
+
+	/* A 100 ms square: +4000 for the first half, -4000 for the second. */
+	if (t150_mix_level(&fx, 10) != 4000 ||
+	    t150_mix_level(&fx, 60) != -4000)
+		fail("the square is not up then down");
+	/* And again a cycle later. */
+	if (t150_mix_level(&fx, 110) != 4000)
+		fail("the square did not repeat");
+
+	/* A quarter period of a sine is its peak, half a period zero. */
+	ef.kind = T150_EFFECT_SINE;
+	if (t150_mix_level(&fx, 25) != 4000)
+		fail("a sine at a quarter period is not at its peak");
+	if (t150_mix_level(&fx, 50) != 0)
+		fail("a sine at half a period is not at zero");
+
+	/* A phase of 90 degrees puts the peak at the start. */
+	ef.u.periodic.phase = 9000;
+	if (t150_mix_level(&fx, 0) != 4000)
+		fail("the phase did not move the sine");
+	ef.u.periodic.phase = 0;
+
+	/* The triangle reaches its peak a quarter in, like the sine. */
+	ef.kind = T150_EFFECT_TRIANGLE;
+	if (t150_mix_level(&fx, 0) != 0 || t150_mix_level(&fx, 25) != 4000 ||
+	    t150_mix_level(&fx, 75) != -4000)
+		fail("the triangle is not aligned with the sine");
+
+	/* The sawtooths run from one end to the other over a period. */
+	ef.kind = T150_EFFECT_SAWTOOTH_UP;
+	if (t150_mix_level(&fx, 0) != -4000 || t150_mix_level(&fx, 50) != 0)
+		fail("the rising sawtooth does not rise");
+	ef.kind = T150_EFFECT_SAWTOOTH_DOWN;
+	if (t150_mix_level(&fx, 0) != 4000 || t150_mix_level(&fx, 50) != 0)
+		fail("the falling sawtooth does not fall");
+
+	/* The offset shifts the whole wave. */
+	ef.kind = T150_EFFECT_SQUARE;
+	ef.u.periodic.offset = 1000;
+	if (t150_mix_level(&fx, 10) != 5000 ||
+	    t150_mix_level(&fx, 60) != -3000)
+		fail("the offset did not shift the wave");
+
+	/* A periodic keeps its direction off the wire, as the T150 does. */
+	ef.direction = 0;
+	if (t150_mix_level(&fx, 10) != 5000)
+		fail("a periodic aimed north went quiet");
+
+	/* A period of 0 has no cycle, so only the offset is left. */
+	ef.u.periodic.period = 0;
+	if (t150_mix_level(&fx, 10) != 1000)
+		fail("a periodic with no period did more than its offset");
+
+	/*
+	 * Nothing overflows after a long time. A day in milliseconds times
+	 * a thousand times 36000 would pass 64 bits if the angle were not
+	 * reduced first.
+	 */
+	ef.kind = T150_EFFECT_SINE;
+	ef.u.periodic.offset = 0;
+	ef.u.periodic.period = 100000;
+	if (t150_mix_level(&fx, (uint64_t)1 << 50) > 4000 ||
+	    t150_mix_level(&fx, (uint64_t)1 << 50) < -4000)
+		fail("a sine after a long run left its range");
+}
+
+static void
+test_ramp_and_envelope(void)
+{
+	struct t150_effect ef;
+	struct t150_mix_effect fx = { &ef, 0, 0 };
+
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_RAMP;
+	ef.duration = 1000000;
+	ef.gain = T150_DI_MAX;
+	ef.direction = 9000;
+	ef.u.ramp.start = -10000;
+	ef.u.ramp.end = 10000;
+
+	/*
+	 * A quarter of the way along a 1 s ramp from -10000 to 10000 is
+	 * -5000, half way is 0.
+	 */
+	if (t150_mix_level(&fx, 250) != -5000)
+		fail("a ramp a quarter along is not at -5000");
+	if (t150_mix_level(&fx, 500) != 0)
+		fail("a ramp half along is not at zero");
+	if (t150_mix_level(&fx, 1000) != 0)
+		fail("a finished ramp still pushed");
+
+	/* An endless ramp holds its start. */
+	ef.duration = T150_DURATION_INFINITE;
+	if (t150_mix_level(&fx, 5000) != -10000)
+		fail("an endless ramp did not hold its start");
+
+	/*
+	 * A constant of 10000 with a 100 ms attack from 0 and a 200 ms fade
+	 * to 0 over a 1 s effect: half strength half way through the attack,
+	 * full in the middle, half strength half way through the fade.
+	 */
+	ef = constant(10000, 9000);
+	ef.duration = 1000000;
+	ef.envelope.present = 1;
+	ef.envelope.attack_time = 100000;
+	ef.envelope.attack_level = 0;
+	ef.envelope.fade_time = 200000;
+	ef.envelope.fade_level = 0;
+	if (t150_mix_level(&fx, 50) != 5000)
+		fail("the attack is not half way at half its time");
+	if (t150_mix_level(&fx, 500) != 10000)
+		fail("the envelope weakened the middle");
+	if (t150_mix_level(&fx, 900) != 5000)
+		fail("the fade is not half way at half its time");
+
+	/* A negative effect keeps its sign through the envelope. */
+	ef.u.constant.magnitude = -10000;
+	if (t150_mix_level(&fx, 50) != -5000)
+		fail("the envelope lost a negative effect's sign");
+
+	/* An endless effect has no fade. */
+	ef.u.constant.magnitude = 10000;
+	ef.duration = T150_DURATION_INFINITE;
+	if (t150_mix_level(&fx, 900) != 10000)
+		fail("an endless effect faded");
+}
+
+static void
+test_conditions(void)
+{
+	struct t150_mix m;
+	struct t150_wire out[T150_MIX_SLOTS];
+	struct t150_effect sp = condition(T150_EFFECT_SPRING, 10000, 10000);
+	struct t150_effect da = condition(T150_EFFECT_DAMPER, 5000, 10000);
+	struct t150_effect fr = condition(T150_EFFECT_FRICTION, 5000, 10000);
+	struct t150_effect in = condition(T150_EFFECT_INERTIA, 5000, 10000);
+	struct t150_mix_effect fx[4] = {
+		{ &sp, 0, 0 }, { &da, 0, 0 }, { &fr, 0, 0 }, { &in, 0, 0 }
+	};
+	/*
+	 * The spring in slot 1, loaded with 0x21. The centre is position
+	 * 10000 * 2047 / 20000 = 1023 on both edges: 1023 >> 3 = 0x7f, and
+	 * 1023 & 7 = 7, which goes at bits 5 to 7 for the high edge and 1 to 3
+	 * for the low one, 0xe0 | 0x0e. Full coefficients are 16 sixteenths,
+	 * sent as 15 on each side, 0xff. Full saturation is 0xff.
+	 */
+	static const uint8_t spring_full[] = {
+		0x21, 0x0b, 0x7f, 0x7f, 0xff, 0xee, 0xff
+	};
+	/* The damper in slot 2: half is 8 sixteenths each side. */
+	static const uint8_t damper_half[] = {
+		0x41, 0x0c, 0x08, 0x00, 0x08, 0x00, 0xff
+	};
+	/* Friction in slot 3, sent as the same damper. */
+	static const uint8_t friction_as_damper[] = {
+		0x81, 0x0c, 0x08, 0x00, 0x08, 0x00, 0xff
+	};
+	static const uint8_t slot1_stop[] = { 0x23, 0, 0, 0, 0, 0, 0 };
+	size_t got;
+
+	fresh(&m);
+	got = t150_mix_pass(&m, fx, 4, T150_DI_MAX, 0, out, T150_MIX_SLOTS);
+	if (got != 3) {
+		fail("three conditions are not three packets");
+		return;
+	}
+	expect_pkt("spring", &out[0], spring_full);
+	expect_pkt("damper", &out[1], damper_half);
+	expect_pkt("friction as damper", &out[2], friction_as_damper);
+	/* The inertia had no slot left and must not have taken one. */
+
+	/* Half the device gain halves the slope and the saturation. */
+	{
+		/* Damper 5000 at half gain is 4 sixteenths, 255 / 2 = 127. */
+		static const uint8_t damper_gained[] = {
+			0x4c, 0x0c, 0x04, 0x00, 0x04, 0x00, 0x7f
+		};
+
+		got = t150_mix_pass(&m, fx, 2, 5000, 2, out, T150_MIX_SLOTS);
+		/*
+		 * Slot 1 changes too, its spring at 8 sixteenths sent as 7,
+		 * and slot 3 is stopped now that friction is not passed.
+		 */
+		if (got != 3) {
+			fail("a gain change did not resend both conditions");
+		} else {
+			expect_pkt("damper at half gain", &out[1],
+			    damper_gained);
+		}
+	}
+
+	/* The spring stops, and its slot is stopped with 0x23. */
+	fresh(&m);
+	(void)t150_mix_pass(&m, fx, 1, T150_DI_MAX, 0, out, T150_MIX_SLOTS);
+	got = t150_mix_pass(&m, NULL, 0, T150_DI_MAX, 2, out, T150_MIX_SLOTS);
+	if (got != 1)
+		fail("a stopped condition is not one packet");
+	else
+		expect_pkt("spring stopped", &out[0], slot1_stop);
+
+	/*
+	 * A slot that changes kind is loaded again rather than updated: a
+	 * damper replacing the spring in slot 1 is a 0x21, not a 0x2c.
+	 */
+	fresh(&m);
+	(void)t150_mix_pass(&m, fx, 1, T150_DI_MAX, 0, out, T150_MIX_SLOTS);
+	got = t150_mix_pass(&m, fx + 1, 1, T150_DI_MAX, 2, out,
+	    T150_MIX_SLOTS);
+	if (got != 1 || out[0].buf[0] != 0x21 || out[0].buf[1] != 0x0c)
+		fail("a slot that changed kind was not loaded again");
+
+	/* A condition with no saturation is stopped, not loaded. */
+	fresh(&m);
+	sp.u.condition.pos_saturation = 0;
+	sp.u.condition.neg_saturation = 0;
+	if (t150_mix_pass(&m, fx, 1, T150_DI_MAX, 0, out, T150_MIX_SLOTS) != 0)
+		fail("a spring with no strength was loaded");
+}
+
+static void
+test_spring_sides(void)
+{
+	struct t150_mix m;
+	struct t150_wire out[T150_MIX_SLOTS];
+	struct t150_effect sp = condition(T150_EFFECT_SPRING, 10000, 10000);
+	struct t150_mix_effect fx = { &sp, 0, 0 };
+	/*
+	 * The negative side off: its coefficient under a sixteenth, so its
+	 * edge goes to position 0, both edge bytes and bits 0, and its slope
+	 * field to 0. The positive side keeps 15 and its edge at 1023.
+	 */
+	static const uint8_t one_sided[] = {
+		0x21, 0x0b, 0x00, 0x7f, 0xf0, 0xe0, 0xff
+	};
+	/*
+	 * A deadband of 1000 either side of a centre of 2000: edges at 1000
+	 * and 3000, positions 11000 * 2047 / 20000 = 1125 and 13000 * 2047 /
+	 * 20000 = 1330. 1125 is 0x8c << 3 | 5, 1330 is 0xa6 << 3 | 2. A
+	 * negative coefficient on the positive side sets bit 4.
+	 */
+	static const uint8_t banded[] = {
+		0x21, 0x0b, 0x8c, 0xa6, 0xff, 0x5a, 0xff
+	};
+
+	fresh(&m);
+	sp.u.condition.neg_coeff = 500;
+	if (t150_mix_pass(&m, &fx, 1, T150_DI_MAX, 0, out, 1) != 1)
+		fail("a one sided spring was not sent");
+	else
+		expect_pkt("one sided spring", &out[0], one_sided);
+
+	/*
+	 * One saturation on the wire for two in DirectInput, so the larger:
+	 * a side the game left at 0 must not take the other side's 0xff with
+	 * it, and must not stop the slot.
+	 */
+	fresh(&m);
+	sp.u.condition.neg_coeff = 10000;
+	sp.u.condition.neg_saturation = 0;
+	if (t150_mix_pass(&m, &fx, 1, T150_DI_MAX, 0, out, 1) != 1)
+		fail("a spring with one side saturated at 0 was stopped");
+	else if (out[0].buf[6] != 0xff)
+		fail("a spring took the smaller of its two saturations");
+	sp.u.condition.neg_saturation = 10000;
+
+	fresh(&m);
+	sp.u.condition.neg_coeff = 10000;
+	sp.u.condition.pos_coeff = -10000;
+	sp.u.condition.center = 2000;
+	sp.u.condition.deadband = 1000;
+	if (t150_mix_pass(&m, &fx, 1, T150_DI_MAX, 0, out, 1) != 1)
+		fail("a banded spring was not sent");
+	else
+		expect_pkt("banded spring", &out[0], banded);
+}
+
+static void
+test_forget_and_room(void)
+{
+	struct t150_mix m;
+	struct t150_wire out[T150_MIX_SLOTS];
+	struct t150_effect ef = constant(5000, 9000);
+	struct t150_mix_effect fx = { &ef, 0, 0 };
+	size_t got;
+
+	/* A forgotten wheel is told everything: all four slots. */
+	t150_mix_forget(&m);
+	got = t150_mix_pass(&m, &fx, 1, T150_DI_MAX, 0, out, T150_MIX_SLOTS);
+	if (got != T150_MIX_SLOTS)
+		fail("a forgotten wheel was not told every slot");
+	else if (out[0].buf[0] != 0x11)
+		fail("the constant slot of a forgotten wheel was not loaded");
+
+	/* With room for one, one goes and the rest wait for the next pass. */
+	t150_mix_forget(&m);
+	if (t150_mix_pass(&m, &fx, 1, T150_DI_MAX, 0, out, 1) != 1)
+		fail("a pass wrote past its room or wrote nothing");
+	if (t150_mix_pass(&m, &fx, 1, T150_DI_MAX, 2, out, T150_MIX_SLOTS) !=
+	    T150_MIX_SLOTS - 1)
+		fail("the slots left over were not sent next");
+}
+
+int
+main(void)
+{
+	test_setup();
+	test_constant();
+	test_window();
+	test_periodic();
+	test_ramp_and_envelope();
+	test_conditions();
+	test_spring_sides();
+	test_forget_and_room();
+
+	if (failures) {
+		fprintf(stderr, "mixer_check: %d failure%s\n", failures,
+		    failures == 1 ? "" : "s");
+		return 1;
+	}
+	printf("mixer_check: ok\n");
+	return 0;
+}
