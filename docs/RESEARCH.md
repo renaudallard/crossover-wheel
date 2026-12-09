@@ -3232,8 +3232,8 @@ merges the classic commands by a rule of their own, which keeps a reload
 behind the stop before it, and a wheel the writer finds is only proposed:
 the session's thread adopts it, and until then the writer drops what was
 queued for the old wheel and refuses more. What no source settles is in
-G6: the framing of the classic commands on macOS, and which way a constant
-force byte above `0x80` turns the rim.
+G6: the framing of the classic commands on macOS above all. Which way a
+constant force byte above `0x80` turns the rim is traced in G10.
 
 > new-lg4ff `hid-lg4ff.c:89` (`DEFAULT_TIMER_PERIOD 2`), `:516-617`
 > (`lg4ff_update_slot`, the opcodes and the per slot constant byte),
@@ -3331,8 +3331,10 @@ commands for a first session, in the order to run them.
    numbered, and does macOS want a numbered report's id at the front of the
    buffer? The daemon assumes unnumbered, and the id in front when there is
    one, as hidapi sends it; `probe_setreport` does not put it in front.
-9. Which way does a constant force byte above `0x80` turn the rim? The
-   mixer sends a positive DirectInput force that way, which is a guess.
+9. Which way does a constant force byte above `0x80` turn the rim? G10
+   traces it through Wine, SDL and new-lg4ff to the side Linux sends for the
+   same force, which a real G923 has been reported to feel correctly; this
+   project has not measured it.
 
 **G7. The rev lights: five LEDs, and a different command on each edition.**
 
@@ -3497,3 +3499,58 @@ reported not to work.
 > TF4ALL `src/TrueforceForAll.Core/WheelDiscovery.cs:42-49` and
 > `README.md:392-411` (Automobilista 2 among the native TrueForce titles,
 > and `:396-398` for the caveat).
+
+**G10. The force direction, traced: the mixer sends a G923 the byte Linux
+sends it.** A positive DirectInput force on the steering axis goes out as a
+constant force byte above `0x80`, and the chain that does the same on Linux
+is one a real G923 has been reported to feel correctly. Read from code, end to
+end, with the one hardware report named where it comes in.
+
+How a Wine game's force reaches a G923 on Linux:
+
+1. **dinput** turns the effect's direction into the PID report's. A polar
+   direction D becomes D minus 9000 in spherical form and has 9000 added back
+   when it is written, so the PID direction is D. A one-axis cartesian
+   effect, the usual form for a wheel, has its sign in the magnitude and gets
+   the spherical 0, so the PID direction is 9000.
+2. **winebus** declares that direction in hundredths of a degree, 0 to 35900.
+   Its evdev backend maps it straight onto Linux's 0 to 0xffff with
+   `* 0x800 / 1125`. Its SDL backend hands SDL D minus 9000 as a spherical
+   direction, and SDL 2.30.12's Linux haptic code adds the 9000 back before
+   the same scaling, so both backends give Linux the same direction. Both
+   pass the constant level through unchanged but for the gain. SDL also names
+   `0x4000` as the direction of a steering axis effect.
+3. **new-lg4ff** multiplies the level by the sine of that direction, which is
+   +1 at `0x4000`, and encodes the sum as `(level + 0x8000) >> 8`. A positive
+   level is a byte above `0x80`. mescon's driver ports that encoding verbatim
+   and reports constant force feeling correct in Assetto Corsa Competizione on
+   a real `c266`, which is the hardware evidence for the whole chain.
+
+This daemon takes the same DirectInput effect from the proxy, projects it
+with the sine of its direction and sends `0x80 + level * 128 / 10000`. The
+proxy gives a polar direction as it is, a spherical one plus 9000 as Wine
+does, and a one-axis cartesian one as 9000, or 27000 when its one component is
+negative (`direction_of` in `src/dll/effect.c`). For the same force the two
+chains therefore send the same side of `0x80`, with one exception: Wine
+ignores the sign of a one-axis cartesian direction and the proxy follows it,
+as DirectInput defines it. A game that keeps the side in the magnitude, which
+is the usual form, is sent the same byte by both. So the direction is no
+longer a guess, though nothing here has measured it on a G923: PROBES.md's
+step 4 is the check.
+
+The conditions agree too: a DirectInput positive coefficient is the Linux
+right coefficient, which new-lg4ff puts in the spring's high nibble beside the
+higher edge, and a centre maps onto the eleven bit travel the same way round in
+both.
+
+> CrossOver 26.3.0 sources: `dlls/dinput/joystick_hid.c:2300-2336`
+> (`convert_directions_to_spherical`, `:2316` and `:2320` for the cartesian
+> and polar cases) and `:3068` (the 9000 added when the report is written);
+> `dlls/winebus.sys/hid.c:618-640` (the direction's unit and range),
+> `bus_udev.c:1016-1018` and `:1061`, `bus_sdl.c:665-667` and `:729-732`.
+> SDL `release-2.30.12` `src/haptic/linux/SDL_syshaptic.c:654-666` (spherical
+> to polar), `:690-692` (the steering axis) and `:735` (the level). new-lg4ff
+> `hid-lg4ff.c:621` (the sine of the direction), `:639` (applied to the
+> level) and `:566` (the byte); mescon `mainline/dd-lg4ff.c:51` and `:423`,
+> wiki `G923.md:75-76`. This project's `src/t150d/mixer.c`, `project` and
+> `force_byte`, and `src/dll/effect.c:600-630` (`direction_of`).

@@ -686,7 +686,7 @@ What each answers, and where the answer goes:
 | 1 | Does macOS see it at all without Logitech's software, and as what? | Nothing else here can work. Record what it is seen as. |
 | 2 | Does the switch work, and which way of framing a numbered report does macOS want? | The daemon sends it the first way (`report_switch` in `hid_darwin.c`). If only the second works, that function and `raw_write` change together. |
 | 3 | Does it come back at `046d:c266`, and does its descriptor number its output report? | A report id item (`85 xx`) before the output item (`91`) in `g923/` means `out_report_id` in `wheel_g923.c` is that id, not 0, and step 4 needs `-i xx -x "xx 11 00 a0 ..."`. |
-| 4 | Does the classic constant force move the rim, and **which way does `0xa0` turn it**? | Record the direction: it decides whether the mixer's force byte has to be mirrored. If nothing moves, check step 3's descriptor before anything else. |
+| 4 | Does the classic constant force move the rim, and **which way does `0xa0` turn it**? | RESEARCH.md G10 traces `0xa0` to the side a positive DirectInput force pushes, the side Linux sends; check it against a game's own centring, and if they disagree the mixer's force byte is mirrored. If nothing moves, check step 3's descriptor before anything else. |
 
 Then the daemon, from a shell: `./build/bin/t150d -v`, and once that works
 `./build/bin/t150d -v -w` as the app runs it. With the wheel plugged in from
