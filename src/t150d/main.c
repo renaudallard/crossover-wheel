@@ -64,10 +64,46 @@
 static volatile sig_atomic_t quit;
 
 /*
- * The wheel this daemon drives, handed to whichever backend it opens. One
- * place, so a second wheel is chosen here and nowhere else.
+ * The wheels this daemon drives, in order of preference: the backend takes
+ * the first of them it finds on the bus. One place, so a wheel is added here
+ * and nowhere else. The logging backend has no bus and logs the first.
  */
-static const struct t150_wheel *const wheel = &t150_wheel_t150;
+static const struct t150_wheel *const wheels[] = {
+	&t150_wheel_t150,
+	&t150_wheel_g923,
+};
+#define NWHEELS		(sizeof(wheels) / sizeof(wheels[0]))
+
+/*
+ * The rotation ranges -r may name: any one of the wheels takes it. Which
+ * wheel is attached is not known when the option is read, so the session
+ * leaves out a range the wheel it finds does not take, and says so.
+ */
+static unsigned int
+range_lowest(void)
+{
+	unsigned int v = wheels[0]->range_min;
+	size_t i;
+
+	for (i = 1; i < NWHEELS; i++)
+		if (wheels[i]->range_min < v)
+			v = wheels[i]->range_min;
+
+	return v;
+}
+
+static unsigned int
+range_highest(void)
+{
+	unsigned int v = wheels[0]->range_max;
+	size_t i;
+
+	for (i = 1; i < NWHEELS; i++)
+		if (wheels[i]->range_max > v)
+			v = wheels[i]->range_max;
+
+	return v;
+}
 
 static void
 on_signal(int sig)
@@ -521,7 +557,7 @@ parse_range(const char *s, unsigned int *out)
 	errno = 0;
 	v = strtoul(s, &end, 10);
 	if (errno != 0 || end == s || *end != '\0' ||
-	    v < wheel->range_min || v > wheel->range_max)
+	    v < range_lowest() || v > range_highest())
 		return -1;
 	*out = (unsigned int)v;
 
@@ -608,8 +644,9 @@ usage(void)
 	    "               stopping mid session. Worth up to a whole period,\n"
 	    "               and never measured to be worth anything\n"
 	    "  -r degrees   lock to lock, %u to %u, set whenever a client takes\n"
-	    "               the wheel. No game can ask for this: DirectInput has\n"
-	    "               no property for it. Unset leaves the wheel's own\n"
+	    "               the wheel, if that wheel takes it. No game can\n"
+	    "               ask for this: DirectInput has no property for it.\n"
+	    "               Unset leaves the wheel's own\n"
 	    "  -t           re-send an effect's three packets whenever any of\n"
 	    "               them changes, as builds before this one did. The\n"
 	    "               default sends only the packet that moved, which is\n"
@@ -619,8 +656,8 @@ usage(void)
 	    "  -w           write to the wheel from a thread of its own, so a\n"
 	    "               game is never waiting for a USB transfer. macOS\n"
 	    "               only, and new: compare it against a run without\n",
-	    T150_DI_MAX, ENDPOINT_REL, GAP_MAX, wheel->range_min,
-	    wheel->range_max);
+	    T150_DI_MAX, ENDPOINT_REL, GAP_MAX, range_lowest(),
+	    range_highest());
 	exit(2);
 }
 
@@ -726,10 +763,10 @@ main(int argc, char *argv[])
 		err(1, "cannot generate a token");
 #ifdef __APPLE__
 	if (!fake) {
-		if (t150_backend_hid(&be, wheel, gap_ms, verbose, writer,
-		    autocenter) != 0)
+		if (t150_backend_hid(&be, wheels, NWHEELS, gap_ms, verbose,
+		    writer, autocenter) != 0)
 			errx(1, "cannot open the wheel backend");
-	} else if (t150_backend_fake(&be, wheel, stdout) != 0) {
+	} else if (t150_backend_fake(&be, wheels[0], stdout) != 0) {
 		errx(1, "cannot open the logging backend");
 	}
 #else
@@ -737,7 +774,7 @@ main(int argc, char *argv[])
 	if (!fake)
 		fprintf(stderr, "t150d: this build drives no wheel, "
 		    "logging instead\n");
-	if (t150_backend_fake(&be, wheel, stdout) != 0)
+	if (t150_backend_fake(&be, wheels[0], stdout) != 0)
 		errx(1, "cannot open the logging backend");
 	(void)gap_ms;
 	(void)writer;

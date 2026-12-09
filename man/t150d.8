@@ -1,4 +1,4 @@
-.Dd October 7, 2026
+.Dd December 9, 2026
 .Dt T150D 8
 .Os
 .Sh NAME
@@ -21,6 +21,19 @@ the proxy
 .Pa dinput8.dll
 running inside a CrossOver bottle, turns the effects that arrive into the
 wheel's own packets, and hands them to a backend.
+.Pp
+The wheel it drives is the Thrustmaster T150. It also picks a Logitech G923
+PlayStation edition off the bus once that is at product id
+.Li 046d:c266 ,
+preferring a T150 when both are attached, and drives it through a host mixer
+instead of uploading effects. That path is being prepared and has never run on
+a G923: nothing switches the wheel to
+.Li c266
+from the
+.Li c267
+it comes up as, the proxy does not recognise it, and with
+.Fl w
+it is left alone. RESEARCH.md section G has what is still missing.
 .Pp
 It needs no entitlement, no root and no system extension. It must run as the
 console user, because
@@ -163,9 +176,13 @@ by default. See
 .Sx THE EMITTER
 and RESEARCH.md A51.
 .It Fl r Ar degrees
-Lock to lock, 270 to 1080, applied whenever a client takes the wheel and
-again after the wheel has been re-acquired. Unset leaves the wheel's own
-range alone.
+Lock to lock, applied whenever a client takes the wheel and again after the
+wheel has been re-acquired. Unset leaves the wheel's own range alone. Any
+number one of the wheels takes is accepted, 40 to 1080, and a range the wheel
+attached does not take, 270 to 1080 on a T150 and 40 to 900 on a G923, is left
+out with a line under
+.Fl v
+rather than clamped.
 .Pp
 No game can ask for this. DirectInput has no property for wheel rotation, so
 on Windows the number is set in the vendor's control panel and a game merely
@@ -526,13 +543,8 @@ has no property for a rotation range, which is why
 .Fl r
 exists.
 .Pp
-A range outside
-.Ar 270
-to
-.Ar 1080
-is refused over the protocol as well, with the same answer
-.Fl r
-gives. The scaling clamps the top and not the bottom, so a zero reached the
+A range outside what the wheel attached takes is refused over the protocol as
+well. The scaling clamps the top and not the bottom, so a zero reached the
 wheel as a real packet, and since the value is remembered and re-sent on every
 re-acquire it also replaced whatever
 .Fl r

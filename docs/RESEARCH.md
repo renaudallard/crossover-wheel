@@ -3221,12 +3221,13 @@ left work for the next. Each condition keeps its wheel slot while it runs,
 and a slot is stopped before anything else is loaded into it.
 `tests/daemon_check.c` drives that through the watchdog and its recovery, a
 replug, a failed write, a refused stop, a reset and stops inherited by a
-displacing session, as it does the T150's. Nothing selects
-that descriptor yet. Still missing are choosing it by what is on the bus,
+displacing session, as it does the T150's. The macOS backend picks that
+descriptor when a wheel at `046d:c266` is on the bus and no T150 is, and a
+swap of wheels under a session reaches it as a re-acquire. Still missing are
 the boot switch of G2, the report framing on macOS, the proxy recognising
 `046d:c266`, and a write queue that knows the classic packets: until then
-`-w` refuses such a wheel, because the queue reorders a reload ahead of a
-stop. The wire direction of a positive force, which way a byte above `0x80`
+`-w` leaves such a wheel alone, because the queue reorders a reload ahead of
+a stop. The wire direction of a positive force, which way a byte above `0x80`
 turns the rim, is not known from any source read here and needs the wheel.
 
 > new-lg4ff `hid-lg4ff.c:89` (`DEFAULT_TIMER_PERIOD 2`), `:516-617`

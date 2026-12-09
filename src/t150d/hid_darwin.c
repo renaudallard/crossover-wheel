@@ -74,7 +74,22 @@ struct hid_be {
 	 * the least interesting one.
 	 */
 	int		 last_boot;
+	/*
+	 * The wheels this may drive, in order of preference, and the one it
+	 * found last, which is the one acquire() and the replug check look
+	 * for and whose packets every write uses.
+	 */
+	const struct t150_wheel *const *wheels;
+	size_t		 nwheels;
 	const struct t150_wheel *wheel;
+	/*
+	 * Whether a wheel with a host mixer is out of reach, which it is with
+	 * a writer: see t150_backend_hid. Set before the first acquire, which
+	 * runs before the writer exists. And whether finding one anyway has
+	 * been said, which it is once.
+	 */
+	int		 no_mixer;
+	int		 no_mixer_said;
 	/*
 	 * What to leave the wheel's own centring spring at on every acquire.
 	 * Zero, the default, releases it, which is what a game wants: its own
@@ -301,18 +316,13 @@ acq_write(struct hid_be *h, struct acq_writes *aw, const uint8_t *buf,
  * Always returns -1. The wheel is not usable yet either way, and the rescan
  * timer decides when to look again.
  */
-static int
-boot_switch_if_present(struct hid_be *h)
+static void
+boot_switch_one(struct hid_be *h, const struct t150_wheel *w)
 {
 	enum t150_boot_result r;
 	uint8_t model = 0;
 
-	/* A wheel that comes up ready has no boot mode to be found in. */
-	if (h->wheel->boot_pid == 0)
-		return -1;
-
-	r = t150_boot_switch(h->wheel->vid, h->wheel->boot_pid,
-	    h->wheel->boot_switch, &model);
+	r = t150_boot_switch(w->vid, w->boot_pid, w->boot_switch, &model);
 
 	/*
 	 * Every outcome is said, including the boring one. A silent failure
@@ -332,8 +342,61 @@ boot_switch_if_present(struct hid_be *h)
 			fprintf(stderr, "t150d: boot mode: %s\n",
 			    t150_boot_result_str(r));
 	}
+}
+
+/*
+ * Every wheel that has a boot mode, so whichever of them is sitting in it
+ * gets switched. A wheel that comes up ready has no boot mode to be found
+ * in, and one out of reach is not switched into reach.
+ */
+static int
+boot_switch_if_present(struct hid_be *h)
+{
+	size_t i;
+
+	for (i = 0; i < h->nwheels; i++) {
+		const struct t150_wheel *w = h->wheels[i];
+
+		if (w->boot_pid == 0 || (h->no_mixer && w->host_mixer))
+			continue;
+		boot_switch_one(h, w);
+	}
 
 	return -1;
+}
+
+/*
+ * The devices matching one wheel, or NULL. The manager is scheduled on the
+ * run loop and pumped until it goes quiet, because a manager that has never
+ * run its sources reports no devices.
+ */
+static CFSetRef
+find_wheel(struct hid_be *h, const struct t150_wheel *w)
+{
+	CFMutableDictionaryRef d;
+	CFSetRef set;
+
+	if ((d = match_dict(w)) == NULL)
+		return NULL;
+	IOHIDManagerSetDeviceMatching(h->mgr, d);
+	CFRelease(d);
+
+	IOHIDManagerScheduleWithRunLoop(h->mgr, CFRunLoopGetCurrent(),
+	    kCFRunLoopDefaultMode);
+	while (CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, TRUE) ==
+	    kCFRunLoopRunHandledSource)
+		continue;
+	IOHIDManagerUnscheduleFromRunLoop(h->mgr, CFRunLoopGetCurrent(),
+	    kCFRunLoopDefaultMode);
+
+	if ((set = IOHIDManagerCopyDevices(h->mgr)) == NULL)
+		return NULL;
+	if (CFSetGetCount(set) < 1) {
+		CFRelease(set);
+		return NULL;
+	}
+
+	return set;
 }
 
 /*
@@ -344,7 +407,6 @@ boot_switch_if_present(struct hid_be *h)
 static int
 acquire(struct hid_be *h)
 {
-	CFMutableDictionaryRef d;
 	const void **items;
 	CFIndex n;
 	IOReturn r;
@@ -360,26 +422,42 @@ acquire(struct hid_be *h)
 
 	drop_device(h);
 
-	if ((d = match_dict(h->wheel)) == NULL)
-		return -1;
-	IOHIDManagerSetDeviceMatching(h->mgr, d);
-	CFRelease(d);
+	/*
+	 * The first wheel in the list that is on the bus. One out of reach is
+	 * looked for anyway, so that a person who plugged it in hears why
+	 * nothing happens rather than nothing at all.
+	 */
+	for (i = 0; i < h->nwheels; i++) {
+		const struct t150_wheel *w = h->wheels[i];
 
-	IOHIDManagerScheduleWithRunLoop(h->mgr, CFRunLoopGetCurrent(),
-	    kCFRunLoopDefaultMode);
-	while (CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, TRUE) ==
-	    kCFRunLoopRunHandledSource)
-		continue;
-	IOHIDManagerUnscheduleFromRunLoop(h->mgr, CFRunLoopGetCurrent(),
-	    kCFRunLoopDefaultMode);
-
-	if ((h->devices = IOHIDManagerCopyDevices(h->mgr)) == NULL)
-		return boot_switch_if_present(h);
-	if ((n = CFSetGetCount(h->devices)) < 1) {
-		CFRelease(h->devices);
-		h->devices = NULL;
-		return boot_switch_if_present(h);
+		if ((h->devices = find_wheel(h, w)) == NULL)
+			continue;
+		if (h->no_mixer && w->host_mixer) {
+			if (h->verbose && !h->no_mixer_said)
+				fprintf(stderr, "t150d: wheel %04x:%04x is "
+				    "attached, and -w cannot drive it yet\n",
+				    (unsigned int)w->vid,
+				    (unsigned int)w->pid);
+			h->no_mixer_said = 1;
+			CFRelease(h->devices);
+			h->devices = NULL;
+			continue;
+		}
+		/*
+		 * Before anything is written, since every packet below is
+		 * this wheel's. The session reads the backend's copy on its
+		 * own thread: with a writer that is another thread, which is
+		 * why a writer is never given a wheel it could switch to, and
+		 * without one this runs on the session's thread.
+		 */
+		h->wheel = w;
+		if (h->be != NULL && h->be->wheel != w)
+			h->be->wheel = w;
+		break;
 	}
+	if (h->devices == NULL)
+		return boot_switch_if_present(h);
+	n = CFSetGetCount(h->devices);
 
 	if ((items = calloc((size_t)n, sizeof(*items))) == NULL) {
 		CFRelease(h->devices);
@@ -1050,32 +1128,37 @@ hid_close(void *priv)
 }
 
 int
-t150_backend_hid(struct t150_backend *be, const struct t150_wheel *wheel,
+t150_backend_hid(struct t150_backend *be,
+    const struct t150_wheel *const *wheels, size_t nwheels,
     unsigned int gap_ms, int verbose, int threaded, uint32_t autocenter)
 {
 	struct hid_be *h;
+	size_t i;
 
-	if (wheel == NULL)
+	if (wheels == NULL || nwheels == 0)
 		return -1;
-	/*
-	 * Not with a writer. Its queue merges packets by the T150's opcodes,
-	 * and a host mixer's slot commands are not those: a condition slot
-	 * loaded, stopped and loaded again comes out loaded and stopped,
-	 * because the second load merges into the first one, ahead of the
-	 * stop. Refused until the queue knows that protocol.
-	 */
-	if (threaded && wheel->host_mixer) {
-		if (verbose)
-			fprintf(stderr, "t150d: -w is not available for this "
-			    "wheel yet\n");
-		return -1;
-	}
+	for (i = 0; i < nwheels; i++)
+		if (wheels[i] == NULL)
+			return -1;
 	if ((h = calloc(1, sizeof(*h))) == NULL)
 		return -1;
 
-	/* Both before the first acquire, which reads the wheel's packets. */
-	h->wheel = wheel;
-	be->wheel = wheel;
+	/*
+	 * All before the first acquire, which reads them. The session is
+	 * given the first wheel until one is found, so it always has one.
+	 *
+	 * A wheel with a host mixer is out of reach with a writer. Its queue
+	 * merges packets by the T150's opcodes, and a host mixer's slot
+	 * commands are not those: a condition slot loaded, stopped and loaded
+	 * again comes out loaded and stopped, because the second load merges
+	 * into the first one, ahead of the stop. Until the queue knows that
+	 * protocol, -w drives only the other wheels.
+	 */
+	h->wheels = wheels;
+	h->nwheels = nwheels;
+	h->wheel = wheels[0];
+	be->wheel = wheels[0];
+	h->no_mixer = threaded;
 	/*
 	 * Not any outcome, so the first of every kind is said. calloc's 0
 	 * would have been T150_BOOT_SENT and would have eaten the one line

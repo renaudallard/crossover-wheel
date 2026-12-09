@@ -4478,6 +4478,57 @@ test_g923_lost_packet(void)
 	expect_log("an idle session writes nothing for a lost packet", "");
 }
 
+/*
+ * The wheel swapped under a session, which reaches it as a re-acquire with
+ * the backend naming a different wheel: a T150's constant comes back through
+ * the G923's mixer, and through the T150's upload again once it is back.
+ */
+static void
+test_a_swapped_wheel(void)
+{
+	struct t150_effect ef;
+	uint8_t start[2] = { 0, 1 };
+
+	reset_session();
+	hello(0);
+	constant(&ef, 0, 10000);
+	upload_at(&ef, 0);
+	frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_OK, T150_ERR_NONE);
+	(void)tick(T150_EMIT_MS);
+	drain_log();
+
+	be.wheel = &t150_wheel_g923;
+	be.epoch++;
+	(void)tick(10);
+	expect_log("a T150 swapped for a G923 plays through the mixer",
+	    "write 7: 11 00 ff 00 00 00 00\n" G_SLOTS_QUIET);
+
+	be.wheel = &t150_wheel_t150;
+	be.epoch++;
+	(void)tick(20);
+	expect_log("and through the T150's upload once it is back",
+	    "write 2: 43 80\n"
+	    "write 9: 02 1c 00 00 00 00 00 00 00\n"
+	    "write 4: 03 0e 00 40\n"
+	    "write 15: 01 00 00 40 ff ff 00 00 00 0e 00 1c 00 00 00\n"
+	    "write 4: 41 00 41 01\n");
+}
+
+/*
+ * -r is checked against every wheel the daemon drives, so the one attached
+ * may not take it: 1000 degrees suits a T150 and not a G923, which keeps its
+ * own rather than being sent a number it cannot be at.
+ */
+static void
+test_g923_leaves_out_a_range_it_cannot_take(void)
+{
+	g_reset();
+	gsess.range_deg = 1000;
+	g_frame(T150_OP_HELLO, (const uint8_t *)TOKEN, T150_TOKEN_LEN, 0,
+	    T150_OP_OK, T150_ERR_NONE);
+	expect_log("a range the G923 cannot take is left out", "");
+}
+
 static void
 test_g923_failed_pass(void)
 {
@@ -4735,6 +4786,8 @@ main(void)
 	test_g923_idle_session_leaves_a_replug_alone();
 	test_g923_release_paths();
 	test_g923_lost_packet();
+	test_a_swapped_wheel();
+	test_g923_leaves_out_a_range_it_cannot_take();
 	test_g923_failed_pass();
 	test_a_range_outside_the_bounds_is_refused();
 	test_a_parked_slot_is_taught_only_when_the_game_returns();

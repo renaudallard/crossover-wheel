@@ -2,10 +2,9 @@
  * wheel_g923.c - the Logitech G923, PlayStation edition, as the daemon sees
  * it outside the effect path.
  *
- * Nothing selects this yet. The daemon always drives the T150, and this is
- * reached only from tests/daemon_check.c, which is how the session's mixer
- * path is exercised before any G923 has been near it. What a real one still
- * needs is in RESEARCH.md G3: the daemon choosing it by what is on the bus,
+ * The macOS backend picks this when a wheel at 046d:c266 is on the bus and
+ * no T150 is, and tests/daemon_check.c drives the session through it, but no
+ * G923 has been near it. What a real one still needs is in RESEARCH.md G3:
  * its switch out of PlayStation mode (G2), the report framing macOS wants,
  * the proxy recognising it, and a write queue that knows its packets before
  * -w will take it.

@@ -140,11 +140,14 @@ int	t150_backend_fake(struct t150_backend *be,
  * non-seizing open, so CrossOver keeps reading it throughout. gap_ms
  * optionally pauses between packets, see hid_darwin.c for why that is off by
  * default. Succeeds even when no wheel is attached yet, and picks one up
- * when it appears.
+ * when it appears: the first of wheels, in that order, found on the bus,
+ * and a different one if the wheel is swapped. be->wheel follows it, and
+ * the re-acquire that a swap is tells the session to start again.
  */
 int	t150_backend_hid(struct t150_backend *be,
-	    const struct t150_wheel *wheel, unsigned int gap_ms, int verbose,
-	    int threaded, uint32_t autocenter);
+	    const struct t150_wheel *const *wheels, size_t nwheels,
+	    unsigned int gap_ms, int verbose, int threaded,
+	    uint32_t autocenter);
 #endif
 
 /*
@@ -263,8 +266,8 @@ struct t150_wheel {
 	 * that the session keeps each slot's play state itself and has
 	 * mixer.c put the sum on the wheel, rather than uploading effects for
 	 * the wheel to render the way the T150 is given them. The writer
-	 * thread's queue does not know such a wheel's packets, so -w refuses
-	 * it: see t150_backend_hid.
+	 * thread's queue does not know such a wheel's packets, so -w leaves
+	 * it alone: see t150_backend_hid.
 	 */
 	uint8_t		 host_mixer;
 	/* Stop everything an inherited wheel may still be rendering. */
@@ -283,7 +286,7 @@ struct t150_wheel {
 			    unsigned int degrees);
 };
 
-/* The wheels there are. Nothing selects the G923 yet: see wheel_g923.c. */
+/* The wheels there are. main.c lists them for the backend to choose from. */
 extern const struct t150_wheel t150_wheel_t150;
 extern const struct t150_wheel t150_wheel_g923;
 

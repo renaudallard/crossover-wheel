@@ -915,6 +915,21 @@ session_apply_settings(struct t150_session *s)
 		if (s->verbose)
 			fprintf(stderr, "t150d: no rotation range given, the "
 			    "wheel keeps its own. See -r\n");
+	} else if (s->range_deg < s->be->wheel->range_min ||
+	    s->range_deg > s->be->wheel->range_max) {
+		/*
+		 * -r is checked against every wheel the daemon may drive,
+		 * because which one is attached is not known when it is read,
+		 * so the one found may not take it. Left out rather than
+		 * clamped, as a range from a client is refused rather than
+		 * clamped: a number the wheel cannot be at is not one to
+		 * approximate silently.
+		 */
+		if (s->verbose)
+			fprintf(stderr, "t150d: a rotation range of %u degrees "
+			    "is outside this wheel's %u to %u, the wheel keeps "
+			    "its own\n", s->range_deg, s->be->wheel->range_min,
+			    s->be->wheel->range_max);
 	} else if ((n = s->be->wheel->range(seq, T150_SEQ_MAX,
 	    s->range_deg)) > 0) {
 		int r = emit_seq(s, seq, n);
