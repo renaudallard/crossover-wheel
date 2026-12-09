@@ -31,6 +31,7 @@
 #include <unistd.h>
 
 #include "mac/bootswitch.h"
+#include "t150/g923.h"
 #include "t150/t150.h"
 
 #define AGENT_LABEL	@"it.allard.t150d"
@@ -85,7 +86,7 @@ typedef enum {
 	WHEEL_NONE = 0,	/* nothing of ours on the bus */
 	WHEEL_PS4,	/* plugged in, selector in the wrong position */
 	WHEEL_BOOT,	/* switched, not back at its own id yet */
-	WHEEL_READY	/* at b677, which is what this drives */
+	WHEEL_READY	/* at a firmware id the daemon drives */
 } wheel_state;
 
 @interface T150Menu : NSObject <NSApplicationDelegate, NSWindowDelegate,
@@ -719,12 +720,12 @@ typedef enum {
 		[self refresh];
 }
 
-/* Whether this vendor has a device at pid on the bus. */
-- (BOOL)wheelAt:(unsigned int)pid
+/* Whether there is a device at vid and pid on the bus. */
+- (BOOL)wheelAt:(unsigned int)vid product:(unsigned int)pid
 {
 	io_service_t s;
 
-	if ((s = t150_usb_find(T150_VID, pid)) == IO_OBJECT_NULL)
+	if ((s = t150_usb_find(vid, pid)) == IO_OBJECT_NULL)
 		return NO;
 	IOObjectRelease(s);
 
@@ -751,15 +752,25 @@ typedef enum {
  *
  * Most usable first and it stops at the first hit. One wheel is in one
  * position, so a lookup after a hit asks a question already answered.
+ *
+ * A Logitech G923 counts the same way, after the T150, which is the order the
+ * daemon prefers them in: ready in native mode, and starting up in PlayStation
+ * mode, which the daemon switches it out of once it runs. This application
+ * does not switch that one itself, as it does a T150 in boot mode: the switch
+ * is the daemon's, through IOHID, and is not repeated here.
  */
 - (wheel_state)wheelState
 {
-	if ([self wheelAt:T150_PID_FIRMWARE])
+	if ([self wheelAt:T150_VID product:T150_PID_FIRMWARE])
 		return WHEEL_READY;
-	if ([self wheelAt:T150_PID_BOOT])
+	if ([self wheelAt:T150_VID product:T150_PID_BOOT])
 		return WHEEL_BOOT;
-	if ([self wheelAt:T150_PID_PS4])
+	if ([self wheelAt:T150_VID product:T150_PID_PS4])
 		return WHEEL_PS4;
+	if ([self wheelAt:G923_VID product:G923_PID])
+		return WHEEL_READY;
+	if ([self wheelAt:G923_VID product:G923_PID_PS])
+		return WHEEL_BOOT;
 
 	return WHEEL_NONE;
 }
