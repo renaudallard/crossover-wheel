@@ -24,10 +24,9 @@
 #include <string.h>
 
 #include "t150/effect.h"
+#include "t150/g923.h"
 #include "t150d.h"
 
-#define G923_VID		0x046du
-#define G923_PID		0xc266u	/* after the switch out of PS mode */
 #define G923_RANGE_MIN		40u
 #define G923_RANGE_MAX		900u
 

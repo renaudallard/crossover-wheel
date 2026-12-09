@@ -180,11 +180,11 @@ enum_thunk(const void *inst, void *ref)
 	memcpy(&copy, inst, w->dwSize);
 
 	if (ctx->wide) {
-		copy.w.guidInstance = t150_instance_guid;
+		copy.w.guidInstance = *t150_instance_for(&w->guidProduct);
 		if (copy.w.dwSize >= sizeof(DIDEVICEINSTANCEW))
 			copy.w.guidFFDriver = IID_IDirectInputEffect;
 	} else {
-		copy.a.guidInstance = t150_instance_guid;
+		copy.a.guidInstance = *t150_instance_for(&w->guidProduct);
 		if (copy.a.dwSize >= sizeof(DIDEVICEINSTANCEA))
 			copy.a.guidFFDriver = IID_IDirectInputEffect;
 	}
@@ -202,6 +202,7 @@ enum_thunk(const void *inst, void *ref)
  */
 struct find_ctx {
 	GUID	guid;
+	DWORD	want;		/* the product word of the wheel to find */
 	int	found;
 };
 
@@ -211,7 +212,7 @@ find_thunk(const void *inst, void *ref)
 	const DIDEVICEINSTANCEW *w = inst;
 	struct find_ctx *ctx = ref;
 
-	if (!t150_is_wheel(&w->guidProduct))
+	if (w->guidProduct.Data1 != ctx->want)
 		return DIENUM_CONTINUE;
 
 	ctx->guid = w->guidInstance;
@@ -220,12 +221,14 @@ find_thunk(const void *inst, void *ref)
 	return DIENUM_STOP;
 }
 
+/* What DirectInput calls the wheel of one product right now. */
 static int
-di_wheel_guid(IDirectInput8W *inner, GUID *out)
+di_wheel_guid(IDirectInput8W *inner, DWORD want, GUID *out)
 {
 	struct find_ctx ctx;
 
 	memset(&ctx, 0, sizeof(ctx));
+	ctx.want = want;
 	if (FAILED(IDirectInput8_EnumDevices(inner, DI8DEVCLASS_GAMECTRL,
 	    (void *)find_thunk, &ctx, DIEDFL_ATTACHEDONLY)) || !ctx.found)
 		return -1;
@@ -252,7 +255,7 @@ di_real_guid(IDirectInput8W *inner, REFGUID guid, GUID *scratch)
 {
 	if (!t150_is_stable_instance(guid))
 		return guid;
-	if (di_wheel_guid(inner, scratch) != 0)
+	if (di_wheel_guid(inner, t150_stable_product(guid), scratch) != 0)
 		return guid;
 
 	return scratch;
@@ -465,16 +468,27 @@ di_FindDevice(IDirectInput8W *self, REFGUID guid, LPCWSTR name, LPGUID out)
 {
 	IDirectInput8W *inner = DI_INNER(self);
 	HRESULT hr = IDirectInput8_FindDevice(inner, guid, name, out);
+	static const GUID *const stable[] = {
+		&t150_instance_guid, &t150_g923_instance_guid
+	};
 	GUID wheel;
+	size_t i;
 
 	/*
 	 * The other door to an instance GUID, and it has to give the same
 	 * answer the enumeration did, or a game that came this way would
-	 * store the one that does not survive a replug.
+	 * store the one that does not survive a replug. Each kind of wheel
+	 * asked after by its own product, so with both in a bottle the one
+	 * found is the one it was asked about.
 	 */
-	if (SUCCEEDED(hr) && out != NULL && di_wheel_guid(inner, &wheel) == 0 &&
-	    IsEqualGUID(out, &wheel))
-		*out = t150_instance_guid;
+	for (i = 0; SUCCEEDED(hr) && out != NULL &&
+	    i < sizeof(stable) / sizeof(stable[0]); i++) {
+		if (di_wheel_guid(inner, t150_stable_product(stable[i]),
+		    &wheel) == 0 && IsEqualGUID(out, &wheel)) {
+			*out = *stable[i];
+			break;
+		}
+	}
 
 	return hr;
 }

@@ -25,16 +25,23 @@
 #include <string.h>
 
 #include "proxy.h"
+#include "t150/g923.h"
 #include "t150/t150.h"
 
-/* A DirectInput product GUID carries the USB ids in its first word. */
+/*
+ * A DirectInput product GUID carries the USB ids in its first word. The
+ * wheels are the daemon's: a T150, and a G923 once it is in native mode.
+ */
+#define PRODUCT_WORD(vid, pid)	((DWORD)(((pid) << 16) | (vid)))
+
 int
 t150_is_wheel(const GUID *product)
 {
 	if (product == NULL)
 		return 0;
 
-	return product->Data1 == (DWORD)((T150_PID_FIRMWARE << 16) | T150_VID);
+	return product->Data1 == PRODUCT_WORD(T150_VID, T150_PID_FIRMWARE) ||
+	    product->Data1 == PRODUCT_WORD(G923_VID, G923_PID);
 }
 
 /*
@@ -65,13 +72,33 @@ t150_is_wheel(const GUID *product)
  * matches on that word alone and is asked about products, and two GUIDs that
  * answer the same question are one mistake away from being confused.
  *
- * One wheel. Two T150s in a bottle would both answer to this, which is the
- * same scope the daemon has.
+ * One per kind of wheel, so a game that stored a T150 does not find a G923
+ * under the same GUID with the T150's bindings on it. Two wheels of one kind
+ * in a bottle would both answer to the same one, which is the same scope the
+ * daemon has.
  */
 const GUID t150_instance_guid = {
 	0x74313530, T150_PID_FIRMWARE, T150_VID,
 	{ 0x74, 0x31, 0x35, 0x30, 0x66, 0x66, 0x62, 0x00 }
 };
+
+const GUID t150_g923_instance_guid = {
+	0x74313530, G923_PID, G923_VID,
+	{ 0x74, 0x31, 0x35, 0x30, 0x66, 0x66, 0x62, 0x00 }
+};
+
+const GUID *
+t150_instance_for(const GUID *product)
+{
+	if (product == NULL)
+		return NULL;
+	if (product->Data1 == PRODUCT_WORD(T150_VID, T150_PID_FIRMWARE))
+		return &t150_instance_guid;
+	if (product->Data1 == PRODUCT_WORD(G923_VID, G923_PID))
+		return &t150_g923_instance_guid;
+
+	return NULL;
+}
 
 int
 t150_is_stable_instance(const GUID *instance)
@@ -79,7 +106,15 @@ t150_is_stable_instance(const GUID *instance)
 	if (instance == NULL)
 		return 0;
 
-	return IsEqualGUID(instance, &t150_instance_guid) ? 1 : 0;
+	return IsEqualGUID(instance, &t150_instance_guid) ||
+	    IsEqualGUID(instance, &t150_g923_instance_guid) ? 1 : 0;
+}
+
+/* The product word a stable instance GUID stands for: its ids are in it. */
+DWORD
+t150_stable_product(const GUID *instance)
+{
+	return PRODUCT_WORD(instance->Data3, instance->Data2);
 }
 
 /*
@@ -807,8 +842,9 @@ dev_GetDeviceInfo(IDirectInputDevice8W *self, LPDIDEVICEINSTANCEW inst)
 	 * costs nothing: what a game stores is what the enumeration gave it,
 	 * and the enumeration substitutes whether or not the daemon answers.
 	 */
-	if (SUCCEEDED(hr) && inst != NULL)
-		inst->guidInstance = t150_instance_guid;
+	if (SUCCEEDED(hr) && inst != NULL &&
+	    t150_instance_for(&inst->guidProduct) != NULL)
+		inst->guidInstance = *t150_instance_for(&inst->guidProduct);
 
 	return hr;
 }

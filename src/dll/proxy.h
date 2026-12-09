@@ -65,15 +65,20 @@ unsigned int t150_client_state(int *online);
  */
 int	t150_client_call(uint8_t op, const void *payload, size_t len);
 
-/* The wheel this proxy exists for, matched on the product GUID. */
+/* The wheels this proxy exists for, matched on the product GUID. */
 int	t150_is_wheel(const GUID *product);
 
 /*
- * The instance GUID a game is given for the wheel, in place of the one
- * DirectInput made up, and the test for it coming back.
+ * The instance GUID a game is given for a wheel, in place of the one
+ * DirectInput made up, one per kind of wheel: t150_instance_for gives the
+ * one for a product, NULL for anything else. Then the test for one coming
+ * back, and the product word it stands for.
  */
 extern const GUID t150_instance_guid;
+extern const GUID t150_g923_instance_guid;
+const GUID *t150_instance_for(const GUID *product);
 int	t150_is_stable_instance(const GUID *instance);
+DWORD	t150_stable_product(const GUID *instance);
 
 /*
  * A wrapped device. The effect objects it hands out point back at it.

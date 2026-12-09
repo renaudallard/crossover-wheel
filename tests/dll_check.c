@@ -457,6 +457,14 @@ test_wheel_match(void)
 	g.Data1 = 0xc294046d;
 	if (t150_is_wheel(&g))
 		fail("another vendor's wheel was taken for ours");
+
+	/* A G923 in native mode is a wheel; in PlayStation mode it is not. */
+	g.Data1 = 0xc266046d;
+	if (!t150_is_wheel(&g))
+		fail("a G923 in native mode was not recognised");
+	g.Data1 = 0xc267046d;
+	if (t150_is_wheel(&g))
+		fail("a G923 in PlayStation mode was taken for a wheel");
 }
 
 /*
@@ -495,6 +503,31 @@ test_stable_instance(void)
 
 	if (t150_is_wheel(&t150_instance_guid))
 		fail("the instance guid was taken for a product guid");
+
+	/*
+	 * One per kind of wheel, each recognised, each standing for its own
+	 * product, and never the same: a game that stored a T150 must not
+	 * find a G923 under its GUID.
+	 */
+	memset(&g, 0, sizeof(g));
+	g.Data1 = 0xc266046d;
+	if (t150_instance_for(&g) != &t150_g923_instance_guid)
+		fail("a G923 was not given its own instance guid");
+	g.Data1 = 0xb677044f;
+	if (t150_instance_for(&g) != &t150_instance_guid)
+		fail("a T150 was not given its instance guid");
+	g.Data1 = 0xc294046d;
+	if (t150_instance_for(&g) != NULL)
+		fail("another wheel was given an instance guid");
+	if (!t150_is_stable_instance(&t150_g923_instance_guid))
+		fail("the G923's instance guid was not recognised");
+	if (IsEqualGUID(&t150_instance_guid, &t150_g923_instance_guid))
+		fail("the T150 and the G923 share an instance guid");
+	if (t150_stable_product(&t150_instance_guid) != 0xb677044f ||
+	    t150_stable_product(&t150_g923_instance_guid) != 0xc266046d)
+		fail("an instance guid does not stand for its product");
+	if (t150_is_wheel(&t150_g923_instance_guid))
+		fail("the G923's instance guid was taken for a product guid");
 }
 
 /*
