@@ -206,12 +206,16 @@ nap_ms(unsigned int ms)
 	(void)nanosleep(&ts, NULL);
 }
 
+/*
+ * A matching dictionary for a vendor and product, and with joystick set for
+ * the joystick node alone.
+ */
 static CFMutableDictionaryRef
-match_dict(const struct t150_wheel *wheel)
+match_dict(unsigned int vid, unsigned int pid, int joystick)
 {
 	CFMutableDictionaryRef d;
 	CFNumberRef n;
-	int v = wheel->vid, p = wheel->pid;
+	int v = (int)vid, p = (int)pid;
 	int up = 0x01, us = 0x04;	/* generic desktop, joystick */
 
 	d = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
@@ -233,6 +237,8 @@ match_dict(const struct t150_wheel *wheel)
 	 * mode, so that a device with more than one HID node cannot leave the
 	 * choice to whatever order an unordered set happens to yield.
 	 */
+	if (!joystick)
+		return d;
 	if ((n = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &up))) {
 		CFDictionarySetValue(d, CFSTR(kIOHIDPrimaryUsagePageKey), n);
 		CFRelease(n);
@@ -342,13 +348,96 @@ acq_write(struct hid_be *h, struct acq_writes *aw, const uint8_t *buf,
  * Returns what the switch found, T150_BOOT_SENT when a wheel took it and is
  * on its way back.
  */
+/*
+ * What the manager's matching finds, or NULL for nothing. The manager is
+ * scheduled on the run loop and pumped until it goes quiet, because a
+ * manager that has never run its sources reports no devices.
+ */
+static CFSetRef
+copy_devices(struct hid_be *h)
+{
+	CFSetRef set;
+
+	IOHIDManagerScheduleWithRunLoop(h->mgr, CFRunLoopGetCurrent(),
+	    kCFRunLoopDefaultMode);
+	while (CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, TRUE) ==
+	    kCFRunLoopRunHandledSource)
+		continue;
+	IOHIDManagerUnscheduleFromRunLoop(h->mgr, CFRunLoopGetCurrent(),
+	    kCFRunLoopDefaultMode);
+
+	if ((set = IOHIDManagerCopyDevices(h->mgr)) == NULL)
+		return NULL;
+	if (CFSetGetCount(set) < 1) {
+		CFRelease(set);
+		return NULL;
+	}
+
+	return set;
+}
+
+/*
+ * A wheel whose way out of boot mode is an output report, such as the G923's
+ * report 0x30 (RESEARCH.md G2), sent through IOHID to whichever of its nodes
+ * takes it. Numbered, so the buffer begins with the report id and the id is
+ * passed as well, which is how hidapi's macOS set_report sends one. Opened
+ * without seizing it and closed again at once: the wheel leaves the bus as
+ * soon as it has the report.
+ */
+static enum t150_boot_result
+report_switch(struct hid_be *h, const struct t150_wheel *w)
+{
+	CFMutableDictionaryRef d;
+	CFSetRef set;
+	const void **items;
+	uint8_t buf[T150_PKT_MAX];
+	CFIndex k, n;
+	int sent = 0;
+
+	if ((d = match_dict(w->vid, w->boot_pid, 0)) == NULL)
+		return T150_BOOT_REFUSED;
+	IOHIDManagerSetDeviceMatching(h->mgr, d);
+	CFRelease(d);
+	if ((set = copy_devices(h)) == NULL)
+		return T150_BOOT_ABSENT;
+
+	n = CFSetGetCount(set);
+	if ((items = calloc((size_t)n, sizeof(*items))) == NULL) {
+		CFRelease(set);
+		return T150_BOOT_REFUSED;
+	}
+	CFSetGetValues(set, items);
+
+	buf[0] = w->boot_report_id;
+	memcpy(buf + 1, w->boot_report, w->boot_report_len);
+	for (k = 0; k < n && !sent; k++) {
+		IOHIDDeviceRef dev = (IOHIDDeviceRef)items[k];
+
+		if (IOHIDDeviceOpen(dev, kIOHIDOptionsTypeNone) !=
+		    kIOReturnSuccess)
+			continue;
+		sent = IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput,
+		    w->boot_report_id, buf, (CFIndex)w->boot_report_len + 1) ==
+		    kIOReturnSuccess;
+		(void)IOHIDDeviceClose(dev, kIOHIDOptionsTypeNone);
+	}
+	free(items);
+	CFRelease(set);
+
+	return sent ? T150_BOOT_SENT : T150_BOOT_REFUSED;
+}
+
 static enum t150_boot_result
 boot_switch_one(struct hid_be *h, const struct t150_wheel *w)
 {
 	enum t150_boot_result r;
 	uint8_t model = 0;
 
-	r = t150_boot_switch(w->vid, w->boot_pid, w->boot_switch, &model);
+	if (w->boot_report_len > 0)
+		r = report_switch(h, w);
+	else
+		r = t150_boot_switch(w->vid, w->boot_pid, w->boot_switch,
+		    &model);
 
 	/*
 	 * Every outcome is said, including the boring one. A silent failure
@@ -420,22 +509,19 @@ boot_switch_if_present(struct hid_be *h)
  * each pass costs that timeout: looking for two wheels one after the other
  * doubled the time a rescan holds the daemon's only thread, every half second
  * while the wheel is away.
- *
- * The manager is scheduled on the run loop and pumped until it goes quiet,
- * because a manager that has never run its sources reports no devices.
  */
 static CFSetRef
 find_wheels(struct hid_be *h)
 {
 	CFMutableDictionaryRef *d;
 	CFArrayRef all;
-	CFSetRef set;
 	size_t i;
 
 	if ((d = calloc(h->nwheels, sizeof(*d))) == NULL)
 		return NULL;
 	for (i = 0; i < h->nwheels; i++)
-		if ((d[i] = match_dict(h->wheels[i])) == NULL)
+		if ((d[i] = match_dict(h->wheels[i]->vid, h->wheels[i]->pid,
+		    1)) == NULL)
 			break;
 	all = i == h->nwheels ? CFArrayCreate(kCFAllocatorDefault,
 	    (const void **)d, (CFIndex)h->nwheels, &kCFTypeArrayCallBacks) :
@@ -448,22 +534,7 @@ find_wheels(struct hid_be *h)
 	IOHIDManagerSetDeviceMatchingMultiple(h->mgr, all);
 	CFRelease(all);
 
-	IOHIDManagerScheduleWithRunLoop(h->mgr, CFRunLoopGetCurrent(),
-	    kCFRunLoopDefaultMode);
-	while (CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, TRUE) ==
-	    kCFRunLoopRunHandledSource)
-		continue;
-	IOHIDManagerUnscheduleFromRunLoop(h->mgr, CFRunLoopGetCurrent(),
-	    kCFRunLoopDefaultMode);
-
-	if ((set = IOHIDManagerCopyDevices(h->mgr)) == NULL)
-		return NULL;
-	if (CFSetGetCount(set) < 1) {
-		CFRelease(set);
-		return NULL;
-	}
-
-	return set;
+	return copy_devices(h);
 }
 
 /* An integer property a device states, or -1. */

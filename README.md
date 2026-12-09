@@ -1211,12 +1211,12 @@ Logitech wheels use different wire protocols and are out of scope by choice,
 not by accident. The Logitech G923 PlayStation edition is being prepared and
 does not work yet: section G of [`docs/RESEARCH.md`](docs/RESEARCH.md)
 records what its two editions need, and why they need different work. The
-daemon already picks a G923 off the bus once it is at `046d:c266`, preferring
-a T150 when both are there as it looks, and drives it through a host mixer.
-But nothing switches it there from the `046d:c267` it comes up as, the proxy
-does not recognise it, `-w` drives only a T150, and the menu bar app always
-runs the daemon with `-w`, so only a daemon started by hand without it would
-pick one. No G923 has been near any of this.
+daemon switches a G923 from the `046d:c267` it comes up as to `046d:c266`,
+picks it off the bus there, preferring a T150 when both are there as it
+looks, and drives it through a host mixer, and the proxy wraps it. But `-w`
+drives only a T150, and the menu bar app always runs the daemon with `-w`, so
+only a daemon started by hand without it would pick one. No G923 has been
+near any of this.
 
 In the bottle, DirectInput 8 games and SDL games both count: SDL implements
 Windows force feedback over DirectInput 8, so the same proxy serves both, as

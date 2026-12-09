@@ -3,12 +3,12 @@
  * it outside the effect path.
  *
  * The macOS backend picks this when a wheel at 046d:c266 is on the bus and
- * no T150 is, at either of its ids, and tests/daemon_check.c drives the
- * session through it, but no G923 has been near it. What a real one still
- * needs is in RESEARCH.md G3: its switch out of PlayStation mode (G2), the
- * report framing macOS wants, the proxy recognising it, and before -w will
- * take it, a write queue that knows its packets and a way to change the
- * session's wheel from the writer's thread: see t150_backend_hid.
+ * no T150 is, at either of its ids, switching one it finds at 046d:c267 out
+ * of PlayStation mode first, and tests/daemon_check.c drives the session
+ * through it, but no G923 has been near it. What a real one still needs is in
+ * RESEARCH.md G3: the report framing macOS wants, and before -w will take
+ * it, a write queue that knows its packets and a way to change the session's
+ * wheel from the writer's thread: see t150_backend_hid.
  *
  * The packets are the classic Logitech commands RESEARCH.md G8 reads out of
  * new-lg4ff. The code is this project's own, and so are the scales: how a
@@ -26,6 +26,9 @@
 #include "t150/effect.h"
 #include "t150/g923.h"
 #include "t150d.h"
+
+_Static_assert(G923_SWITCH_LEN <= T150_PKT_MAX - 1,
+    "the switch report must fit the descriptor's boot report");
 
 #define G923_RANGE_MIN		40u
 #define G923_RANGE_MAX		900u
@@ -133,8 +136,11 @@ g923_range(struct t150_wire *out, size_t max, unsigned int degrees)
 const struct t150_wheel t150_wheel_g923 = {
 	.vid		= G923_VID,
 	.pid		= G923_PID,
-	.boot_pid	= 0,
+	.boot_pid	= G923_PID_PS,
 	.boot_switch	= 0,
+	.boot_report_id	= G923_SWITCH_REPORT_ID,
+	.boot_report_len = G923_SWITCH_LEN,
+	.boot_report	= G923_SWITCH_PAYLOAD,
 	.range_min	= G923_RANGE_MIN,
 	.range_max	= G923_RANGE_MAX,
 	.host_mixer	= 1,
