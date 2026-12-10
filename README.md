@@ -753,10 +753,11 @@ setting stiffens the wheel without recentring it. Only `autocenter 0` releases
 it; see [`t150ctl(1)`](man/t150ctl.1) for why the protocol's separate enable
 flag releases nothing.
 
-What `t150ctl` sets by hand lasts until the daemon next takes the wheel, which
-scrubs it. The value that survives a game letting go and a replug is the
-daemon's own: `-a` for the spring and `-r` for the range, which it restates on
-every acquire, and which the menu's two rows are.
+What `t150ctl` sets by hand lasts until the daemon states its own. It states
+its `-a` spring every time it takes the wheel and every time a game lets go of
+it, and its `-r` range, when it was given one, every time a game connects and
+after a replug while one is connected. Those two are what the menu's rows set,
+so they are what a game finds the wheel at.
 
 ## Running the daemon
 
