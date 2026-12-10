@@ -3634,16 +3634,23 @@ protocol's other wheel, and not a G923.
 **G13. The G29's own firmware: the same report, the same commands; the
 G923's PlayStation edition's is not to be had.** Logitech's G HUB update
 server lists the depots it installs from in a public, unauthenticated
-manifest, and three of them are wheel firmware in the clear: the G29's, the
-G920's, and the G923 Xbox edition's. None is the G923 PlayStation edition's,
-in the three G HUB builds looked at (2025.9, 2026.2, 2026.6), and Logitech
-no longer offers a standalone updater for it. The manifest says so outright:
-its depot `g923_xbox` depends on the firmware depot `g923_pc_xb_dfu`, and
-`g923_ps4` depends on the USB and force feedback drivers alone, and holds
-four product images and two metadata files. G HUB has no firmware to give
-that edition. The images are plain ARM
-Cortex-M Thumb code. Disassembled here for interoperability, with the user's
-say so; nothing was run or flashed, and nothing of it is in this project.
+manifest, and three of them were fetched, all wheel firmware in the clear:
+the G29's, the G920's, and the G923 Xbox edition's. The firmware images are
+plain ARM Cortex-M Thumb code. Disassembled here for interoperability, with
+the user's say so; nothing was run or flashed, and nothing of it is in this
+project.
+
+None is the G923 PlayStation edition's, and Logitech no longer offers a
+standalone updater for it. The manifests say so outright, in every one the
+server still gives out, six builds from 104662 to 894862 (`ghub7` to
+`ghub13` but `ghub11`, which is refused like the older names, and the
+Wayback Machine has none of them): `g923_xbox` depends on a firmware depot,
+`g923_xbox_dfu` and later `g923_pc_xb_dfu`, and `g923_ps4` never does. It
+depends on drivers or nothing, and holds four product images and two
+metadata files, the 89.6 MB of the oldest build being the same images as
+PNG. Not for want of the means: the same manifests carry
+`pro_racing_wheel_playstation_dfu`, firmware for another wheel's PlayStation
+edition. G HUB has no firmware to give this one.
 
 In the G29's, firmware 164.01.11, for `046d:c24f`:
 
@@ -3662,7 +3669,8 @@ would be taken in place of the sixteen. The G923 Xbox edition's image has no
 such `0xf8` dispatch, which fits it speaking HID++ (G4) and says nothing
 about the PlayStation edition.
 
-> Manifest: `updates.ghub.logitechg.com/pipeline/v2/update/ghub12/win/public/details.json`,
+> Manifests: `updates.ghub.logitechg.com/pipeline/v2/update/ghubN/win/public/details.json`
+> for N of 7, 8, 9, 10, 12 and 13, the rest answering 403,
 > depots at `updates.ghub.logitechg.com/depots/<uuid>/<name>.depot`, each
 > one's SHA-256 matching the manifest's. Depot `g29_dfu`, image
 > `fw_u164-01-11.dfu`, SHA-256 `adc11995...3e8c8b2f` as its `dfu.json`
