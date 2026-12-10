@@ -280,12 +280,6 @@ whenever a game lets go, rather than being released outright: that used to
 undo the setting on the first game that exited, so it survived one game at
 most.
 
-**On a G923 or a G29 neither row is written straight to the wheel.** The menu
-writes them through `t150ctl`, which speaks only to a T150, so it says the
-wheel did not take the value. The value reaches the wheel when the daemon is
-restarted with it, which the menu does at once while no program has the
-wheel, and otherwise not until the daemon is next restarted.
-
 **Made a new bottle since?** *Install into a bottle…* in that menu puts the
 proxy into it, and that is the only thing the application ever installs. The
 list is re-read every time it opens, so a bottle made five minutes ago is in
@@ -451,7 +445,7 @@ in-bottle bus driver was considered and rejected.
 | build, CI, docs, man pages | working |
 | `install.sh` | installs both halves, tested against a synthetic CrossOver tree; the bottle half has only been run for real by hand |
 | `crossover-wheel.app` | the menu bar item and graphical installer. **Compiled by CI, and no test presses any of it**: what it does to a bottle goes through `install.sh`, which is tested, but running and restarting the daemon, the login items, the boot switch and the self update are its own |
-| `t150ctl`, `t150boot` | working on hardware, including the rotation range, which visibly shortens and restores the wheel's travel |
+| `t150ctl`, `t150boot` | working on hardware, including the rotation range, which visibly shortens and restores the wheel's travel. `t150ctl` also sets a G923 or a G29, which has never run |
 
 The encoders turn a normalized effect into the wheel's packets and are the
 only code that knows both DirectInput units and wheel units. They do no I/O,
@@ -714,7 +708,8 @@ ordinary state once a wheel has been switched, so it is safe to run on every
 plug-in from a LaunchAgent.
 
 **`t150ctl`** sets what the wheel keeps for itself, and does not take it away
-from a running game:
+from a running game. It sets a T150, or a G923 or a G29 when no T150 is
+there, a Logitech wheel taking 40 to 900 degrees and no gain:
 
 ```sh
 ./build/bin/t150ctl range 270          # three quarters of a turn lock to lock

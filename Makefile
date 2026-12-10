@@ -269,8 +269,16 @@ $(MACOBJ)/%.o: src/mac/%.c | $(MACOBJ)
 $(OBJ)/%.o: src/tools/%.c | $(OBJ)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-$(BIN)/t150ctl $(BIN)/t150boot: $(BIN)/%: $(OBJ)/%.o $(PROBE_COMMON) \
-    $(LIB_OBJS) $(MAC_OBJS) | $(BIN)
+$(BIN)/t150boot: $(BIN)/%: $(OBJ)/%.o $(PROBE_COMMON) $(LIB_OBJS) \
+    $(MAC_OBJS) | $(BIN)
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) $(FRAMEWORKS)
+
+# t150ctl sets a classic Logitech wheel through the daemon's descriptors for
+# it, so it links them and what they call, and sends what the daemon sends.
+CLASSIC_OBJS = $(addprefix $(DAEMONOBJ)/,wheel_classic.o wheel_g923.o \
+    wheel_g29.o mixer.o)
+$(BIN)/t150ctl: $(OBJ)/t150ctl.o $(PROBE_COMMON) $(LIB_OBJS) $(MAC_OBJS) \
+    $(CLASSIC_OBJS) | $(BIN)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) $(FRAMEWORKS)
 
 # probe_intr builds its packets with the shared encoders and probe_ep0 sends

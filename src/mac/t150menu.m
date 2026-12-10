@@ -896,7 +896,8 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 	/* Every row sends its number, including the wheel's own maximum. */
 	if (![self wheelSetting:@"range" value:deg])
 		[self note:@"The wheel did not take that rotation. Is it "
-		    "plugged in and out of boot mode?"];
+		    "plugged in and out of boot mode? A G923 or a G29 "
+		    "turns no further than 900 degrees."];
 
 	[self daemonSettingsChanged];
 	[self tick:sender.menu tag:deg];

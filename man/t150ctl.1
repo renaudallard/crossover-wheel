@@ -1,9 +1,9 @@
-.Dd August 4, 2026
+.Dd December 10, 2026
 .Dt T150CTL 1
 .Os
 .Sh NAME
 .Nm t150ctl
-.Nd set a Thrustmaster T150's range, gain and autocenter
+.Nd set a racing wheel's range, gain and autocenter
 .Sh SYNOPSIS
 .Nm
 .Op Fl v Ar vid
@@ -17,6 +17,12 @@
 changes the settings the wheel keeps for itself: how far it turns lock to
 lock, how hard it pushes overall, and how strongly it centres.
 .Pp
+It sets a Thrustmaster T150, or a Logitech G923 PlayStation edition or G29
+in native mode, the first of them it finds in that order unless told the ids.
+The two Logitech wheels speak the classic Logitech protocol and are sent the
+packets the daemon sends them, from the daemon's own descriptors for them.
+Nothing here has run on either.
+.Pp
 It needs no privilege and it does not take the wheel away from anything else.
 The device is opened without
 .Dv kIOHIDOptionsTypeSeizeDevice ,
@@ -28,20 +34,27 @@ back either: the wheel publishes no report that carries them, so
 .Cm status
 describes the device rather than its settings.
 .Pp
-The wheel must be in firmware mode. If it is still at the boot product id,
-run
+The wheel must be in firmware mode. If a T150 is still at the boot product
+id, run
 .Xr t150boot 8
-first.
+first; the daemon switches a Logitech wheel itself.
 .Bl -tag -width Ds
 .It Fl v Ar vid
-Vendor id. The default is 0x044f.
+Vendor id.
 .It Fl p Ar pid
-Product id. The default is 0xb677, the T150 in firmware mode.
+Product id. Without either, the first found of a T150 at
+.Li 044f:b677 ,
+a G923 at
+.Li 046d:c266
+and a G29 at
+.Li 046d:c24f .
+Ids that are none of those are set as a T150.
 .El
 .Sh COMMANDS
 .Bl -tag -width Ds
 .It Cm range Ar degrees
-Lock to lock, 270 to 1080. Anything outside that is refused here.
+Lock to lock, 270 to 1080 on a T150 and 40 to 900 on a G923 or a G29.
+Anything outside the wheel's own is refused here.
 .Pp
 For driving a game, this number and the game's own rotation setting must be
 the same. DirectInput has no property for wheel rotation, so a game cannot
@@ -53,7 +66,9 @@ Changing the game to 1080 is the easier way round and is the one that has been
 tested. Setting the wheel here is for driving at a shorter range than the
 wheel's own, and has not been tested under a running game.
 .It Cm gain Ar n
-Overall force, 0 to 10000. This scales every effect the wheel renders. It has
+Overall force, 0 to 10000, on a T150 only: a G923 or a G29 takes no gain on
+the wire, the daemon scaling every force itself. This scales every effect the
+wheel renders. It has
 nothing to scale unless something is driving force feedback, so on an idle
 wheel it does nothing you can feel.
 .It Cm autocenter Ar n
@@ -92,6 +107,7 @@ would be a coin toss over which one drives the motor.
 A zero autocenter is the only thing that releases the wheel. The protocol has
 a separate enable flag, and clearing it releases nothing at all: it decides
 whether the autocenter survives an application opening the wheel's input,
-not whether there is one. This tool sends both, force first.
+not whether there is one. This tool sends both, force first. That flag is the
+T150's: a Logitech wheel's spring is turned off by a command of its own.
 .Sh AUTHORS
 .An Renaud Allard

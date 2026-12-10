@@ -1,6 +1,11 @@
 /*
  * t150ctl - set the wheel's rotation range, gain and autocenter.
  *
+ * A T150 by default, or a Logitech G923 or G29 in native mode when no T150
+ * is there, looked for in the daemon's own order. Those two speak the
+ * classic Logitech protocol and are set through the daemon's own
+ * descriptors for them, so the packets are the ones the daemon sends.
+ *
  * Everything here goes through IOHIDDeviceSetReport on a device opened
  * without seizing it, so it needs no root, no entitlement and no device
  * capture, and a game running in a bottle keeps reading the wheel while this
@@ -30,10 +35,13 @@
 
 #include "common.h"
 #include "t150/encode.h"
+#include "t150/g29.h"
+#include "t150/g923.h"
 #include "t150/t150.h"
+#include "t150d.h"
 
 #define MAX_PKT		4
-#define PKT_LEN		8
+#define PKT_LEN		T150_PKT_MAX
 
 struct job {
 	uint8_t	bytes[MAX_PKT][PKT_LEN];
@@ -41,25 +49,47 @@ struct job {
 	size_t	n;
 };
 
+/*
+ * The wheels it sets, in the order it looks for them when told no id. A
+ * classic wheel is set through its descriptor; the T150 through the
+ * encoders, as it always was.
+ */
+struct target {
+	long				 vid, pid;
+	const char			*name;
+	const struct t150_wheel		*classic;
+};
+
+static const struct target targets[] = {
+	{ T150_VID, T150_PID_FIRMWARE, "T150", NULL },
+	{ G923_VID, G923_PID, "G923", &t150_wheel_g923 },
+	{ G29_VID, G29_PID, "G29", &t150_wheel_g29 },
+};
+#define NTARGETS	(sizeof(targets) / sizeof(targets[0]))
+
 static void
 usage(void)
 {
 	fprintf(stderr,
 	    "usage: t150ctl [-v vid] [-p pid] command\n"
 	    "\n"
-	    "  -v vid       vendor id (default 0x%04x)\n"
-	    "  -p pid       product id (default 0x%04x)\n"
+	    "  -v vid       vendor id\n"
+	    "  -p pid       product id. Without either, the first found of a\n"
+	    "               T150 at %04x:%04x, a G923 at %04x:%04x and a G29\n"
+	    "               at %04x:%04x\n"
 	    "\n"
 	    "commands:\n"
-	    "  range DEGREES      lock to lock, %u to %u\n"
-	    "  gain N             overall force, 0 to %u\n"
+	    "  range DEGREES      lock to lock, %u to %u on a T150, %u to %u\n"
+	    "                     on a G923 or a G29\n"
+	    "  gain N             overall force, 0 to %u, on a T150 only\n"
 	    "  autocenter N       centring spring, 0 to %u, 0 releases it\n"
 	    "  status             what the wheel says it is\n"
 	    "\n"
 	    "  Needs no privilege and does not take the wheel from a running\n"
 	    "  game. The wheel keeps these settings until it is unplugged.\n",
-	    T150_VID, T150_PID_FIRMWARE, T150_RANGE_MIN, T150_RANGE_MAX,
-	    T150_DI_MAX, T150_DI_MAX);
+	    T150_VID, T150_PID_FIRMWARE, G923_VID, G923_PID, G29_VID, G29_PID,
+	    T150_RANGE_MIN, T150_RANGE_MAX, t150_wheel_g923.range_min,
+	    t150_wheel_g923.range_max, T150_DI_MAX, T150_DI_MAX);
 	exit(2);
 }
 
@@ -78,6 +108,44 @@ add(struct job *j, const uint8_t *src, size_t n)
 	memcpy(j->bytes[j->n], src, n);
 	j->len[j->n] = n;
 	j->n++;
+
+	return 0;
+}
+
+/*
+ * A classic wheel's packets, from its descriptor: the commands the daemon
+ * sends it, padded to its whole output report as the daemon pads them.
+ * Returns -1 for a value the wheel does not take, or for gain, which such a
+ * wheel takes none of on the wire: the daemon scales every force itself.
+ */
+static int
+build_classic(struct job *j, const struct t150_wheel *w, const char *cmd,
+    unsigned long v)
+{
+	struct t150_wire out[MAX_PKT];
+	size_t i, n;
+
+	memset(out, 0, sizeof(out));
+	if (strcmp(cmd, "range") == 0) {
+		if (v < w->range_min || v > w->range_max)
+			return -1;
+		n = w->range(out, MAX_PKT, (unsigned int)v);
+	} else if (strcmp(cmd, "autocenter") == 0) {
+		if (v > T150_DI_MAX)
+			return -1;
+		n = w->autocenter(out, MAX_PKT, (uint32_t)v);
+	} else {
+		return -1;
+	}
+	if (n == 0)
+		return -1;
+
+	for (i = 0; i < n; i++) {
+		if (out[i].len < w->out_report_len)
+			out[i].len = w->out_report_len;
+		if (add(j, out[i].buf, out[i].len) != 0)
+			return -1;
+	}
 
 	return 0;
 }
@@ -167,13 +235,15 @@ pick_node(const struct probe_devlist *dl, int *joysticks)
 }
 
 static void
-show_status(IOHIDDeviceRef dev, long vid, long pid)
+show_status(IOHIDDeviceRef dev, long vid, long pid, const struct target *t)
 {
 	char s[128];
 	long n;
 
 	printf("wheel     %04lx:%04lx", vid, pid);
-	if (pid == (long)T150_PID_FIRMWARE)
+	if (t != NULL && t->classic != NULL)
+		printf("  %s, native mode", t->name);
+	else if (pid == (long)T150_PID_FIRMWARE)
 		printf("  firmware mode");
 	else if (pid == (long)T150_PID_BOOT)
 		printf("  boot mode, run t150boot");
@@ -197,16 +267,71 @@ show_status(IOHIDDeviceRef dev, long vid, long pid)
 	printf("settings  not readable, the wheel reports none back\n");
 }
 
+/*
+ * The wheel to set: the one at the ids given, or the first of the targets
+ * found. *t is the matching target, or NULL for ids that are none of them,
+ * which are set as a T150, as they always were.
+ */
+static int
+find_wheel(struct probe_devlist *dl, int explicit, long *vid, long *pid,
+    const struct target **t)
+{
+	size_t i;
+
+	*t = NULL;
+	if (explicit) {
+		for (i = 0; i < NTARGETS; i++)
+			if (targets[i].vid == *vid && targets[i].pid == *pid)
+				*t = &targets[i];
+		if (probe_devlist_open(dl, *vid, 1, *pid) != 0)
+			return -1;
+		return dl->count > 0 ? 0 : 1;
+	}
+
+	/* The last one, empty, is left open: the caller closes it on any path. */
+	for (i = 0; i < NTARGETS; i++) {
+		if (i > 0)
+			probe_devlist_close(dl);
+		if (probe_devlist_open(dl, targets[i].vid, 1,
+		    targets[i].pid) != 0)
+			return -1;
+		if (dl->count > 0) {
+			*vid = targets[i].vid;
+			*pid = targets[i].pid;
+			*t = &targets[i];
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+/* Whether the command is one this tool knows, before any wheel is asked. */
+static int
+known(int argc, char *argv[], unsigned long *v)
+{
+	if (argc == 1 && strcmp(argv[0], "status") == 0)
+		return 1;
+	if (argc != 2 || probe_parse_uint(argv[1], 0xffff, v) != 0)
+		return 0;
+
+	return strcmp(argv[0], "range") == 0 || strcmp(argv[0], "gain") == 0 ||
+	    strcmp(argv[0], "autocenter") == 0;
+}
+
 int
 main(int argc, char *argv[])
 {
 	struct probe_devlist dl;
 	struct job j;
 	IOHIDDeviceRef dev;
+	const struct target *t;
+	const struct t150_wheel *w;
 	long vid = T150_VID, pid = T150_PID_FIRMWARE;
-	unsigned long parsed;
+	unsigned long parsed, value = 0;
 	size_t i;
-	int ch, rc = 0, joysticks = 0;
+	int ch, rc = 0, joysticks = 0, explicit = 0, found;
+	uint8_t id = 0;
 
 	memset(&j, 0, sizeof(j));
 
@@ -216,11 +341,13 @@ main(int argc, char *argv[])
 			if (probe_parse_uint(optarg, 0xffff, &parsed) != 0)
 				usage();
 			vid = (long)parsed;
+			explicit = 1;
 			break;
 		case 'p':
 			if (probe_parse_uint(optarg, 0xffff, &parsed) != 0)
 				usage();
 			pid = (long)parsed;
+			explicit = 1;
 			break;
 		default:
 			usage();
@@ -229,18 +356,43 @@ main(int argc, char *argv[])
 	argc -= optind;
 	argv += optind;
 
-	if (build(&j, argc, argv) != 0)
+	if (!known(argc, argv, &value))
 		usage();
 
-	if (probe_devlist_open(&dl, vid, 1, pid) != 0) {
+	if ((found = find_wheel(&dl, explicit, &vid, &pid, &t)) < 0) {
 		probe_devlist_close(&dl);
 		errx(1, "cannot enumerate HID devices");
 	}
-	if (dl.count < 1) {
+	if (found > 0) {
 		probe_devlist_close(&dl);
-		errx(1, "no wheel at %04lx:%04lx, is it plugged in and "
-		    "switched to firmware mode", vid, pid);
+		if (explicit)
+			errx(1, "no wheel at %04lx:%04lx, is it plugged in and "
+			    "switched to firmware mode", vid, pid);
+		errx(1, "no wheel found: a T150 at %04x:%04x, a G923 at "
+		    "%04x:%04x or a G29 at %04x:%04x. Is it plugged in and "
+		    "out of boot mode?", T150_VID, T150_PID_FIRMWARE,
+		    G923_VID, G923_PID, G29_VID, G29_PID);
 	}
+
+	w = t != NULL ? t->classic : NULL;
+	if (w == NULL) {
+		if (build(&j, argc, argv) != 0) {
+			probe_devlist_close(&dl);
+			usage();
+		}
+	} else if (argc == 2 && build_classic(&j, w, argv[0], value) != 0) {
+		probe_devlist_close(&dl);
+		if (strcmp(argv[0], "gain") == 0)
+			errx(1, "a %s takes no gain on the wire: the daemon "
+			    "scales every force itself", t->name);
+		if (strcmp(argv[0], "range") == 0)
+			errx(1, "a %s takes %u to %u degrees", t->name,
+			    w->range_min, w->range_max);
+		usage();
+	}
+	if (w != NULL)
+		id = w->out_report_id;
+
 	if ((dev = pick_node(&dl, &joysticks)) == NULL) {
 		long n = (long)dl.count;
 
@@ -259,7 +411,7 @@ main(int argc, char *argv[])
 	}
 
 	if (j.n == 0) {
-		show_status(dev, vid, pid);
+		show_status(dev, vid, pid, t);
 		probe_devlist_close(&dl);
 		return 0;
 	}
@@ -271,7 +423,7 @@ main(int argc, char *argv[])
 
 	for (i = 0; i < j.n; i++) {
 		IOReturn r = IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput,
-		    0, j.bytes[i], (CFIndex)j.len[i]);
+		    id, j.bytes[i], (CFIndex)j.len[i]);
 
 		if (r != kIOReturnSuccess) {
 			warnx("the wheel refused a packet: %s",
