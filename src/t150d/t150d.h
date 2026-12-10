@@ -309,6 +309,13 @@ struct t150_wheel {
 extern const struct t150_wheel t150_wheel_t150;
 extern const struct t150_wheel t150_wheel_g923;
 
+/* The classic Logitech wheels' scrub, centring spring and range. */
+size_t	t150_classic_scrub(struct t150_wire *out, size_t max);
+size_t	t150_classic_autocenter(struct t150_wire *out, size_t max,
+	    uint32_t force);
+size_t	t150_classic_range(struct t150_wire *out, size_t max,
+	    unsigned int degrees);
+
 struct t150_slot {
 	uint8_t			used;
 	/*
