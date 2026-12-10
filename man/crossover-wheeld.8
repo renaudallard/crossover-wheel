@@ -722,21 +722,26 @@ A46.
 .Bl -tag -width Ds
 .It Pa ~/Library/Application Support/t150ffb/endpoint
 The port and token, removed on exit.
-.It Pa ~/Library/LaunchAgents/it.allard.t150d.plist
+.It Pa ~/Library/LaunchAgents/it.allard.crossover-wheeld.plist
 The login agent the application writes when
 .Em Start at login
 is switched on. It names this daemon inside the application's own bundle,
 carries the rotation and the spring on its command line, has
 .Li KeepAlive
 so a daemon that dies is replaced, and sends both output streams to the log
-below.
+below. One written before the rename, as
+.Pa it.allard.t150d.plist ,
+is moved to this name the first time the application runs from where it is
+installed; the daemon it already started runs on until the session ends.
 .It Pa ~/Library/LaunchAgents/it.allard.t150menu.plist
 The other half of the same switch, which starts the menu bar application. It
 has no
 .Li KeepAlive ,
 because an application somebody quits has to stay quit.
-.It Pa ~/Library/Logs/t150d.log
-Where the login agent sends this daemon's output. Nothing but the application
+.It Pa ~/Library/Logs/crossover-wheeld.log
+Where the login agent sends this daemon's output, and
+.Pa t150d.log
+beside it before the rename. Nothing but the application
 ever shortens it, and it does so once it passes a few megabytes.
 .El
 .Sh EXIT STATUS

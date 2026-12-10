@@ -133,6 +133,16 @@ because an application you quit has to stay quit. The daemon starts the
 moment you tick the row; the menu bar item is already running, so it starts
 itself from the next login rather than opening a second copy beside this one.
 
+**A login item from before the daemon was renamed moves by itself.** The
+daemon was `t150d` until it drove more than the T150, and a login item written
+then starts it under that name. The first time the application runs from
+Applications after the update, it writes the item again under the new name,
+`crossover-wheeld`, and says so in the log. The daemon that item already
+started keeps running until you log out, because stopping it would take the
+wheel from a game that has it; the next login starts the new one. Changing a
+setting or switching the item off and on in the meantime makes the switch at
+once.
+
 **Tick it from a copy in Applications**, not from the disk image. The item
 records where this bundle is, and macOS runs an app that is still in the
 folder it was downloaded to from a temporary place of its own that is gone
@@ -198,8 +208,9 @@ history, which is what the session you are describing needs. That log is how
 nearly every fault in this project was found, so if something looks wrong it
 is the thing worth sending. It works in either mode: a daemon the app started
 is read from its pipe, and one started at login is read from
-`~/Library/Logs/t150d.log`, which
-is where the login item sends it. Both of the daemon's output streams go
+`~/Library/Logs/crossover-wheeld.log`, which is where the login item sends it,
+or from `t150d.log` beside it until a login item from before the rename has
+started the daemon under its new name. Both of the daemon's output streams go
 there, so that file opens with the port it is listening on and the backend it
 got, which are the two lines that say it started at all; with only one stream
 captured, a login daemon that came up perfectly and one that was never spawned

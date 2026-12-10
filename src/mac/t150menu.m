@@ -9,10 +9,10 @@
  * the install here would move the dangerous part somewhere nothing tests.
  *
  * The same rule applies to the daemon. This does not speak the daemon's
- * protocol to ask how it is doing: t150d serves one client at a time and a
- * second connection can displace the first, so a status display that
- * connected would throw a game off the wheel mid race. It owns the daemon as
- * a child process instead and reads its -v output, which says more than the
+ * protocol to ask how it is doing: crossover-wheeld serves one client at a time
+ * and a second connection can displace the first, so a status display that
+ * connected would throw a game off the wheel mid race. It owns the daemon as a
+ * child process instead and reads its -v output, which says more than the
  * protocol would have.
  *
  * The app bundle carries install.sh, the binaries, the man pages and the
@@ -35,7 +35,14 @@
 #include "t150/g923.h"
 #include "t150/t150.h"
 
-#define AGENT_LABEL	@"it.allard.t150d"
+#define AGENT_LABEL	@"it.allard.crossover-wheeld"
+
+/*
+ * The daemon's login item before it was renamed from t150d, read only to move
+ * it to AGENT_LABEL and to boot out a job still loaded under it. See
+ * migrateRenamedAgent.
+ */
+#define OLD_AGENT_LABEL	@"it.allard.t150d"
 
 /*
  * The application's own login item, beside the daemon's.
@@ -125,6 +132,7 @@ typedef enum {
 @property (strong) NSTimer *healthy;
 /* How far into the login agent's log file we have read. See readAgentLog. */
 @property (assign) unsigned long long agentLogAt;
+@property (copy) NSString *agentLogReading;	/* the file agentLogAt is in */
 /* Bottles the install has to run in again. See checkBottles. */
 @property (strong) NSArray<NSString *> *staleBottles;
 @property (strong) NSMenuItem *proxyItem;
@@ -172,10 +180,14 @@ typedef enum {
  */
 - (NSString *)daemonPath
 {
-	return [self resource:@"t150d"];
+	return [self resource:@"crossover-wheeld"];
 }
 
-/* Where t150d publishes its port, and takes its single instance lock. */
+/*
+ * Where crossover-wheeld publishes its port, and takes its single instance
+ * lock. Still t150ffb, so a proxy installed before the daemon was renamed
+ * finds it.
+ */
 - (NSString *)endpointPath
 {
 	return [NSHomeDirectory() stringByAppendingPathComponent:
@@ -188,9 +200,9 @@ typedef enum {
  * "Start at login" and this menu are two different ways to get one, and until
  * the daemon took a lock they could not see each other: the menu said the
  * daemon was stopped while one was driving a game, offered to start it, and
- * starting it took the wheel away from that game. t150d holds a lock on the
- * endpoint for its whole life, so asking who holds it is the only answer that
- * cannot race, and F_GETLK asks without taking it.
+ * starting it took the wheel away from that game. The daemon holds a lock on
+ * the endpoint for its whole life, so asking who holds it is the only answer
+ * that cannot race, and F_GETLK asks without taking it.
  */
 - (BOOL)daemonElsewhere
 {
@@ -1246,7 +1258,25 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 - (NSString *)agentLogPath
 {
 	return [NSHomeDirectory() stringByAppendingPathComponent:
+	    @"Library/Logs/crossover-wheeld.log"];
+}
+
+/*
+ * The log to read: the one above, or while it does not exist yet, the one a
+ * login daemon from before the rename still writes to, which it does until
+ * the session it was started in ends.
+ */
+- (NSString *)agentLogReadPath
+{
+	NSString *old = [NSHomeDirectory() stringByAppendingPathComponent:
 	    @"Library/Logs/t150d.log"];
+	NSFileManager *fm = [NSFileManager defaultManager];
+
+	if (![fm fileExistsAtPath:[self agentLogPath]] &&
+	    [fm fileExistsAtPath:old])
+		return old;
+
+	return [self agentLogPath];
 }
 
 /*
@@ -1306,7 +1336,7 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 
 - (void)readAgentLog
 {
-	NSString *path = [self agentLogPath];
+	NSString *path = [self agentLogReadPath];
 	char buf[16 * 1024];
 	NSString *s;
 	off_t end;
@@ -1327,9 +1357,15 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 		return;
 	}
 
-	/* Shorter than we last saw means it was replaced or truncated. */
-	if (end < (off_t)self.agentLogAt)
+	/*
+	 * Shorter than we last saw means it was replaced or truncated, and
+	 * another file altogether, the new log taking over from the old one,
+	 * is new from its first byte.
+	 */
+	if (end < (off_t)self.agentLogAt ||
+	    ![path isEqualToString:self.agentLogReading])
 		self.agentLogAt = 0;
+	self.agentLogReading = path;
 
 	/*
 	 * A first look reads the whole file, however long launchd has been
@@ -1441,6 +1477,7 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 	NSDictionary *have;
 	BOOL stale;
 
+	[self migrateRenamedAgent];
 	if (![self loginEnabled])
 		return;
 
@@ -1466,6 +1503,52 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 		[self say:@"the login item was written by an older version, "
 		    "and has been brought up to date. It takes effect at the "
 		    "next login, or now if you switch it off and on\n"];
+}
+
+/*
+ * Move a login item from before the daemon was renamed to its new name.
+ *
+ * The old item names the old binary, which this bundle still carries as a
+ * link to the new one, so it goes on working until it is moved. Moving it is
+ * writing the new pair of plists and removing the old one. The job launchd
+ * loaded from the old plist is left running, as migrateLoginAgent leaves any
+ * running job, because booting it out stops the daemon and doing that behind
+ * a running game takes the wheel off it: the session ending is soon enough,
+ * and the next login starts the daemon under the new name. Until then, every
+ * path here that loads the new job boots the old one out first, or launchd
+ * would start a second daemon that refuses to run beside the first.
+ *
+ * Not from a copy that cannot be named in a login item, which would trade an
+ * item that works for one that never can: the next launch from Applications
+ * moves it.
+ */
+- (void)migrateRenamedAgent
+{
+	NSFileManager *fm = [NSFileManager defaultManager];
+	NSString *old = [self agentPathFor:OLD_AGENT_LABEL];
+
+	if (![fm fileExistsAtPath:old] || [self unstableBundleReason] != nil)
+		return;
+	if (![self writeLoginAgent]) {
+		[self say:@"the login item still has the daemon's old name, and "
+		    "could not be written under the new one\n"];
+		return;
+	}
+	[fm removeItemAtPath:old error:NULL];
+	[self say:@"the login item now starts the daemon under its new name, "
+	    "crossover-wheeld, from the next login. Until then the daemon it "
+	    "already started keeps running\n"];
+}
+
+/*
+ * The job loaded from a login item written before the rename, if there still
+ * is one, booted out so the new one can be loaded beside nothing. Silent when
+ * there is none, which is every time but the first after an update.
+ */
+- (void)bootOutRenamedAgent
+{
+	(void)[self run:@"/bin/launchctl" args:@[ @"bootout",
+	    [self agentTarget:OLD_AGENT_LABEL] ]];
 }
 
 - (BOOL)loginEnabled
@@ -1502,6 +1585,7 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 		[self say:@"start at login turned off\n"];
 		(void)[self run:@"/bin/launchctl" args:@[ @"bootout",
 		    [self agentTarget:AGENT_LABEL] ]];
+		[self bootOutRenamedAgent];
 		/*
 		 * The menu bar item's job is left loaded and only its plist is
 		 * removed. Booting it out is booting out this application, so
@@ -1536,11 +1620,16 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 	}
 
 	/*
-	 * Hand the daemon over rather than starting a second one. t150d
+	 * Hand the daemon over rather than starting a second one. The daemon
 	 * refuses to run beside another on the same endpoint, and this job
 	 * carries KeepAlive, so leaving our own child in place would have
-	 * launchd restart a daemon that exits immediately, for ever.
+	 * launchd restart a daemon that exits immediately, for ever. The same
+	 * goes for a job still loaded under the old name, whose plist may
+	 * still be there if it could not be moved.
 	 */
+	[self bootOutRenamedAgent];
+	[[NSFileManager defaultManager] removeItemAtPath:
+	    [self agentPathFor:OLD_AGENT_LABEL] error:NULL];
 	if (self.daemon != nil && self.daemon.isRunning) {
 		self.daemonWanted = NO;
 		[self.daemon terminate];
@@ -1758,6 +1847,7 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 			return;
 		}
 		(void)[self run:@"/bin/launchctl" args:@[ @"bootout", target ]];
+		[self bootOutRenamedAgent];
 		if ([self run:@"/bin/launchctl" args:@[ @"bootstrap",
 		    [self agentDomain], [self agentPath] ]] == 0)
 			[self say:@"the login daemon was restarted with the "
