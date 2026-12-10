@@ -234,6 +234,10 @@ launched after an update got no force feedback, and one that lists only force
 feedback devices did not see the wheel at all. One that *Start at login* runs
 belongs to launchd and is not touched.
 
+**Going back to an older release is not supported.** Switch *Start at login*
+off before trying it: an older version does not know the login item under the
+daemon's new name and cannot remove it.
+
 **An update replaces the application and not the bottle.** The proxy lives
 inside CrossOver and only the install puts it there, so the menu checks: when a
 bottle holds a proxy that is not the one in the application, or is missing a
