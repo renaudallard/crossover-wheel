@@ -428,6 +428,34 @@ test_the_application_is_installed_when_it_is_there()
 	[ -d "$app" ] && fail "--no-app installed it anyway"
 }
 
+# The daemon was t150d before the rename. An install from then has it in the
+# prefix under that name with its page, and installing again has to take both
+# away rather than leave the old daemon running for anyone who types it.
+test_the_old_daemon_name_is_replaced()
+{
+	build_tree alpha
+	for b in crossover-wheeld t150ctl t150boot probe_hid probe_setreport \
+	    probe_ep0 probe_intr; do
+		printf '%s\n' "$b" > "$work/stage/build/bin/$b"
+	done
+	mkdir -p "$work/stage/man" "$work/prefix/bin" \
+	    "$work/prefix/share/man/man8"
+	printf 'page\n' > "$work/stage/man/crossover-wheeld.8"
+	printf 'old\n' > "$work/prefix/bin/t150d"
+	printf 'old\n' > "$work/prefix/share/man/man8/t150d.8"
+
+	run_install "" --no-bottle --no-app ||
+	    fail "installing the binaries failed: $(cat "$work/out")"
+	[ -f "$work/prefix/bin/crossover-wheeld" ] ||
+	    fail "the daemon was not installed under its new name"
+	[ -f "$work/prefix/share/man/man8/crossover-wheeld.8" ] ||
+	    fail "the daemon's page was not installed under its new name"
+	[ -e "$work/prefix/bin/t150d" ] &&
+	    fail "the daemon under its old name was left behind"
+	[ -e "$work/prefix/share/man/man8/t150d.8" ] &&
+	    fail "the old daemon's page was left behind"
+}
+
 # -n has to be honest: it says what it would do and writes nothing.
 test_dry_run_changes_nothing()
 {
@@ -452,6 +480,7 @@ test_a_third_party_wrapper_is_never_lost
 test_a_32_bit_bottle_is_refused
 test_a_bottle_without_syswow64_is_still_installed_into
 test_the_application_is_installed_when_it_is_there
+test_the_old_daemon_name_is_replaced
 test_dry_run_changes_nothing
 
 if [ "$failures" -ne 0 ]; then

@@ -5,8 +5,8 @@
             no SIP change, no root. A game in the bottle reaches the
             t150-dinput8.dll proxy over DirectInput 8. The proxy passes
             everything but force feedback through to CrossOver's own dinput8,
-            and sends the force feedback to the t150d daemon on 127.0.0.1,
-            which writes it to the wheel with SetReport."/>
+            and sends the force feedback to the crossover-wheeld daemon on
+            127.0.0.1, which writes it to the wheel with SetReport."/>
 </p>
 
 <p align="center">
@@ -326,7 +326,7 @@ nothing; `--no-bottle`, `--no-binaries` and `--no-app` each do less;
 
 ```sh
 t150boot          # only before the daemon runs: it does this itself afterwards
-t150d -v -w       # start before the game, leave it running
+crossover-wheeld -v -w       # start before the game, leave it running
 ```
 
 None of that is needed if you use the menu bar item.
@@ -414,7 +414,7 @@ game (in the bottle)
 t150-dinput8.dll   proxy, forwards everything except force feedback
   |  normalized effects over 127.0.0.1
   v
-t150d              macOS daemon, unprivileged, no entitlement
+crossover-wheeld              macOS daemon, unprivileged, no entitlement
   |  IOHIDDeviceSetReport
   v
 the wheel
@@ -435,11 +435,11 @@ in-bottle bus driver was considered and rejected.
 | `include/t150/*.h` shared contracts | written, compiled and tested on Linux |
 | `src/lib/encode.c` wire encoders | written, golden-vector tested on Linux |
 | `src/lib/proto.c` DLL to daemon protocol | written, round-trip tested on Linux |
-| `t150d` protocol, slots, downgrades, watchdog | written and tested on Linux |
+| `crossover-wheeld` protocol, slots, downgrades, watchdog | written and tested on Linux |
 | `src/t150d/wirequeue.c` the writer's coalescing queue | written and tested on Linux; the threading around it is macOS only |
 | `src/t150d/wheel_*.c` the wheel descriptors | written and tested on Linux: the T150's, the G923's and the G29's, the last two sharing the classic Logitech commands in `wheel_classic.c` |
 | `src/t150d/mixer.c` the G923 and G29 host mixer | written and tested on Linux, and driven by the session; the daemon picks a G923 at `046d:c266` or a G29 at `046d:c24f` off the bus, with or without `-w`; nothing has run on either |
-| `t150d` macOS HID backend | working: drives a real wheel unprivileged under a running game, survives unplug and replug, and its shutdown stops a runaway effect |
+| `crossover-wheeld` macOS HID backend | working: drives a real wheel unprivileged under a running game, survives unplug and replug, and its shutdown stops a runaway effect |
 | `t150-dinput8.dll` the in-bottle proxy | working: Assetto Corsa drives the wheel through it, and it reconnects by itself to a restarted daemon |
 | `probe_dinput.exe` the in-bottle probe | run on hardware in test 27: it mapped the wheel, walked all twenty one controls with a person answering, and played two effects that were felt. Also runs under Wine in CI against a wheel shaped uinput device |
 | build, CI, docs, man pages | working |
@@ -550,8 +550,9 @@ you dragging it there.
 
 The probe is published separately because it is a measurement instrument
 rather than part of the software, and because the question it used to be the
-answer to now has a cheaper one: `t150d -v` prints `client connected from
-port N` when a game reaches the daemon, which needs no bottle setup at all.
+answer to now has a cheaper one: `crossover-wheeld -v` prints `client
+connected from port N` when a game reaches the daemon, which needs no bottle
+setup at all.
 What the probe still does that nothing else can is show what DirectInput
 itself sees: every axis and button with the offset a game reads it at, and
 effects played with no game running.
@@ -577,8 +578,8 @@ Two more things will otherwise cost you a session, both of them macOS rather
 than this project:
 
 - **Sit at the machine.** `IOHIDDeviceSetReport` is gated on being the
-  console user, so `probe_setreport` and `t150d` fail over SSH, from the
-  login window, and from a fast-user-switched session.
+  console user, so `probe_setreport` and `crossover-wheeld` fail over SSH,
+  from the login window, and from a fast-user-switched session.
 - **Approve the wheel.** On an Apple Silicon laptop, System Settings, Privacy
   and Security, Accessories. Until you do, the wheel appears nowhere and
   `probe_hid` reports no matches.
@@ -586,8 +587,8 @@ than this project:
 Commands below are written as `./build/bin/...` because that is where a source
 build puts them. `install.sh` puts them in `$PREFIX/bin`, which is
 `~/.local/bin` unless you say otherwise, and tells you how to add that to your
-PATH if it is not already there, which on macOS it is not. Once it is, `t150d`
-and `t150ctl` work as written without a path at all.
+PATH if it is not already there, which on macOS it is not. Once it is,
+`crossover-wheeld` and `t150ctl` work as written without a path at all.
 
 ## Building
 
@@ -729,16 +730,17 @@ every acquire, and which the menu's two rows are.
 
 ## Running the daemon
 
-`make` builds `build/bin/t150d`. **On macOS it drives the wheel**, through
+`make` builds `build/bin/crossover-wheeld`, which was called `t150d` until it
+drove more than the T150. **On macOS it drives the wheel**, through
 `IOHIDDeviceSetReport` with a non-seizing open, so CrossOver keeps reading it
 throughout:
 
 ```sh
-./build/bin/t150d -v
-t150d: wheel autocentre released: sent
-t150d: wheel 044f:b677 open
-t150d: listening on 127.0.0.1:49713, endpoint .../t150ffb/endpoint
-t150d: backend macOS HID
+./build/bin/crossover-wheeld -v
+crossover-wheeld: wheel autocentre released: sent
+crossover-wheeld: wheel 044f:b677 open
+crossover-wheeld: listening on 127.0.0.1:49713, endpoint .../t150ffb/endpoint
+crossover-wheeld: backend macOS HID
 ```
 
 It does not need root and it does not need the wheel to be plugged in when it
@@ -785,9 +787,9 @@ use `t150boot -V` for those.
 **Restarting the daemon under a running game recovers by itself.** The proxy
 reconnects on its next force feedback call, at most once a second, and every
 effect re-uploads and re-starts itself on the first call after that. Before
-this, a restarted `t150d` cost the game its force feedback until the game was
-restarted too, because nothing reachable from a device the game already holds
-ever reconnected.
+this, a restarted `crossover-wheeld` cost the game its force feedback until
+the game was restarted too, because nothing reachable from a device the game
+already holds ever reconnected.
 
 **And a re-start the new daemon refuses is no longer reported as playing.** The
 replay used to throw that answer away, so an effect the daemon had never been
@@ -959,8 +961,8 @@ its magnitude, direction and gain, and a condition gives its centre,
 coefficients, saturations and deadband:
 
 ```
-t150d: slot 2 constant: magnitude -8670, direction 9000, gain 10000
-t150d: slot 3 damper: centre 0, coeff 9998/9998, saturation 10000/10000, deadband 0
+crossover-wheeld: slot 2 constant: magnitude -8670, direction 9000, gain 10000
+crossover-wheeld: slot 3 damper: centre 0, coeff 9998/9998, saturation 10000/10000, deadband 0
 ```
 
 A condition is named as the **spring** or **damper** it is rather than as a
@@ -1046,8 +1048,8 @@ recovery is deliberately narrow: only an effect the game had running, only for
 a client that speaks again, and never one whose own duration ran out while it
 was quiet. See [`docs/RESEARCH.md`](docs/RESEARCH.md) A53.
 
-See [`t150d(8)`](man/t150d.8) for the endpoint file, the watchdog and the
-effect downgrades.
+See [`crossover-wheeld(8)`](man/crossover-wheeld.8) for the endpoint file,
+the watchdog and the effect downgrades.
 
 ## Installing the proxy into a bottle
 
@@ -1274,9 +1276,10 @@ it. That test costs one launch and is worth running before investigating any
 game's force feedback.
 
 **The cheapest form of that test is the daemon's own log, not the proxy's.**
-`t150d -v` prints `client connected from port N` whenever a proxy reaches it,
-and that needs no environment variable, no file path and nothing from a game
-launcher, so nothing about a launcher's configuration can spoil it.
+`crossover-wheeld -v` prints `client connected from port N` whenever a proxy
+reaches it, and that needs no environment variable, no file path and nothing
+from a game launcher, so nothing about a launcher's configuration can spoil
+it.
 
 **Dakar Desert Rally is out of reach, and this is now measured rather than
 suspected.** It steers the car, so the wheel reaches it, and the daemon

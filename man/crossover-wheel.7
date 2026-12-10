@@ -59,7 +59,7 @@ unprivileged macOS daemon that owns the wheel through
 .Fn IOHIDDeviceSetReport .
 .Sh COMPONENTS
 .Bl -tag -width "t150-dinput8.dll"
-.It Xr t150d 8
+.It Xr crossover-wheeld 8
 The macOS daemon. Owns the wheel, encodes effects, writes output reports.
 The protocol, the slot table, the downgrades and the watchdog work, and the
 HID backend has opened a real wheel unprivileged; its shutdown packets
@@ -130,7 +130,7 @@ records what a slot should hold and a pass, at most one every 4 milliseconds,
 sends whatever differs from the bytes that slot last put on the wire. Only
 effect parameters are treated that way: starts, stops, settings and every
 path that makes the wheel safe go out at once. See
-.Xr t150d 8 .
+.Xr crossover-wheeld 8 .
 .Pp
 Nothing in this stack learns that a game has exited: Wine's
 .Pa hidclass.sys
@@ -176,7 +176,7 @@ describes, and nothing at all about whether the wheel honours them.
 .Xr t150ctl 1 ,
 .Xr t150-probe 1 ,
 .Xr t150boot 8 ,
-.Xr t150d 8
+.Xr crossover-wheeld 8
 .Pp
 .Pa docs/HANDOFF.md ,
 .Pa docs/RESEARCH.md ,

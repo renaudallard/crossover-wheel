@@ -270,9 +270,10 @@ and that goes on its own, which is what Thrustmaster's own driver does.
 `tmp/oldffb/directX_constforce.pcapng` uploads an effect once and then
 modulates it with twenty four bare `ff_update` packets, never re-stating the
 pair around them. A bare `ff_first` or a bare `ff_commit` is never sent: no
-wheel has been seen receiving one. `t150d -t` restores the old behaviour of
-sending all three on any change, and nothing at all is sent when nothing
-changed. See THE EMITTER in [`t150d(8)`](../man/t150d.8).
+wheel has been seen receiving one. `crossover-wheeld -t` restores the old
+behaviour of sending all three on any change, and nothing at all is sent when
+nothing changed. See THE EMITTER in
+[`crossover-wheeld(8)`](../man/crossover-wheeld.8).
 
 **1. `ff_first`, 9 bytes, or 11 for a condition.** Envelope and the first slot
 key.

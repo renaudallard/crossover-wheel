@@ -6,8 +6,8 @@
  * read it, that framing survives a socket, and above all that a client which
  * goes quiet gets the wheel released without having to say so.
  *
- * It runs build/bin/t150d as a child with its output on a pipe, so it needs
- * to be started from the top of the tree, which is where make runs it.
+ * It runs build/bin/crossover-wheeld as a child with its output on a pipe, so
+ * it needs to be started from the top of the tree, which is where make runs it.
  *
  * Copyright (c) 2026 Renaud Allard
  * SPDX-License-Identifier: BSD-2-Clause
@@ -31,14 +31,14 @@
 
 #include "t150/proto.h"
 
-#define DAEMON		"build/bin/t150d"
+#define DAEMON		"build/bin/crossover-wheeld"
 #define ENDPOINT_DIR	"tmp"
 
 /*
- * One per run, because t150d now refuses to start while another holds the
- * same endpoint. A run killed part way through leaves its daemon behind, and
- * with a fixed path that daemon blocked every later run until somebody found
- * and killed it.
+ * One per run, because crossover-wheeld now refuses to start while another
+ * holds the same endpoint. A run killed part way through leaves its daemon
+ * behind, and with a fixed path that daemon blocked every later run until
+ * somebody found and killed it.
  */
 static char endpoint[64];
 
@@ -391,7 +391,8 @@ main(void)
 		 * and prints nothing, so without this every expectation below
 		 * fails on a Mac and passes everywhere else.
 		 */
-		execl(DAEMON, "t150d", "-n", "-e", endpoint, (char *)NULL);
+		execl(DAEMON, "crossover-wheeld", "-n", "-e", endpoint,
+		    (char *)NULL);
 		_exit(127);
 	}
 	(void)close(pipefd[1]);

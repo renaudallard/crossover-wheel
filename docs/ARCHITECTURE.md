@@ -55,7 +55,7 @@ game (in the bottle)
 t150-dinput8.dll  (PE, built with mingw-w64, installed into the bottle)
   |  normalized effects, TCP on 127.0.0.1
   v
-t150d             (macOS, unprivileged, no entitlement)
+crossover-wheeld             (macOS, unprivileged, no entitlement)
   |  IOHIDDeviceSetReport
   v
 the wheel

@@ -543,22 +543,22 @@ boot_switch_one(struct hid_be *h, size_t i)
 	if (h->verbose && (int)r != h->last_boot[i]) {
 		h->last_boot[i] = (int)r;
 		if (r == T150_BOOT_SENT)
-			fprintf(stderr, "t150d: switched the wheel at "
+			daemon_log("switched the wheel at "
 			    "%04x:%04x out of boot mode, waiting for it to "
 			    "come back\n",
 			    (unsigned int)w->vid, (unsigned int)w->boot_pid);
 		else if (r == T150_BOOT_OTHER_MODEL && w->boot_report_len > 0)
-			fprintf(stderr, "t150d: boot mode %04x:%04x: another "
+			daemon_log("boot mode %04x:%04x: another "
 			    "wheel at that id (release %04x), not switching "
 			    "it\n", (unsigned int)w->vid,
 			    (unsigned int)w->boot_pid, release);
 		else if (r == T150_BOOT_OTHER_MODEL)
-			fprintf(stderr, "t150d: boot mode %04x:%04x: %s "
+			daemon_log("boot mode %04x:%04x: %s "
 			    "(0x%02x), not switching it. Use t150boot -V\n",
 			    (unsigned int)w->vid, (unsigned int)w->boot_pid,
 			    t150_boot_result_str(r), model);
 		else
-			fprintf(stderr, "t150d: boot mode %04x:%04x: %s\n",
+			daemon_log("boot mode %04x:%04x: %s\n",
 			    (unsigned int)w->vid, (unsigned int)w->boot_pid,
 			    t150_boot_result_str(r));
 	}
@@ -747,7 +747,7 @@ acquire(struct hid_be *h)
 	r = IOHIDDeviceOpen(h->dev, kIOHIDOptionsTypeNone);
 	if (r != kIOReturnSuccess) {
 		if (h->verbose)
-			fprintf(stderr, "t150d: cannot open the wheel "
+			daemon_log("cannot open the wheel "
 			    "%04x:%04x: 0x%08x%s\n",
 			    (unsigned int)h->wheels[best]->vid,
 			    (unsigned int)h->wheels[best]->pid, (unsigned int)r,
@@ -844,10 +844,10 @@ acquire(struct hid_be *h)
 			nap_ms(h->gap_ms);
 		}
 		if (h->verbose && ar == kIOReturnSuccess)
-			fprintf(stderr, "t150d: wheel autocentre %s: sent\n",
+			daemon_log("wheel autocentre %s: sent\n",
 			    h->autocenter == 0 ? "released" : "set");
 		else if (h->verbose)
-			fprintf(stderr, "t150d: wheel autocentre %s: the "
+			daemon_log("wheel autocentre %s: the "
 			    "write failed: 0x%08x\n",
 			    h->autocenter == 0 ? "released" : "set",
 			    (unsigned int)ar);
@@ -893,7 +893,7 @@ acquire(struct hid_be *h)
 			nap_ms(h->gap_ms);
 		if ((r = acq_write(h, &aw, seq[i].buf, seq[i].len)) !=
 		    kIOReturnSuccess && h->verbose)
-			fprintf(stderr, "t150d: could not open the wheel's "
+			daemon_log("could not open the wheel's "
 			    "input: 0x%08x\n", (unsigned int)r);
 	}
 
@@ -914,10 +914,10 @@ acquire(struct hid_be *h)
 		h->last_boot[i] = -1;
 
 	if (h->verbose && aw.failed == 0)
-		fprintf(stderr, "t150d: wheel %04x:%04x open\n",
+		daemon_log("wheel %04x:%04x open\n",
 		    (unsigned int)h->wheel->vid, (unsigned int)h->wheel->pid);
 	else if (h->verbose)
-		fprintf(stderr, "t150d: wheel %04x:%04x open, but it refused "
+		daemon_log("wheel %04x:%04x open, but it refused "
 		    "%d of %d setup writes, the first with 0x%08x\n",
 		    (unsigned int)h->wheel->vid, (unsigned int)h->wheel->pid,
 		    aw.failed, aw.sent, (unsigned int)aw.first);
@@ -1025,7 +1025,7 @@ writer_main(void *arg)
 			} else {
 				drop_device(h);
 				if (h->verbose)
-					fprintf(stderr, "t150d: the wheel "
+					daemon_log("the wheel "
 					    "left the bus\n");
 			}
 		}
@@ -1054,7 +1054,7 @@ writer_main(void *arg)
 
 			if (r != kIOReturnSuccess) {
 				if (h->verbose && !h->write_failed_said)
-					fprintf(stderr, "t150d: SetReport "
+					daemon_log("SetReport "
 					    "failed: 0x%08x\n",
 					    (unsigned int)r);
 				h->write_failed_said = 1;
@@ -1234,7 +1234,7 @@ queue_push(struct hid_be *h, const uint8_t *buf, size_t len)
 		 * touch the same thing.
 		 */
 		if (h->verbose && first)
-			fprintf(stderr, "t150d: the writer's queue is full, "
+			daemon_log("the writer's queue is full, "
 			    "the wheel has stopped taking writes\n");
 		return r;
 	}
@@ -1303,7 +1303,7 @@ hid_write(void *priv, const uint8_t *buf, size_t len)
 	r = raw_write(h, buf, len);
 	if (r != kIOReturnSuccess) {
 		if (h->verbose && !h->write_failed_said)
-			fprintf(stderr, "t150d: SetReport failed: 0x%08x\n",
+			daemon_log("SetReport failed: 0x%08x\n",
 			    (unsigned int)r);
 		h->write_failed_said = 1;
 		/*
@@ -1424,7 +1424,7 @@ hid_tick(void *priv, uint64_t now_ms)
 	 */
 	drop_device(h);
 	if (h->verbose)
-		fprintf(stderr, "t150d: the wheel left the bus\n");
+		daemon_log("the wheel left the bus\n");
 }
 
 static void
@@ -1457,7 +1457,7 @@ hid_close(void *priv)
 		 * write, so the effect was owed again rather than lost.
 		 */
 		if (h->verbose)
-			fprintf(stderr, "t150d: the writer merged %u packet(s) "
+			daemon_log("the writer merged %u packet(s) "
 			    "into fresher ones and refused %u\n",
 			    h->q.merged, h->q.dropped);
 		(void)pthread_cond_destroy(&h->cv);
@@ -1529,7 +1529,7 @@ t150_backend_hid(struct t150_backend *be,
 	 * boot mode, has to wait rather than give up.
 	 */
 	if (acquire(h) != 0 && verbose)
-		fprintf(stderr, "t150d: no wheel yet, will keep looking\n");
+		daemon_log("no wheel yet, will keep looking\n");
 
 	if (threaded) {
 		/*

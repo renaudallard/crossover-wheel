@@ -1,5 +1,5 @@
 /*
- * t150d - the macOS side of the force feedback bridge.
+ * crossover-wheeld - the macOS side of the force feedback bridge.
  *
  * Listens on loopback for the proxy DLL running inside CrossOver, turns the
  * effects it sends into wheel packets, and writes them out through a
@@ -626,7 +626,8 @@ static void
 usage(void)
 {
 	fprintf(stderr,
-	    "usage: t150d [-Entvw] [-a force] [-e endpoint] [-g ms] [-r degrees]\n"
+	    "usage: crossover-wheeld [-Entvw] [-a force] [-e endpoint]\n"
+	    "                        [-g ms] [-r degrees]\n"
 	    "\n"
 	    "  -a force     leave the wheel's own centring spring at this, 0 to\n"
 	    "               %u, on every acquire. 0 releases it and is the\n"
@@ -752,8 +753,9 @@ main(int argc, char *argv[])
 	 */
 	if ((lockfd = lock_endpoint(endpoint, &lock_held)) == -1) {
 		if (lock_held)
-			errx(1, "another t150d already has %s. Stop it first, "
-			    "or give this one its own with -e", endpoint);
+			errx(1, "another crossover-wheeld already has %s. Stop "
+			    "it first, or give this one its own with -e",
+			    endpoint);
 		errx(1, "cannot take the lock beside %s", endpoint);
 	}
 
@@ -776,7 +778,7 @@ main(int argc, char *argv[])
 #else
 	/* Nowhere else has a wheel backend, so -n is the only behaviour. */
 	if (!fake)
-		fprintf(stderr, "t150d: this build drives no wheel, "
+		daemon_log("this build drives no wheel, "
 		    "logging instead\n");
 	if (t150_backend_fake(&be, wheels[0], stdout) != 0)
 		errx(1, "cannot open the logging backend");
@@ -809,8 +811,9 @@ main(int argc, char *argv[])
 	(void)signal(SIGHUP, on_signal);
 	(void)signal(SIGQUIT, on_signal);
 
-	printf("t150d: listening on 127.0.0.1:%u, endpoint %s\n", port, endpoint);
-	printf("t150d: backend %s\n", be.name);
+	printf(T150_DAEMON_NAME ": listening on 127.0.0.1:%u, endpoint %s\n",
+	    port, endpoint);
+	printf(T150_DAEMON_NAME ": backend %s\n", be.name);
 	(void)fflush(stdout);
 
 	while (!quit) {
@@ -939,7 +942,7 @@ main(int argc, char *argv[])
 
 			if (hi > 0) {
 				if (verbose)
-					fprintf(stderr, "t150d: a new client "
+					daemon_log("a new client "
 					    "proved the token, displacing the "
 					    "old one\n");
 				/*
@@ -1088,7 +1091,7 @@ main(int argc, char *argv[])
 				cfd = nfd2;
 				have = 0;
 				if (verbose)
-					fprintf(stderr, "t150d: client "
+					daemon_log("client "
 					    "connected from port %u\n", peer_port);
 			} else {
 				/*
@@ -1102,7 +1105,7 @@ main(int argc, char *argv[])
 				 */
 				if (pfd_pend != -1) {
 					if (verbose)
-						fprintf(stderr, "t150d: port %u "
+						daemon_log("port %u "
 						    "had not said hello, it "
 						    "gives way to port %u\n",
 						    psess.peer_port, peer_port);
@@ -1120,7 +1123,7 @@ main(int argc, char *argv[])
 				psess.early_pass = early_pass;
 				psess.peer_port = peer_port;
 				if (verbose)
-					fprintf(stderr, "t150d: second client "
+					daemon_log("second client "
 					    "from port %u, waiting for the "
 					    "first to go\n", peer_port);
 			}

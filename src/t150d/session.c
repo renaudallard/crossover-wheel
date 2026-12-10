@@ -539,7 +539,7 @@ session_safe_state(struct t150_session *s, const char *why, int keep_intent)
 	size_t i;
 
 	if (s->verbose && why != NULL)
-		fprintf(stderr, "t150d: safe state: %s\n", why);
+		daemon_log("safe state: %s\n", why);
 
 	/*
 	 * Every stop goes out first and nothing is forgotten until they have
@@ -581,7 +581,7 @@ session_safe_state(struct t150_session *s, const char *why, int keep_intent)
 	 * safe direction, since a stop the wheel would not take has to win
 	 * over a restart of the same effect, and it is the older machinery
 	 * doing what it always did. It is not covered by the recovery, and
-	 * t150d(8) says so.
+	 * crossover-wheeld(8) says so.
 	 */
 
 	/*
@@ -615,11 +615,11 @@ session_safe_state(struct t150_session *s, const char *why, int keep_intent)
 		 */
 		if (s->verbose && held[i]) {
 			if (stopped[i])
-				fprintf(stderr, "t150d: slot %u %s stopped by "
+				daemon_log("slot %u %s stopped by "
 				    "the safe state\n", (unsigned int)i,
 				    kind_name(s->slots[i].ef.kind));
 			else
-				fprintf(stderr, "t150d: slot %u %s could not "
+				daemon_log("slot %u %s could not "
 				    "be stopped by the safe state\n",
 				    (unsigned int)i,
 				    kind_name(s->slots[i].ef.kind));
@@ -814,7 +814,7 @@ session_unpark(struct t150_session *s, uint64_t now_ms)
 	s->replay_starts = 1;
 	s->replay_why = ", the game was still there";
 	if (s->verbose)
-		fprintf(stderr, "t150d: the game is still here, putting back "
+		daemon_log("the game is still here, putting back "
 		    "%u effect(s) the watchdog stopped\n", n);
 }
 
@@ -890,14 +890,14 @@ session_apply_settings(struct t150_session *s)
 		 */
 		s->mix_owed = 1;
 		if (s->verbose)
-			fprintf(stderr, "t150d: device gain set to %u of %u: "
+			daemon_log("device gain set to %u of %u: "
 			    "applied by the daemon\n", s->gain,
 			    (unsigned)T150_DI_MAX);
 	} else if ((n = s->be->wheel->gain(seq, T150_SEQ_MAX, s->gain)) > 0) {
 		int r = emit_seq(s, seq, n);
 
 		if (s->verbose)
-			fprintf(stderr, "t150d: device gain set to %u of %u: "
+			daemon_log("device gain set to %u of %u: "
 			    "%s\n", s->gain, (unsigned)T150_DI_MAX,
 			    r == 0 ? "sent" : "the write failed");
 	}
@@ -914,7 +914,7 @@ session_apply_settings(struct t150_session *s)
 
 	if (s->range_deg == 0) {
 		if (s->verbose)
-			fprintf(stderr, "t150d: no rotation range given, the "
+			daemon_log("no rotation range given, the "
 			    "wheel keeps its own. See -r\n");
 	} else if (s->range_deg < s->be->wheel->range_min ||
 	    s->range_deg > s->be->wheel->range_max) {
@@ -927,7 +927,7 @@ session_apply_settings(struct t150_session *s)
 		 * approximate silently.
 		 */
 		if (s->verbose)
-			fprintf(stderr, "t150d: a rotation range of %u degrees "
+			daemon_log("a rotation range of %u degrees "
 			    "is outside this wheel's %u to %u, the wheel keeps "
 			    "its own\n", s->range_deg, s->be->wheel->range_min,
 			    s->be->wheel->range_max);
@@ -936,7 +936,7 @@ session_apply_settings(struct t150_session *s)
 		int r = emit_seq(s, seq, n);
 
 		if (s->verbose)
-			fprintf(stderr, "t150d: rotation range set to %u "
+			daemon_log("rotation range set to %u "
 			    "degrees: %s\n", s->range_deg,
 			    r == 0 ? "sent" : "the write failed");
 	}
@@ -988,7 +988,7 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	 */
 	ef.kind = t150_effect_downgrade(want);
 	if (s->verbose && ef.kind != want)
-		fprintf(stderr, "t150d: slot %u: effect %u sent as %u\n",
+		daemon_log("slot %u: effect %u sent as %u\n",
 		    ef.slot, want, ef.kind);
 
 	/*
@@ -1005,7 +1005,7 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	 */
 	if (!t150_effect_encodable(ef.kind)) {
 		if (s->verbose)
-			fprintf(stderr, "t150d: slot %u: effect %u is not one "
+			daemon_log("slot %u: effect %u is not one "
 			    "this wheel can be given\n", ef.slot, want);
 		reply_err(rep, T150_ERR_UNSUPPORTED);
 		return;
@@ -1141,7 +1141,7 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 			 * or inertia gets a damper and says so on its own
 			 * line above.
 			 */
-			fprintf(stderr, "t150d: slot %u %s: centre %d, "
+			daemon_log("slot %u %s: centre %d, "
 			    "coeff %d/%d, saturation %d/%d, deadband %d\n",
 			    ef.slot, kind_name(ef.kind),
 			    ef.u.condition.center,
@@ -1151,12 +1151,12 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 			    ef.u.condition.deadband);
 			break;
 		case T150_EFFECT_CONSTANT:
-			fprintf(stderr, "t150d: slot %u constant: magnitude %d, "
+			daemon_log("slot %u constant: magnitude %d, "
 			    "direction %u, gain %u\n", ef.slot,
 			    ef.u.constant.magnitude, ef.direction, ef.gain);
 			break;
 		default:
-			fprintf(stderr, "t150d: slot %u effect kind %u\n",
+			daemon_log("slot %u effect kind %u\n",
 			    ef.slot, ef.kind);
 			break;
 		}
@@ -1212,7 +1212,7 @@ start_taken(struct t150_session *s, uint8_t slot, const char *how)
 		return;
 	sl->start_said |= T150_SAID_STARTED;
 	if (s->verbose)
-		fprintf(stderr, "t150d: slot %u %s started%s\n", slot,
+		daemon_log("slot %u %s started%s\n", slot,
 		    kind_name(sl->ef.kind), how);
 }
 
@@ -1236,7 +1236,7 @@ start_refused(struct t150_session *s, uint8_t slot, const char *why)
 		return;
 	sl->start_said |= T150_SAID_REFUSED;
 	if (s->verbose)
-		fprintf(stderr, "t150d: slot %u could not be started: %s\n",
+		daemon_log("slot %u could not be started: %s\n",
 		    slot, why);
 }
 
@@ -1265,7 +1265,7 @@ do_start(struct t150_session *s, const uint8_t *payload, size_t len,
 		if (!s->bad_slot_said) {
 			s->bad_slot_said = 1;
 			if (s->verbose)
-				fprintf(stderr, "t150d: a start named slot %u, "
+				daemon_log("a start named slot %u, "
 				    "which does not exist\n", payload[0]);
 		}
 		reply_err(rep, T150_ERR_BAD_SLOT);
@@ -1439,7 +1439,7 @@ do_stop(struct t150_session *s, const uint8_t *payload, size_t len, int destroy,
 	 */
 	if (slot_stop(s, payload[0]) != 0) {
 		if (s->verbose && was_playing)
-			fprintf(stderr, "t150d: slot %u %s could not be "
+			daemon_log("slot %u %s could not be "
 			    "stopped: the write failed\n", payload[0],
 			    kind_name(sl->ef.kind));
 		reply_err(rep, T150_ERR_DEVICE_IO);
@@ -1447,7 +1447,7 @@ do_stop(struct t150_session *s, const uint8_t *payload, size_t len, int destroy,
 	}
 
 	if (s->verbose && was_playing)
-		fprintf(stderr, "t150d: slot %u %s stopped\n", payload[0],
+		daemon_log("slot %u %s stopped\n", payload[0],
 		    kind_name(sl->ef.kind));
 
 	if (destroy)
@@ -1510,7 +1510,7 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		 * says whether this one is news.
 		 */
 		if (s->verbose && was != v)
-			fprintf(stderr, "t150d: the game set the device gain "
+			daemon_log("the game set the device gain "
 			    "to %u of %u\n", v, (unsigned int)T150_DI_MAX);
 		/*
 		 * Remembered, because the wheel forgets it and nothing else
@@ -1536,7 +1536,7 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		 */
 		if (v < wh->range_min || v > wh->range_max) {
 			if (s->verbose)
-				fprintf(stderr, "t150d: a rotation range of %u "
+				daemon_log("a rotation range of %u "
 				    "degrees is outside %u to %u and was "
 				    "refused\n", v, wh->range_min,
 				    wh->range_max);
@@ -1558,7 +1558,7 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		 */
 		/* Said when it moves, for the reason the gain above gives. */
 		if (s->verbose && s->range_deg != (unsigned int)v)
-			fprintf(stderr, "t150d: the game set the rotation "
+			daemon_log("the game set the rotation "
 			    "range to %u degrees\n", (unsigned int)v);
 		s->range_deg = (unsigned int)v;
 		break;
@@ -1584,10 +1584,10 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		if (s->verbose && (!s->client_set_autocenter ||
 		    s->client_autocenter != v)) {
 			if (v == 0)
-				fprintf(stderr, "t150d: the game released the "
+				daemon_log("the game released the "
 				    "wheel's centring spring\n");
 			else
-				fprintf(stderr, "t150d: the game set the "
+				daemon_log("the game set the "
 				    "wheel's centring spring to %u of %u\n", v,
 				    (unsigned int)T150_DI_MAX);
 		}
@@ -1652,7 +1652,7 @@ do_reset(struct t150_session *s, struct t150_reply *rep)
 	 * nothing left to take.
 	 */
 	if (s->verbose && released > 0)
-		fprintf(stderr, "t150d: the game reset force feedback, %u "
+		daemon_log("the game reset force feedback, %u "
 		    "effect(s) released\n", released);
 
 	if (failed) {
@@ -1714,7 +1714,7 @@ do_stop_all(struct t150_session *s, struct t150_reply *rep)
 	 * on a paused menu quiet: the second one stops nothing.
 	 */
 	if (s->verbose && were_playing > 0)
-		fprintf(stderr, "t150d: the game stopped every effect, %u of "
+		daemon_log("the game stopped every effect, %u of "
 		    "them playing\n", were_playing);
 
 	if (failed) {
@@ -1747,14 +1747,14 @@ t150_session_frame(struct t150_session *s, uint8_t op, const uint8_t *payload,
 	if (op == T150_OP_HELLO) {
 		if (!token_ok(s, payload, len)) {
 			if (s->verbose)
-				fprintf(stderr, "t150d: port %u offered the "
+				daemon_log("port %u offered the "
 				    "wrong token\n", s->peer_port);
 			reply_err(rep, T150_ERR_BAD_TOKEN);
 			return 0;
 		}
 		s->hello = 1;
 		if (s->verbose)
-			fprintf(stderr, "t150d: port %u said hello, the wheel "
+			daemon_log("port %u said hello, the wheel "
 			    "is its own now\n", s->peer_port);
 		/*
 		 * Open the wheel's input. The firmware renders no effect at
@@ -1836,7 +1836,7 @@ t150_session_refuse(struct t150_session *s, unsigned holder_port,
     struct t150_reply *rep)
 {
 	if (s->verbose)
-		fprintf(stderr, "t150d: port %u asked for the wheel while port "
+		daemon_log("port %u asked for the wheel while port "
 		    "%u is using it, turned away\n", s->peer_port,
 		    holder_port);
 	reply_err(rep, T150_ERR_DEVICE_SEIZED);
@@ -2367,7 +2367,7 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 		if (!sl->used || !sl->playing || !slot_expired(sl, now_ms))
 			continue;
 		if (s->verbose)
-			fprintf(stderr, "t150d: slot %u %s reached the end of "
+			daemon_log("slot %u %s reached the end of "
 			    "its duration\n", (unsigned)i, kind_name(sl->ef.kind));
 		(void)slot_stop(s, (uint8_t)i);
 	}

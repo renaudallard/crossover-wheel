@@ -111,7 +111,8 @@ By hand:
                       plug-in, and after sleep and wake. The daemon does this
                       by itself while it is running, so it is only needed
                       before you start the daemon.
-  t150d -v -w         start this before the game, and leave it running.
+  crossover-wheeld -v -w
+                      start this before the game, and leave it running.
 
 The proxy looks for the daemon when the game creates its wheel. If one answers
 then, the game keeps it: a later call that finds the socket gone re-dials, at
@@ -181,10 +182,10 @@ rate this wheel is happy with has never been measured.
 
 IF THE WHEEL EVER MOVES ON ITS OWN
 
-Start and stop t150d. It stops every effect and closes the wheel's input the
-moment it takes the wheel, because that state outlives whatever set it, so a
-wheel left rendering something by an earlier program would otherwise carry on.
-A replug also lets it re-find its centre.
+Start and stop crossover-wheeld. It stops every effect and closes the wheel's
+input the moment it takes the wheel, because that state outlives whatever set
+it, so a wheel left rendering something by an earlier program would otherwise
+carry on. A replug also lets it re-find its centre.
 
 WHAT IS NOT PERFECT
 

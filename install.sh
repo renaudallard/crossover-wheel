@@ -30,7 +30,8 @@ WANT_BINARIES=1
 WANT_APP=1
 WANT_HIDRAW_OFF=1
 
-MACOS_BINARIES="t150d t150ctl t150boot probe_hid probe_setreport probe_ep0 probe_intr"
+MACOS_BINARIES="crossover-wheeld t150ctl t150boot probe_hid probe_setreport
+    probe_ep0 probe_intr"
 
 usage()
 {
@@ -184,6 +185,16 @@ install_binaries()
 		done
 		say "  quarantine cleared"
 	fi
+
+	# The daemon was t150d before it drove more than the T150. An install
+	# from then left it here under that name, which would go on running
+	# the old daemon for anyone who types it, so it goes with its page.
+	for old in "$PREFIX/bin/t150d" "$PREFIX/share/man/man8/t150d.8"; do
+		if [ -f "$old" ] || [ -L "$old" ]; then
+			run rm -f "$old"
+			say "  removed $old, now crossover-wheeld"
+		fi
+	done
 
 	for m in "$MAN"/*.1 "$MAN"/*.7 "$MAN"/*.8; do
 		[ -f "$m" ] || continue
@@ -654,10 +665,10 @@ step "done"
 # Name them by path only if this run is what put them there.
 if [ "$WANT_BINARIES" -eq 1 ]; then
 	boot=$PREFIX/bin/t150boot
-	daemon=$PREFIX/bin/t150d
+	daemon=$PREFIX/bin/crossover-wheeld
 else
 	boot=t150boot
-	daemon=t150d
+	daemon=crossover-wheeld
 fi
 
 cat <<EOF

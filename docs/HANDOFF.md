@@ -58,7 +58,7 @@ game (in the bottle)
 t150-dinput8.dll   proxy, forwards everything except force feedback
   |  normalized effects over 127.0.0.1
   v
-t150d              macOS daemon, unprivileged, no entitlement
+crossover-wheeld              macOS daemon, unprivileged, no entitlement
   |  IOHIDDeviceSetReport
   v
 the wheel
@@ -132,8 +132,8 @@ Implemented and working:
 - `Makefile`, CI, `README.md`, man pages, docs.
 
 The daemon's macOS HID backend, `t150ctl` and `t150boot` have all run against
-hardware. `t150d -n` still logs its packets rather than sending them, which is
-what every test drives and the only behaviour off macOS.
+hardware. `crossover-wheeld -n` still logs its packets rather than sending
+them, which is what every test drives and the only behaviour off macOS.
 
 The probe tools compile clean on `macos-26` with `-Werror` against the
 real CoreFoundation and IOKit headers, and they have now been run against a
@@ -280,8 +280,8 @@ currently reported to panic macOS 26.
 
 What is left is packaging. `t150boot` should ship as a user LaunchAgent
 matching the boot product id so it fires on every plug-in, because sleep,
-wake and replug all drop the wheel back, and `t150d` as another so a game
-never has to be told to start it.
+wake and replug all drop the wheel back, and `crossover-wheeld` as another so
+a game never has to be told to start it.
 *Done when:* on the Mac, `t150ctl range 270` visibly shortens lock to lock
 and `t150ctl autocenter 0` releases the spring, with no password prompt,
 while CrossOver still reads the wheel.
@@ -409,6 +409,6 @@ The author's global instructions apply. The project-specific ones:
 | `include/t150/proto.h` | the DLL to daemon wire protocol |
 | `include/t150/encode.h` | normalized effects to wheel packets |
 | `src/lib/` | the portable half: the encoders and the protocol codec |
-| `src/t150d/` | the daemon, and `man/t150d.8` for how to run it |
+| `src/t150d/` | the daemon, and `man/crossover-wheeld.8` for how to run it |
 | `src/probe/` | the three gate measurement tools |
 | `tests/` | what CI can check without a Mac or a wheel |

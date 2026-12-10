@@ -41,8 +41,9 @@
  * Every program that takes options, not just the probes. t150ctl and t150boot
  * ship to users and cannot run here either, so the same trap applies to them.
  *
- * t150d builds and runs here, which is not the same as being checked: nothing
- * ran it with an option until this listed it, and the trap does not need macOS.
+ * crossover-wheeld builds and runs here, which is not the same as being
+ * checked: nothing ran it with an option until this listed it, and the trap
+ * does not need macOS.
  * An option can sit in usage() and in the switch with no letter in the getopt
  * string, and the compiler stays quiet because the case is merely unreachable.
  */
@@ -82,7 +83,7 @@ static const struct documented pages[] = {
 	{ PROBE_SRC_DIR "/probe_intr.c",      MAN_DIR "/t150-probe.1", 1 },
 	{ TOOL_SRC_DIR "/t150ctl.c",          MAN_DIR "/t150ctl.1",    0 },
 	{ TOOL_SRC_DIR "/t150boot.c",         MAN_DIR "/t150boot.8",   0 },
-	{ DAEMON_SRC_DIR "/main.c",           MAN_DIR "/t150d.8",      0 }
+	{ DAEMON_SRC_DIR "/main.c",           MAN_DIR "/crossover-wheeld.8", 0 }
 };
 
 static int failures;

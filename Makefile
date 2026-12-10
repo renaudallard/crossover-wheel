@@ -82,14 +82,14 @@ LIB_OBJS  = $(addprefix $(LIBOBJ)/,$(addsuffix .o,$(LIB_NAMES)))
 # The daemon, minus main, so the tests can drive the session directly. The
 # real backend only exists on macOS, and the tests never link it: they drive
 # the logging one, which is the point of having it.
-DAEMON_LIB_NAMES = session backend_fake wirequeue wheel_t150 wheel_classic \
+DAEMON_LIB_NAMES = session log backend_fake wirequeue wheel_t150 wheel_classic \
                    wheel_g923 wheel_g29 mixer
 DAEMON_EXTRA_OBJS =
 ifeq ($(UNAME_S),Darwin)
 DAEMON_EXTRA_OBJS += $(DAEMONOBJ)/hid_darwin.o $(MAC_OBJS)
 endif
 DAEMON_LIB_OBJS  = $(addprefix $(DAEMONOBJ)/,$(addsuffix .o,$(DAEMON_LIB_NAMES)))
-DAEMON_BIN	 = $(BIN)/t150d
+DAEMON_BIN	 = $(BIN)/crossover-wheeld
 
 TEST_NAMES = header_check encode_check proto_check daemon_check socket_check \
              usage_check wirequeue_check mixer_check
@@ -178,7 +178,7 @@ help:
 	@echo "  all      build what this platform can build, then run tests"
 	@echo "  probes   build the four Phase 0 probe tools (macOS only)"
 	@echo "  tools    build t150ctl and t150boot (macOS only)"
-	@echo "  daemon   build t150d"
+	@echo "  daemon   build crossover-wheeld"
 	@echo "  dll      cross build the in-bottle proxy (needs mingw-w64)"
 	@echo "  test     build and run the portable tests"
 	@echo "  app      build crossover-wheel.app, the menu bar item and"
@@ -508,6 +508,10 @@ $(APP): src/mac/t150menu.m dist/Info.plist $(APP_RES_SRCS) $(TOOL_BINS) \
 	    -framework Cocoa -framework IOKit
 	cp install.sh dist/update.sh $(APP_RES)/
 	cp $(DAEMON_BIN) $(TOOL_BINS) $(PROBE_BINS) $(APP_RES)/
+	# The daemon's old name, which a login item written before the rename
+	# still starts it by: launchd keeps that job until the session ends,
+	# after the application has moved the item to the new name.
+	ln -s crossover-wheeld $(APP_RES)/t150d
 	cp man/*.1 man/*.7 man/*.8 $(APP_RES)/
 	@if [ -f $(DLL_BIN) ]; then cp $(DLL_BIN) $(APP_RES)/; \
 	    else echo "note: no $(DLL_BIN), the app will ask for the proxy"; fi

@@ -35,9 +35,9 @@ wrapper can find it, such as drive_c.
 WHAT IT IS NOT FOR
 
 "Does my game reach the wheel at all" has a cheaper answer that needs none of
-this. Start the daemon with t150d -v, launch the game, and watch for:
+this. Start the daemon with crossover-wheeld -v, launch the game, and watch for:
 
-  t150d: client connected from port 55437
+  crossover-wheeld: client connected from port 55437
 
 No environment variable, no file path, nothing from a game launcher, so
 nothing about a launcher's configuration can spoil it. That is what settled

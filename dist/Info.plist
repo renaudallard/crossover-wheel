@@ -46,8 +46,8 @@
 	    from kIOMasterPortDefault in macOS 12: a data symbol, bound by dyld
 	    at start, so LaunchServices opened the application on a system where
 	    it could only die before main, with a crash report and no menu bar
-	    item to explain it. t150d links the same file, so falling back to
-	    the command line would not have helped either.
+	    item to explain it. crossover-wheeld links the same file, so falling
+	    back to the command line would not have helped either.
 
 	    APP_CFLAGS carries the matching -mmacosx-version-min so the
 	    compiler refuses an API newer than this rather than leaving it to

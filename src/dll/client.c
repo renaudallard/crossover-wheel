@@ -32,8 +32,8 @@ static int online;
 /*
  * Bumped on every successful connect. An effect object compares it against
  * its own copy to notice that the daemon it uploaded to is not the daemon it
- * is talking to now, which happens whenever t150d is restarted under a
- * running game.
+ * is talking to now, which happens whenever crossover-wheeld is restarted
+ * under a running game.
  */
 static unsigned int generation;
 /* Not before this tick, so a failing reconnect cannot become a spin. */
@@ -179,8 +179,8 @@ read_endpoint(unsigned short *port, char *token, size_t tokenlen)
 	FILE *fp;
 
 	if (endpoint_path(path, sizeof(path)) != 0) {
-		t150_log("no endpoint under Z:\\Users, is t150d running? "
-		    "staying out of the way\n");
+		t150_log("no endpoint under Z:\\Users, is crossover-wheeld "
+		    "running? staying out of the way\n");
 		return -1;
 	}
 	if ((fp = fopen(path, "r")) == NULL) {

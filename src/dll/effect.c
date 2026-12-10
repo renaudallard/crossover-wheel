@@ -765,11 +765,11 @@ t150_effect_convert(struct t150_effect *ef, const DIEFFECT *p, DWORD flags)
 /*
  * Send the effect, and put it back together if the daemon changed underneath.
  *
- * A restarted t150d is a new daemon with an empty slot table, and the game
- * has no idea: from its side nothing failed, so it never re-creates or
- * re-starts anything. The proxy is the only thing that knows both what the
- * game asked for and that the connection is new, so it says it again on the
- * first call after a reconnect. A game that keeps updating a force, which is
+ * A restarted crossover-wheeld is a new daemon with an empty slot table, and
+ * the game has no idea: from its side nothing failed, so it never re-creates or
+ * re-starts anything. The proxy is the only thing that knows both what the game
+ * asked for and that the connection is new, so it says it again on the first
+ * call after a reconnect. A game that keeps updating a force, which is
  * every game, gets its force feedback back within a frame.
  *
  * The start goes with it, because a slot the daemon has never heard of is not

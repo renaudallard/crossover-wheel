@@ -131,8 +131,8 @@ most of a session re-proving what was already proven.
 5. **Question 8**, a game reaching the wheel. **Answered: Assetto Corsa
    drives the wheel through the whole chain.** Kept as the procedure for
    any other game, and the cheapest form of it is now the daemon's own log
-   rather than the probe: `t150d -v` prints `client connected from port N`
-   when a proxy reaches it, which needs no bottle setup and cannot be
+   rather than the probe: `crossover-wheeld -v` prints `client connected from
+   port N` when a proxy reaches it, which needs no bottle setup and cannot be
    spoiled by a launcher.
 6. **Question 6**, the buttons on the wire, if the input cleanup work
    needs it reproduced.
@@ -525,13 +525,13 @@ the wheel's own centring spring and leaves it stiff (A42).
 Put the wheel in firmware mode first, as in question 2, then:
 
 ```sh
-./build/bin/t150d -v
+./build/bin/crossover-wheeld -v
 ```
 
 ```
-t150d: wheel 044f:b677 open
-t150d: listening on 127.0.0.1:<port>, endpoint .../t150ffb/endpoint
-t150d: backend macOS HID
+crossover-wheeld: wheel 044f:b677 open
+crossover-wheeld: listening on 127.0.0.1:<port>, endpoint .../t150ffb/endpoint
+crossover-wheeld: backend macOS HID
 ```
 
 **No `sudo`.** This path needs no privilege, and being asked for one means
@@ -620,7 +620,7 @@ through it**, and this question is now the procedure for asking the same of
 any other game. Installing the proxy is `crossover-wheel.app` or `install.sh`
 rather than the hand procedure this used to point at.
 
-**Ask the daemon before reaching for the probe.** `t150d -v` prints
+**Ask the daemon before reaching for the probe.** `crossover-wheeld -v` prints
 `client connected from port N` the moment a proxy reaches it. That needs no
 environment variable, no file path and nothing from a game launcher, so
 nothing about a launcher's configuration can spoil it, and it is what settled
@@ -631,13 +631,13 @@ client, so the game does not use DirectInput at all (A48).
 bottle's environment the wheel is back (A35), and the proxy loaded inside
 Assetto Corsa itself. What kept this question unanswered was ordering: the
 daemon was stopped before the game started, and the proxy looks for the
-endpoint exactly once, when the game creates its device. Start `t150d`
-first, leave it running, then the game, with `T150_LOG` set so the proxy
-is visible through a Steam relaunch.
+endpoint exactly once, when the game creates its device. Start
+`crossover-wheeld` first, leave it running, then the game, with `T150_LOG` set
+so the proxy is visible through a Steam relaunch.
 
-Run it twice. First with `t150d -n`, which prints every packet instead of
-sending it, so a fault in the proxy cannot be confused with a fault at the
-wheel. Then without, which is the real thing.
+Run it twice. First with `crossover-wheeld -n`, which prints every packet
+instead of sending it, so a fault in the proxy cannot be confused with a fault
+at the wheel. Then without, which is the real thing.
 
 **Hold the wheel or keep a hand on the plug on the second pass.** A game
 asking for a strong constant force will get one, and a constant force does
@@ -693,11 +693,11 @@ What each answers, and where the answer goes:
 | 3 | Does it come back at `046d:c266`, and is its descriptor the one RESEARCH.md G11 found, with no report id and a sixteen byte output report? | Two owners' dumps say it is. If this one differs, `out_report_id` and `out_report_len` in `wheel_g923.c` follow it, and step 4's commands change length or name the id. |
 | 4 | Does the classic constant force move the rim, and **which way does `0xa0` turn it**? | RESEARCH.md G10 traces `0xa0` to the side a positive DirectInput force pushes, the side Linux sends; check it against a game's own centring, and if they disagree the mixer's force byte is mirrored. If nothing moves, check step 3's descriptor before anything else. |
 
-Then the daemon, from a shell: `./build/bin/t150d -v`, and once that works
-`./build/bin/t150d -v -w` as the app runs it. With the wheel plugged in from
-cold it should say it switched the wheel at `046d:c267` out of boot mode, then
-`wheel 046d:c266 open`. A game in the bottle with `T150_LOG` set should then
-log `wrapped the wheel`.
+Then the daemon, from a shell: `./build/bin/crossover-wheeld -v`, and once that
+works `./build/bin/crossover-wheeld -v -w` as the app runs it. With the wheel
+plugged in from cold it should say it switched the wheel at `046d:c267` out of
+boot mode, then `wheel 046d:c266 open`. A game in the bottle with `T150_LOG` set
+should then log `wrapped the wheel`.
 
 ## The Logitech G29: what its first session has to measure
 
@@ -734,9 +734,9 @@ and run these in order, with nothing else holding the wheel.
 | 3 | Does it come back at `046d:c24f`, with the firmware's descriptor: no report id and a sixteen byte output report? | `out_report_id` and `out_report_len` in `wheel_g29.c` follow what it declares. |
 | 4 | Does the constant move the rim, and which way does `0xa0` turn it? | The same question and the same consequence as the G923's step 4. |
 
-Then the daemon, as for the G923: `./build/bin/t150d -v` should say it
-switched the wheel at `046d:c294` out of boot mode, then
-`wheel 046d:c24f open`.
+Then the daemon, as for the G923: `./build/bin/crossover-wheeld -v` should say
+it switched the wheel at `046d:c294` out of boot mode, then `wheel 046d:c24f
+open`.
 
 ---
 

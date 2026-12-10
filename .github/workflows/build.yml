@@ -290,7 +290,7 @@ jobs:
           # the daemon it needs has to be built here. It drives no hardware
           # in this mode, which is why it can run on a runner at all.
           make daemon
-          ./build/bin/t150d -n -v -e "$RUNNER_TEMP/ffb-endpoint" &
+          ./build/bin/crossover-wheeld -n -v -e "$RUNNER_TEMP/ffb-endpoint" &
           daemon=$!
           for i in $(seq 1 50); do
               test -s "$RUNNER_TEMP/ffb-endpoint" && break
@@ -363,7 +363,7 @@ jobs:
           T150_DEBUG: "1"
         run: |
           make daemon
-          ./build/bin/t150d -n -v -e "$RUNNER_TEMP/seq-endpoint" \
+          ./build/bin/crossover-wheeld -n -v -e "$RUNNER_TEMP/seq-endpoint" \
               > "$RUNNER_TEMP/packets.log" 2>&1 &
           daemon=$!
           for i in $(seq 1 50); do
@@ -486,7 +486,7 @@ jobs:
           sudo mkdir -p /Users/macuser
           sudo chown "$(id -u):$(id -g)" /Users/macuser
           make daemon
-          HOME=/Users/macuser ./build/bin/t150d -n -v &
+          HOME=/Users/macuser ./build/bin/crossover-wheeld -n -v &
           daemon=$!
           ep="/Users/macuser/Library/Application Support/t150ffb/endpoint"
           for i in $(seq 1 50); do
@@ -572,7 +572,7 @@ jobs:
           test "$P" = "$MIN" ||
               { echo "the bundle promises $P, the build targets $MIN" >&2;
                 exit 1; }
-          for b in t150d t150ctl t150boot probe_hid probe_ep0 \
+          for b in crossover-wheeld t150ctl t150boot probe_hid probe_ep0 \
                    probe_setreport probe_intr; do
             got=$(otool -l "build/bin/$b" |
                   awk '/LC_BUILD_VERSION/ { f = 1 } f && /minos/ { print $2; exit }')
@@ -595,11 +595,17 @@ jobs:
           test ! -e build/bin/crossover-wheel.app/Contents/MacOS/t150menu.dSYM
           test -z "$(find build/bin/crossover-wheel.app -name '*.d')"
           test -f build/bin/crossover-wheel.app/Contents/Info.plist
-          for f in install.sh update.sh t150d t150ctl t150boot t150-dinput8.dll \
-                   AppIcon.icns t150-idleTemplate.png t150-idleTemplate@2x.png \
-                   t150-connectedTemplate.png t150-activeTemplate.png; do
+          for f in install.sh update.sh crossover-wheeld t150ctl t150boot \
+                   t150-dinput8.dll AppIcon.icns t150-idleTemplate.png \
+                   t150-idleTemplate@2x.png t150-connectedTemplate.png \
+                   t150-activeTemplate.png; do
             test -f "$R/$f" || { echo "missing from the bundle: $f" >&2; exit 1; }
           done
+          # The daemon's old name, which a login item from before the rename
+          # starts it by, has to lead to the new one inside the bundle.
+          test "$(readlink "$R/t150d")" = crossover-wheeld ||
+              { echo "the bundle's t150d does not lead to crossover-wheeld" >&2;
+                exit 1; }
           sh "$R/install.sh" -h 2>&1 | grep -q "no-bottle"
       - name: build the disk image people download
         run: make dmg
@@ -613,7 +619,8 @@ jobs:
           trap 'hdiutil detach /tmp/dmgcheck -quiet || true' EXIT
           test -x /tmp/dmgcheck/crossover-wheel.app/Contents/MacOS/t150menu
           test -f /tmp/dmgcheck/crossover-wheel.app/Contents/Resources/install.sh
-          test -f /tmp/dmgcheck/crossover-wheel.app/Contents/Resources/t150d
+          test -f /tmp/dmgcheck/crossover-wheel.app/Contents/Resources/crossover-wheeld
+          test -x /tmp/dmgcheck/crossover-wheel.app/Contents/Resources/t150d
           test -f /tmp/dmgcheck/crossover-wheel.app/Contents/Resources/t150-dinput8.dll
           # The shortcut is what makes it drag-and-drop rather than a folder
           # somebody has to know what to do with.
@@ -665,7 +672,7 @@ jobs:
         # rather than failing or crashing. That is the one thing about it
         # that can be checked without hardware.
         run: |
-          ./build/bin/t150d -v -e "$RUNNER_TEMP/endpoint" &
+          ./build/bin/crossover-wheeld -v -e "$RUNNER_TEMP/endpoint" &
           pid=$!
           sleep 2
           # While it is still up: it removes the endpoint on the way out.
@@ -686,7 +693,7 @@ jobs:
             build/bin/probe_intr
             build/bin/t150ctl
             build/bin/t150boot
-            build/bin/t150d
+            build/bin/crossover-wheeld
             build/bin/crossover-wheel.app/**
             build/bin/crossover-wheel-*.dmg
             build/bin/SHA256SUMS

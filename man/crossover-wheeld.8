@@ -1,9 +1,9 @@
 .Dd December 10, 2026
-.Dt T150D 8
+.Dt CROSSOVER-WHEELD 8
 .Os
 .Sh NAME
-.Nm t150d
-.Nd force feedback daemon for the Thrustmaster T150
+.Nm crossover-wheeld
+.Nd force feedback daemon for the Thrustmaster T150, Logitech G923 and G29
 .Sh SYNOPSIS
 .Nm
 .Op Fl nv
@@ -744,6 +744,14 @@ ever shortens it, and it does so once it passes a few megabytes.
 .Sh SEE ALSO
 .Xr crossover-wheel 7 ,
 .Xr t150-probe 1
+.Sh HISTORY
+.Nm
+was called
+.Nm t150d
+until it drove wheels other than the T150. The endpoint directory keeps the
+old name,
+.Pa t150ffb ,
+so a proxy installed in a bottle before the rename still finds it.
 .Sh AUTHORS
 .An Renaud Allard
 .Sh CAVEATS

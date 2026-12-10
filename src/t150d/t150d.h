@@ -313,6 +313,13 @@ struct t150_wheel {
 			    unsigned int degrees);
 };
 
+/* The daemon's name, which it signs every line it logs with. */
+#define T150_DAEMON_NAME	"crossover-wheeld"
+
+/* A line to standard error, after the daemon's name. log.c. */
+void	daemon_log(const char *fmt, ...)
+	    __attribute__((format(printf, 1, 2)));
+
 /* The wheels there are. main.c lists them for the backend to choose from. */
 extern const struct t150_wheel t150_wheel_t150;
 extern const struct t150_wheel t150_wheel_g923;
