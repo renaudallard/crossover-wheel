@@ -3120,26 +3120,29 @@ Probes 1 to 6 are what `src/probe/` exists to answer. See
 
 ---
 
-## G. The Logitech G923, prepared and not supported
+## G. The Logitech G923 and G29, driven and never run on either
 
-Nothing in this project drives a G923, and no G923 has been near it. This
-section records what the Linux drivers say, so that whoever adds one starts
-from sources rather than from memory. G1 to G4 are read from the drivers'
-code, and in one place from new-lg4ff's README, which is quoted where it is
-used; G6 is what only a G923 on a Mac can answer, and it is open in the sense
-section E uses. G5's second half and G7 to G9, the Xbox mode switch, the rev
-lights, the settings and TrueForce, rest partly on a third party driver and a
-Windows plugin whose findings come from owners' hardware reports and Windows
-captures rather than from Logitech, so their "hardware verified" labels are
-their own reports. Each entry says which of its claims are read from code
-and which are reported.
+The daemon drives a G923 in its PlayStation edition and a G29, and neither
+wheel has been near it: everything here is read from the Linux drivers, the
+G29's firmware or Logitech's own software, never measured on a Mac. This
+section records what those sources say, so that whoever brings up either
+wheel starts from them rather than from memory. G1 to G4 are read from the
+drivers' code, and in one place from new-lg4ff's README, which is quoted
+where it is used; G6 is what only a G923 on a Mac can answer, and it is open
+in the sense section E uses. G5's second half and G7 to G9, the Xbox mode
+switch, the rev lights, the settings and TrueForce, rest partly on a third
+party driver and a Windows plugin whose findings come from owners' hardware
+reports and Windows captures rather than from Logitech, so their "hardware
+verified" labels are their own reports. Each entry says which of its claims
+are read from code and which are reported.
 
-What is ready for it is one seam in the daemon: `struct t150_wheel` in
-`src/t150d/t150d.h` holds a wheel's identity, boot switch, rotation bounds and
-the packets for its scrub, centring spring, input, gain and range, and the
-backend and session read those from it. It also says which effect path the
-session takes, the T150's upload or the host mixer, but no effect path is
-behind it as an interface, for the reasons G3 and G4 give.
+The seam is `struct t150_wheel` in `src/t150d/t150d.h`: it holds a wheel's
+identity, boot switch, rotation bounds and the packets for its scrub,
+centring spring, input, gain and range, and the backend and session read
+those from it. It also says which effect path the session takes, the T150's
+upload or the host mixer in `src/t150d/mixer.c`, which renders what G3
+describes and is what both Logitech wheels take. The Xbox edition is out of
+scope: G4's effects would need a path of their own.
 
 Sources, fetched 2026-12-09: berarma/new-lg4ff at commit `2092db1`
 (2025-05-28), and Linux `master` of the same day for
