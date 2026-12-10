@@ -161,7 +161,9 @@ enumerates it there sees a different device: the buttons you mapped are mapped
 against something it can no longer find. The menu says *wheel starting up, not
 ready for a game* until the switch has happened, which takes a few seconds and
 which the app and the daemon both do by themselves. A G923 in PlayStation mode
-reads the same way, and only the daemon switches that one, once it runs.
+reads the same way, and only the daemon switches that one, once it runs. A G29
+reads as no wheel until the daemon has switched it, because the id it comes
+up at is shared with other wheels and the app does not tell them apart.
 
 **Your button mapping now survives a replug.** It did not, and the way it
 failed was hard to read: the wheel came back under its own name, the game
