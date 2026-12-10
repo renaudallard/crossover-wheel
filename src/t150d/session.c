@@ -2073,7 +2073,7 @@ session_replay_starts(struct t150_session *s)
  * wheel that has gone turning the retry into a spin, and emit_failed is how
  * session_emit says that happened.
  *
- * Off unless -E asks for it. It was the default in 0.2.2, 0.2.3 and 0.2.4 and
+ * Off unless -E asks for it. It was the default from 0.2.2 to 0.2.5 and
  * is not now: it is the only change to how this daemon drives the wheel in
  * about thirty releases, and force feedback began stopping mid session in the
  * release that introduced it, with the wheel found back at its boot identity.
