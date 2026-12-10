@@ -6,7 +6,8 @@
  * no T150 is, at either of its ids, switching one it finds at 046d:c267 out
  * of PlayStation mode first, and tests/daemon_check.c drives the session
  * through it, but no G923 has been near it. What is still unknown is in
- * RESEARCH.md G6, the report framing macOS wants first among it.
+ * RESEARCH.md G6, whether macOS takes the switch's numbered report the way
+ * hidapi frames it first among it.
  *
  * The packets are the classic Logitech commands RESEARCH.md G8 reads out of
  * new-lg4ff. The code is this project's own, and so are the scales: how a

@@ -1,4 +1,4 @@
-.Dd December 9, 2026
+.Dd December 10, 2026
 .Dt T150D 8
 .Os
 .Sh NAME
@@ -423,15 +423,21 @@ The wheel comes back at its boot product id, where every replug and every
 wake leaves it, and
 .Nm
 opens only the firmware one. So a scan that finds nothing there looks for a
-wheel at the boot id and switches it, and the scan after that finds it. The
-switch is the same pair of endpoint 0 transfers
+wheel at the boot id and switches it, and the scan after that finds it. For a
+T150 the switch is the same pair of endpoint 0 transfers
 .Xr t150boot 8
 sends, needs no privilege, and is refused for any model but the T150: another
 wheel's switch value is not this one's, and an unattended caller is exactly
-the one that must not guess. Somebody with another wheel runs
+the one that must not guess. Somebody with another T-series wheel runs
 .Xr t150boot 8
 with
 .Fl V .
+A G923 found at
+.Li 046d:c267
+is switched with an output report instead, report
+.Li 0x30 ,
+through IOHID, and comes back at
+.Li 046d:c266 .
 .Sh THE EMITTER
 Effect parameters are state and are coalesced; everything else is an event
 and is not.

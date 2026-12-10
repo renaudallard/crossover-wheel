@@ -15,7 +15,10 @@
  * measured twice over in RESEARCH.md A39 and A41. So T150_PEDALS is opt-in
  * for a game that assumes the convention and cannot rebind: swap for the
  * labels, invert for the rest position, full for both. A37 is the
- * measurement of what is actually wrong with the descriptor.
+ * measurement of what is actually wrong with the descriptor. It applies to
+ * whichever wheel is wrapped, a G923 included, which the mescon driver's
+ * wiki reports also rests a released pedal at logical maximum; none of it
+ * was measured on one.
  *
  * Copyright (c) 2026 Renaud Allard
  * SPDX-License-Identifier: BSD-2-Clause

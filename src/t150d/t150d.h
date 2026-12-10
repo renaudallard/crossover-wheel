@@ -250,9 +250,9 @@ struct t150_wheel {
 	/*
 	 * Where it comes up, and how it is switched out. A boot_pid of 0 means
 	 * the wheel comes up ready and nothing is switched. Otherwise, with a
-	 * boot_report_len of 0, boot_switch is the value the Thrustmaster
-	 * vendor request t150_boot_switch sends carries; with one, the switch
-	 * is that output report, numbered boot_report_id, sent through IOHID.
+	 * boot_report_len of 0, the switch is the Thrustmaster vendor request
+	 * t150_boot_switch sends, carrying boot_switch; with one, it is that
+	 * output report, numbered boot_report_id, sent through IOHID.
 	 */
 	uint16_t	 boot_pid;
 	uint16_t	 boot_switch;

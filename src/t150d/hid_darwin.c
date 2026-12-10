@@ -7,10 +7,12 @@
  * ordinary joystick while this writes to it, so a game gets its input from
  * the normal path and its force feedback from here.
  *
- * The framing is the one that was measured, not the one the descriptor
- * suggests: report type output, report id 0, and the payload raw. See
- * RESEARCH.md A19 for the run that settled it and PROTOCOL.md for why the
- * declared id 0x0A report is a red herring.
+ * The framing is the wheel's, from its descriptor in t150d.h. The T150's is
+ * the one that was measured, not the one its report descriptor suggests:
+ * report type output, report id 0, and the payload raw. See RESEARCH.md A19
+ * for the run that settled it and PROTOCOL.md for why the declared id 0x0A
+ * report is a red herring. A G923 is sent its whole sixteen byte report,
+ * RESEARCH.md G11.
  *
  * Opening the wheel's input is protocol, and this file holds it open for as
  * long as it holds the wheel. The firmware renders no effect while no
@@ -120,7 +122,8 @@ struct hid_be {
 	 * was built for, and cleared by the next tick: until then every write
 	 * is refused, because the rest of the sequence that packet began was
 	 * built for the old wheel too. The main loop ticks the backend just
-	 * before the session, which reconciles with the epoch then.
+	 * before the session, which reconciles with the epoch and the wheel
+	 * then.
 	 */
 	int		 swap_hold;
 	/*
@@ -376,16 +379,6 @@ acq_write(struct hid_be *h, struct acq_writes *aw, const uint8_t *buf,
 }
 
 /*
- * A wheel not at its firmware id may still be sitting at its boot id, which
- * is where every replug and every wake leaves it, so switch it and let the
- * next scan find it. Until this existed a wheel unplugged during a game never
- * came back on its own however correctly the daemon noticed it had gone: the
- * person driving had to run t150boot by hand, mid race.
- *
- * Returns what the switch found, T150_BOOT_SENT when a wheel took it and is
- * on its way back.
- */
-/*
  * What the manager's matching finds, or NULL for nothing. The manager is
  * scheduled on the run loop and pumped until it goes quiet, because a
  * manager that has never run its sources reports no devices.
@@ -475,6 +468,16 @@ report_switch(struct hid_be *h, const struct t150_wheel *w)
 	return sent ? T150_BOOT_SENT : T150_BOOT_REFUSED;
 }
 
+/*
+ * A wheel not at its firmware id may still be sitting at its boot id, which
+ * is where every replug and every wake leaves it, so switch it and let the
+ * next scan find it. Until this existed a wheel unplugged during a game never
+ * came back on its own however correctly the daemon noticed it had gone: the
+ * person driving had to run t150boot by hand, mid race.
+ *
+ * Returns what the switch found, T150_BOOT_SENT when a wheel took it and is
+ * on its way back.
+ */
 static enum t150_boot_result
 boot_switch_one(struct hid_be *h, size_t i)
 {
@@ -726,8 +729,9 @@ acquire(struct hid_be *h)
 
 	/*
 	 * Only once it is open, so the wheel never changes without the epoch
-	 * bump below that tells the session, and before anything is written,
-	 * since every packet below is this wheel's. The session reads the
+	 * bump that tells the session, below or where the session's thread
+	 * adopts it, and before anything is written, since every packet below
+	 * is this wheel's. The session reads the
 	 * backend's copy on its own thread. Without a writer this is that
 	 * thread, and the copy changes here. With one it is proposed, and
 	 * what is waiting for the old wheel goes: see writer.
@@ -1348,8 +1352,9 @@ hid_tick(void *priv, uint64_t now_ms)
 	}
 
 	/*
-	 * The session ticks next and reconciles with the epoch a swap moved,
-	 * so what it writes from here on is built for the wheel there is.
+	 * The session ticks next and reconciles with the wheel and epoch a swap
+	 * moved, so what it writes from here on is built for the wheel there
+	 * is.
 	 */
 	h->swap_hold = 0;
 

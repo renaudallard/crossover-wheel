@@ -695,7 +695,7 @@ What each answers, and where the answer goes:
 
 Then the daemon, from a shell: `./build/bin/t150d -v`, and once that works
 `./build/bin/t150d -v -w` as the app runs it. With the wheel plugged in from
-cold it should say it switched a wheel out of boot mode, then
+cold it should say it switched the wheel at `046d:c267` out of boot mode, then
 `wheel 046d:c266 open`. A game in the bottle with `T150_LOG` set should then
 log `wrapped the wheel`.
 
