@@ -642,6 +642,7 @@ acquire(struct hid_be *h)
 	 */
 	struct t150_wire seq[T150_SEQ_MAX];
 	size_t i, nseq;
+	int proposed = 0;
 
 	drop_device(h);
 
@@ -737,6 +738,7 @@ acquire(struct hid_be *h)
 			pthread_mutex_lock(&h->mtx);
 			h->proposed = h->wheel;
 			h->swap_pending = 1;
+			proposed = 1;
 			t150_wq_clear(&h->q);
 			t150_wq_classic(&h->q, h->wheel->host_mixer);
 			pthread_mutex_unlock(&h->mtx);
@@ -864,8 +866,12 @@ acquire(struct hid_be *h)
 	 * already uploaded an effect is wrong from here on, and only this
 	 * tells it so. Bumped after the scrub and the input replay, so what
 	 * the session reconciles against is a wheel already in a known state.
+	 *
+	 * Except for a wheel proposed to the session's thread, whose epoch
+	 * moves where it is adopted, with the wheel: moved here as well, a
+	 * session ticking between the two started again for each.
 	 */
-	if (h->be != NULL)
+	if (h->be != NULL && !proposed)
 		h->be->epoch++;
 	for (i = 0; i < WHEELS_MAX; i++)
 		h->last_boot[i] = -1;
@@ -1332,8 +1338,10 @@ hid_tick(void *priv, uint64_t now_ms)
 	if (h->writer) {
 		pthread_mutex_lock(&h->mtx);
 		if (h->swap_pending) {
-			if (h->be != NULL)
+			if (h->be != NULL) {
 				h->be->wheel = h->proposed;
+				h->be->epoch++;
+			}
 			h->swap_pending = 0;
 		}
 		pthread_mutex_unlock(&h->mtx);
