@@ -3232,8 +3232,12 @@ re-acquire. A G923 found at `046d:c267` is switched with G2's report 0x30
 through IOHID, the buffer beginning with the id as hidapi's macOS
 `set_report` sends a numbered report, and the proxy wraps a wheel at
 `046d:c266` under an instance GUID of its own. With `-w` the write queue
-merges the classic commands by a rule of their own, which keeps a reload
-behind the stop before it, and a wheel the writer finds is only proposed:
+merges the classic commands by a rule of their own: a command for a slot
+merges only into the newest waiting for that slot, a stop takes the place of
+the force before it, and a load takes the place of a stop only behind
+another stop, so a reload never loses the stop before it and a slot waits as
+at most two commands, a stop and one force or two stops. And a wheel the
+writer finds is only proposed:
 the session's thread adopts it, and until then the writer drops what was
 queued for the old wheel and refuses more. What no source settles is in
 G6: chiefly whether macOS takes the switch's numbered report the way hidapi

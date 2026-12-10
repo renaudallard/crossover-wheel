@@ -561,7 +561,9 @@ test_classic_updates_of_one_slot_merge(void)
 /*
  * The sequence the T150's rule got wrong for these commands, which is why
  * the writer could not take such a wheel: a condition slot loaded, stopped
- * and loaded again has to come out in that order.
+ * and loaded with another kind has to give the wheel the stop before the
+ * new kind. The stop takes the place of the spring, which was never going
+ * to be felt, and the damper waits behind it.
  */
 static void
 test_classic_reload_does_not_overtake_its_stop(void)
@@ -571,11 +573,129 @@ test_classic_reload_does_not_overtake_its_stop(void)
 	classic(&q);
 	PUSH(&q, 0x21, 0x0b, 0x7f, 0x7f, 0xff, 0xee, 0xff);
 	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
-	PUSH(&q, 0x21, 0x0b, 0x7f, 0x7f, 0xff, 0xee, 0xff);
-	check_next("the load", &q, "21 0b 7f 7f ff ee ff");
-	check_next("then the stop", &q, "23 00 00 00 00 00 00");
-	check_next("then the load again", &q, "21 0b 7f 7f ff ee ff");
+	PUSH(&q, 0x21, 0x0c, 0x08, 0x00, 0x08, 0x00, 0xff);
+	check_next("the stop, in the spring's place", &q,
+	    "23 00 00 00 00 00 00");
+	check_next("then the damper", &q, "21 0c 08 00 08 00 ff");
 	check_next("and nothing else", &q, "");
+
+	/* The same with a load of the same kind: nothing says it is safe. */
+	classic(&q);
+	PUSH(&q, 0x21, 0x0b, 0x7f, 0x7f, 0xff, 0xee, 0xff);
+	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x21, 0x0b, 0x40, 0x40, 0x77, 0x00, 0x80);
+	check_next("the stop", &q, "23 00 00 00 00 00 00");
+	check_next("then the new spring", &q, "21 0b 40 40 77 00 80");
+	check_next("and nothing else", &q, "");
+}
+
+/*
+ * A load behind a stop with nothing older for the slot is appended: what
+ * the slot held before that stop is not in the queue, and may be another
+ * kind.
+ */
+static void
+test_classic_load_behind_a_lone_stop_waits(void)
+{
+	struct t150_wirequeue q;
+
+	classic(&q);
+	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x21, 0x0c, 0x08, 0x00, 0x08, 0x00, 0xff);
+	check_next("the stop", &q, "23 00 00 00 00 00 00");
+	check_next("then the load", &q, "21 0c 08 00 08 00 ff");
+	check_next("and nothing else", &q, "");
+
+	/* An update behind a stop is never merged either. */
+	classic(&q);
+	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x2c, 0x0c, 0x08, 0x00, 0x08, 0x00, 0xff);
+	check_next("the stop", &q, "23 00 00 00 00 00 00");
+	check_next("then the update", &q, "2c 0c 08 00 08 00 ff");
+	check_next("and nothing else", &q, "");
+
+	/* Behind two stops, a load takes the newer one's place. */
+	classic(&q);
+	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x21, 0x0b, 0x7f, 0x7f, 0xff, 0xee, 0xff);
+	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x21, 0x0c, 0x08, 0x00, 0x08, 0x00, 0xff);
+	check_next("the first stop", &q, "23 00 00 00 00 00 00");
+	check_next("then the damper", &q, "21 0c 08 00 08 00 ff");
+	check_next("and nothing else", &q, "");
+}
+
+/* Stops: a repeated one is dropped, and one after a force takes its place. */
+static void
+test_classic_stops_merge(void)
+{
+	struct t150_wirequeue q;
+
+	classic(&q);
+	PUSH(&q, 0x13, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0xf8, 0x81, 0x84, 0x03, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x13, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	check_int("a second stop of the constant was dropped",
+	    (long)t150_wq_depth(&q), 2);
+
+	classic(&q);
+	PUSH(&q, 0x1c, 0x00, 0xa0, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x2c, 0x0c, 0x08, 0x00, 0x08, 0x00, 0xff);
+	PUSH(&q, 0x13, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	check_next("the stop took the update's place", &q,
+	    "13 00 00 00 00 00 00");
+	check_next("ahead of the other slot", &q, "2c 0c 08 00 08 00 ff");
+	check_next("and nothing else", &q, "");
+
+	/* A stop of one slot behind a stop of every slot is already made. */
+	classic(&q);
+	PUSH(&q, 0xf3, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	check_int("a stop behind a stop of every slot was dropped",
+	    (long)t150_wq_depth(&q), 1);
+
+	/* A load behind it is not merged into it, which would lose the rest. */
+	PUSH(&q, 0x21, 0x0c, 0x08, 0x00, 0x08, 0x00, 0xff);
+	check_next("the stop of everything", &q, "f3 00 00 00 00 00 00");
+	check_next("then the load", &q, "21 0c 08 00 08 00 ff");
+}
+
+/*
+ * The constant slot hovering at no force while the writer is stalled: the
+ * mixer stops it and loads it again on every crossing, and the queue holds
+ * no more than a stop and the newest force however long that goes on.
+ */
+static void
+test_classic_constant_near_no_force_is_bounded(void)
+{
+	struct t150_wirequeue q;
+	int i;
+
+	classic(&q);
+	PUSH(&q, 0x11, 0x00, 0x90, 0x00, 0x00, 0x00, 0x00);
+	for (i = 0; i < 1000; i++) {
+		PUSH(&q, 0x13, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+		PUSH(&q, 0x11, 0x00, (uint8_t)(i & 1 ? 0x70 : 0x90), 0x00,
+		    0x00, 0x00, 0x00);
+	}
+	check_int("a thousand crossings wait as a stop and one force",
+	    (long)t150_wq_depth(&q), 2);
+	check_int("and none was refused", (long)q.dropped, 0);
+	check_next("the stop", &q, "13 00 00 00 00 00 00");
+	check_next("then the newest force", &q, "11 00 70 00 00 00 00");
+
+	/* Ending on a stop, the stop is what waits. */
+	classic(&q);
+	PUSH(&q, 0x13, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	for (i = 0; i < 1000; i++) {
+		PUSH(&q, 0x11, 0x00, 0x90, 0x00, 0x00, 0x00, 0x00);
+		PUSH(&q, 0x13, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	}
+	check_int("from a stop, the crossings wait as two stops",
+	    (long)t150_wq_depth(&q), 2);
+	check_next("a stop", &q, "13 00 00 00 00 00 00");
+	check_next("and another", &q, "13 00 00 00 00 00 00");
 }
 
 static void
@@ -583,19 +703,21 @@ test_classic_merge_stops_at_the_slots_own_commands(void)
 {
 	struct t150_wirequeue q;
 
-	/* A load is never merged, not even into the same load. */
+	/* A load of the same kind takes the place of the load before it. */
 	classic(&q);
 	PUSH(&q, 0x21, 0x0c, 0x08, 0, 0x08, 0, 0xff);
 	PUSH(&q, 0x21, 0x0c, 0x04, 0, 0x04, 0, 0xff);
-	check_int("two loads of one slot both wait",
-	    (long)t150_wq_depth(&q), 2);
+	check_next("two loads of one slot wait as the newest", &q,
+	    "21 0c 04 00 04 00 ff");
+	check_next("and nothing else", &q, "");
 
-	/* An update after a load is not merged into it. */
+	/* An update after a load becomes the load, with the newer values. */
 	classic(&q);
 	PUSH(&q, 0x21, 0x0c, 0x08, 0, 0x08, 0, 0xff);
 	PUSH(&q, 0x2c, 0x0c, 0x04, 0, 0x04, 0, 0xff);
-	check_int("an update behind a load stays behind it",
-	    (long)t150_wq_depth(&q), 2);
+	check_next("an update behind a load is the load", &q,
+	    "21 0c 04 00 04 00 ff");
+	check_next("and nothing else", &q, "");
 
 	/* Nor across a stop of every slot. */
 	classic(&q);
@@ -672,6 +794,9 @@ main(void)
 	test_no_two_slots_look_alike();
 	test_classic_updates_of_one_slot_merge();
 	test_classic_reload_does_not_overtake_its_stop();
+	test_classic_load_behind_a_lone_stop_waits();
+	test_classic_stops_merge();
+	test_classic_constant_near_no_force_is_bounded();
 	test_classic_merge_stops_at_the_slots_own_commands();
 	test_classic_other_slots_do_not_block_a_merge();
 	test_classic_settings_never_merge();

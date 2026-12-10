@@ -298,6 +298,15 @@ queue took to reach it; without the second, a redefinition's commit arrived
 before the packets that define it. A play is not a barrier, so a modulated
 constant still coalesces to one level and one play.
 .Pp
+A G923's commands merge by a rule of their own, with the same aim: a command
+for one of its four slots merges only into the newest waiting for that slot,
+a stop takes the place of the force before it, a force of the same kind takes
+the place of the one before it, and a load takes the place of a stop only
+behind another stop. The wheel is never handed a new kind of effect over one
+it is still rendering, and a slot waits as two commands at most, so a force
+hovering around nothing, which the daemon stops and loads again on every
+crossing, cannot fill the queue.
+.Pp
 Under
 .Fl v
 the count of merged and refused packets is printed on the way out. Merged is

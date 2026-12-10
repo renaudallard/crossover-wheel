@@ -150,6 +150,11 @@ t150_wq_classic(struct t150_wirequeue *q, int classic)
 	q->classic = classic != 0;
 }
 
+/* The operations of a classic slot command, in its low nibble. */
+#define CLASSIC_LOAD	0x01u
+#define CLASSIC_STOP	0x03u
+#define CLASSIC_UPDATE	0x0cu
+
 /*
  * Which of a classic Logitech wheel's four force slots a command addresses,
  * as the bits of its high nibble, or 0 for one that addresses none. A slot
@@ -165,7 +170,7 @@ classic_slots(const uint8_t *buf, size_t len)
 	if (len < 2)
 		return 0;
 	op = buf[0] & 0x0fu;
-	if (op != 0x01 && op != 0x03 && op != 0x0c)
+	if (op != CLASSIC_LOAD && op != CLASSIC_STOP && op != CLASSIC_UPDATE)
 		return 0;
 
 	return buf[0] >> 4;
@@ -173,37 +178,82 @@ classic_slots(const uint8_t *buf, size_t len)
 
 /*
  * The classic wheel's rule, which is the T150's reasoning with that wheel's
- * commands. An update of one slot replaces the newest waiting command for
- * that slot when that command is an update of the same kind, where it
- * stands: nothing after it addresses the slot, so nothing is reordered. A
- * load or a stop is never merged, and nothing merges past one, so a reload
- * cannot overtake the stop before it, which is the reordering the T150's
- * rule made of these commands.
+ * commands: a command for one slot only ever merges into the newest one
+ * waiting for that slot, where it stands, so nothing that addresses the slot
+ * is passed. What the wheel is left holding is what it would have held, and
+ * only states that were never going to be felt are skipped.
  *
- * Returns 1 when it merged.
+ * - A stop after a stop is the same state, and is dropped.
+ * - A stop after a load or an update takes its place: that force was going
+ *   to end before anything else touched the slot.
+ * - A load or an update after a load or an update of the same kind takes
+ *   its place with the newer parameters, keeping the header waiting there.
+ * - A load after a stop is where a reload must not lose the stop before it,
+ *   since nothing says the wheel takes a new kind over one it is rendering.
+ *   It merges only behind two stops, taking the newer one's place while the
+ *   older still stops the slot first. Behind one it waits: what the slot
+ *   held before that stop is not in the queue, since a stop takes the place
+ *   of a force waiting before it.
+ *
+ * Anything else is appended, as is a command for several slots, and one
+ * waiting for several slots is merged into only by a stop that it already
+ * makes. The constant slot near no force is what this is for: the mixer
+ * stops it at no force and loads it again with the next, and a force
+ * hovering there while the wheel is slow would otherwise fill the queue.
+ * Merged, a slot waits as at most a stop and one force, or two stops.
+ *
+ * Returns 1 when the command is accounted for, merged or dropped.
  */
 static int
 classic_merge(struct t150_wirequeue *q, const uint8_t *buf, size_t len)
 {
 	unsigned int slots = classic_slots(buf, len), i;
+	struct t150_wire *w = NULL, *w2 = NULL;
+	uint8_t op = buf[0] & 0x0fu, wop;
 
-	if ((buf[0] & 0x0fu) != 0x0c || slots == 0 ||
-	    (slots & (slots - 1)) != 0)
+	if (slots == 0 || (slots & (slots - 1)) != 0)
 		return 0;
 
 	for (i = q->head; i != q->tail; ) {
-		struct t150_wire *w = &q->ring[--i % T150_WQ_MAX];
+		struct t150_wire *c = &q->ring[--i % T150_WQ_MAX];
 
-		if ((classic_slots(w->buf, w->len) & slots) == 0)
+		if ((classic_slots(c->buf, c->len) & slots) == 0)
 			continue;
-		if (w->len != len || w->buf[0] != buf[0] || w->buf[1] != buf[1])
-			return 0;
-		memcpy(w->buf, buf, len);
+		if (w != NULL) {
+			w2 = c;
+			break;
+		}
+		w = c;
+	}
+	if (w == NULL)
+		return 0;
+	wop = w->buf[0] & 0x0fu;
+
+	if (op == CLASSIC_STOP && wop == CLASSIC_STOP) {
 		q->merged++;
 		return 1;
 	}
+	if (classic_slots(w->buf, w->len) != slots || w->len != len)
+		return 0;
 
-	return 0;
+	if (op == CLASSIC_STOP) {
+		memcpy(w->buf, buf, len);
+	} else if (wop != CLASSIC_STOP) {
+		if (w->buf[1] != buf[1])
+			return 0;
+		if (op == CLASSIC_UPDATE)
+			memcpy(w->buf + 1, buf + 1, len - 1);
+		else
+			memcpy(w->buf, buf, len);
+	} else {
+		if (op != CLASSIC_LOAD || w2 == NULL ||
+		    (w2->buf[0] & 0x0fu) != CLASSIC_STOP)
+			return 0;
+		memcpy(w->buf, buf, len);
+	}
+	q->merged++;
+
+	return 1;
 }
 
 /*
