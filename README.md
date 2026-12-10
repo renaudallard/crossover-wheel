@@ -286,6 +286,14 @@ with no strength. On Windows both live in the vendor's control panel.
   DirectInput does have; the setting here is what the wheel returns to once
   the game lets go.
 
+With two wheels plugged in, both settings go to the one the daemon is
+driving, and the status line describes that one. The daemon keeps the wheel
+it took until that wheel is unplugged, so a T150 plugged in beside a G923
+it already drives waits, and the menu learns which one it took from the
+daemon's own log. Until the daemon has said, or for a daemon started by hand
+whose log the menu cannot read, it goes by the order the daemon looks in: a
+T150, then a G923, then a G29.
+
 Both are written straight to the wheel and remembered, because the wheel
 forgets them when it is unplugged and the daemon is the only thing that
 notices a replug. Remembering means restarting the daemon with the new value,

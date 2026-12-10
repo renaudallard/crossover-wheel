@@ -913,6 +913,12 @@ acquire(struct hid_be *h)
 	for (i = 0; i < WHEELS_MAX; i++)
 		h->last_boot[i] = -1;
 
+	/*
+	 * The menu bar application reads this line to know which wheel is
+	 * held, and "the wheel left the bus", "no wheel yet" and "cannot open
+	 * the wheel" to know none is: noteDaemonLine in t150menu.m. A change
+	 * to their words is a change there too.
+	 */
 	if (h->verbose && aw.failed == 0)
 		daemon_log("wheel %04x:%04x open\n",
 		    (unsigned int)h->wheel->vid, (unsigned int)h->wheel->pid);

@@ -78,6 +78,7 @@ typedef NSInteger NSComparisonResult;
 @interface NSString : NSObject
 @property (readonly) NSUInteger length;
 @property (readonly) const char *fileSystemRepresentation;
+@property (readonly) const char *UTF8String;
 @property (readonly) NSInteger integerValue;
 + (instancetype)stringWithFormat:(NSString *)fmt, ... T150_NS_FORMAT(1, 2);
 + (instancetype)stringWithUTF8String:(const char *)s;

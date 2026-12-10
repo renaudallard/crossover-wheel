@@ -27,6 +27,7 @@
 #import <CommonCrypto/CommonDigest.h>
 
 #include <fcntl.h>
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -136,6 +137,8 @@ static const struct known_wheel known_wheels[] = {
 @property (strong) NSTimer *watch;
 @property (assign) BOOL clientConnected;
 @property (assign) wheel_state wheel;
+/* The wheel the daemon last said it opened, or NULL: see noteDaemonLine. */
+@property (assign) const struct known_wheel *heldWheel;
 /*
  * Whether the daemon that just ended was meant to end. Everything that stops
  * it on purpose clears this first, so the termination handler can tell a stop
@@ -792,9 +795,11 @@ static const struct known_wheel known_wheels[] = {
  * and the PS4 position last, since nothing drives a wheel there. So a T150 in
  * the PS4 position beside a G923 that works says the G923 is connected, and a
  * T150 starting up beside one says starting up, because the daemon waits for
- * the T150 and takes it. This application does not switch a G923 in
- * PlayStation mode itself, as it does a T150 in boot mode: that switch is the
- * daemon's, through IOHID, and is not repeated here.
+ * the T150 and takes it. Ahead of all of them is the wheel the daemon has
+ * said it holds, while that one is on the bus: it keeps it until it goes,
+ * whatever is plugged in beside it (noteDaemonLine). This application does
+ * not switch a G923 in PlayStation mode itself, as it does a T150 in boot
+ * mode: that switch is the daemon's, through IOHID, and is not repeated here.
  *
  * A G29 starting up is not reported. It comes up at the old Driving Force id,
  * which other Logitech wheels share, and only its release number says it is a
@@ -816,14 +821,23 @@ static const struct known_wheel known_wheels[] = {
 }
 
 /*
- * The first of known_wheels on the bus, at its own id or starting up, and
- * which of the two in *ready when that is wanted; NULL when there is none.
- * This is the wheel the status line describes and the one the two settings
- * below are sent to and offered for.
+ * The wheel the daemon holds, while it runs and the wheel is on the bus, and
+ * otherwise the first of known_wheels on the bus, at its own id or starting
+ * up; which of the two in *ready when that is wanted, and NULL when there is
+ * none. This is the wheel the status line describes and the one the two
+ * settings below are sent to and offered for.
  */
 - (const struct known_wheel *)firstWheel:(BOOL *)ready
 {
+	const struct known_wheel *h = self.heldWheel;
 	size_t i;
+
+	if (h != NULL && ((self.daemon != nil && self.daemon.isRunning) ||
+	    [self daemonElsewhere]) && [self wheelAt:h->vid product:h->pid]) {
+		if (ready != NULL)
+			*ready = YES;
+		return h;
+	}
 
 	for (i = 0; i < NKNOWN; i++) {
 		const struct known_wheel *w = &known_wheels[i];
@@ -840,6 +854,19 @@ static const struct known_wheel known_wheels[] = {
 			return w;
 		}
 	}
+
+	return NULL;
+}
+
+/* The entry of known_wheels driven at vid and pid, or NULL. */
+- (const struct known_wheel *)knownWheelAt:(unsigned int)vid
+    product:(unsigned int)pid
+{
+	size_t i;
+
+	for (i = 0; i < NKNOWN; i++)
+		if (known_wheels[i].vid == vid && known_wheels[i].pid == pid)
+			return &known_wheels[i];
 
 	return NULL;
 }
@@ -1109,6 +1136,8 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 	/* A restart replaces the last one's probation with its own. */
 	[self.healthy invalidate];
 	self.healthy = nil;
+	/* And a daemon starting holds no wheel until it says it does. */
+	self.heldWheel = NULL;
 
 	p.fileHandleForReading.readabilityHandler = ^(NSFileHandle *fh) {
 		NSData *d = fh.availableData;
@@ -1148,6 +1177,7 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 			weak.daemon = nil;
 			weak.daemonArgs = nil;
 			weak.clientConnected = NO;
+			weak.heldWheel = NULL;
 
 			/*
 			 * A daemon that was not asked to stop has died, and
@@ -1251,16 +1281,51 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 	 * over as much as sixteen kilobytes, and every hello and goodbye
 	 * launchd has collected arrives in one string.
 	 */
-	for (NSString *line in [s componentsSeparatedByString:@"\n"]) {
-		if ([line containsString:@"said hello"])
-			self.clientConnected = YES;
-		else if ([line containsString:@"client went away"] ||
-		    [line containsString:@"safe state: shutting down"])
-			self.clientConnected = NO;
-	}
+	for (NSString *line in [s componentsSeparatedByString:@"\n"])
+		[self noteDaemonLine:line];
 
 	[self say:s];
 	[self refresh];
+}
+
+/*
+ * What one line of the daemon's says about a game and about the wheel.
+ *
+ * The wheel matters beside a second one. The daemon takes the first of
+ * known_wheels it finds and then keeps that wheel until it leaves the bus,
+ * so a T150 plugged in beside a G923 it already drives waits, and the order
+ * alone named the T150: the status line described it and both settings went
+ * to it. Its "wheel 046d:c266 open" says which one it took. That the wheel
+ * left the bus, that there is none yet, that it could not open one, or its
+ * own shutting down says it holds none. These are lines under -v, which this
+ * application always passes; a daemon whose lines it cannot read leaves the
+ * order to decide, as before.
+ */
+- (void)noteDaemonLine:(NSString *)line
+{
+	const char *c, *at;
+	unsigned int vid, pid;
+	int n = 0;
+
+	if ([line containsString:@"said hello"])
+		self.clientConnected = YES;
+	else if ([line containsString:@"client went away"] ||
+	    [line containsString:@"safe state: shutting down"])
+		self.clientConnected = NO;
+
+	if ([line containsString:@"the wheel left the bus"] ||
+	    [line containsString:@"no wheel yet"] ||
+	    [line containsString:@"cannot open the wheel"] ||
+	    [line containsString:@"safe state: shutting down"]) {
+		self.heldWheel = NULL;
+		return;
+	}
+	if ((c = line.UTF8String) == NULL ||
+	    (at = strstr(c, ": wheel ")) == NULL)
+		return;
+	if (sscanf(at + 2, "wheel %4x:%4x open%n", &vid, &pid, &n) == 2 &&
+	    n > 0)
+		self.heldWheel = [self knownWheelAt:vid product:pid];
 }
 
 #pragma mark - start at login
@@ -1403,13 +1468,8 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 		at += whole;
 		s = [[NSString alloc] initWithBytes:buf length:(NSUInteger)whole
 		    encoding:NSUTF8StringEncoding];
-		for (NSString *line in [s componentsSeparatedByString:@"\n"]) {
-			if ([line containsString:@"said hello"])
-				self.clientConnected = YES;
-			else if ([line containsString:@"client went away"] ||
-			    [line containsString:@"safe state: shutting down"])
-				self.clientConnected = NO;
-		}
+		for (NSString *line in [s componentsSeparatedByString:@"\n"])
+			[self noteDaemonLine:line];
 		if (lseek(fd, at, SEEK_SET) == -1)
 			return;
 	}
