@@ -182,10 +182,10 @@ by default. See
 and RESEARCH.md A51.
 .It Fl r Ar degrees
 Lock to lock, applied whenever a client takes the wheel and again after the
-wheel has been re-acquired. Unset leaves the wheel's own range alone. Any
-number one of the wheels takes is accepted, 40 to 1080, and a range the wheel
-attached does not take, 270 to 1080 on a T150 and 40 to 900 on a G923 or a
-G29, is brought to the nearest it does, with a line under
+wheel has been re-acquired while one holds it. Unset leaves the wheel's own
+range alone. Any number one of the wheels takes is accepted, 40 to 1080, and a
+range the wheel attached does not take, 270 to 1080 on a T150 and 40 to 900 on
+a G923 or a G29, is brought to the nearest it does, with a line under
 .Fl v .
 So 1080 is a G923's or a G29's 900.
 .Pp
@@ -552,7 +552,8 @@ that wants less says so and
 overrides it by hand.
 .Pp
 After that it is the gain the client last asked for that is restored, not full
-scale, whenever the wheel is re-acquired. The proxy sends
+scale, whenever the wheel is re-acquired while the client is connected. The
+proxy sends
 .Dv DIPROP_FFGAIN
 once, when the game sets it, and has no path to send it again, so writing full
 here used to be the end of the driver's chosen strength: a wheel replugged mid
