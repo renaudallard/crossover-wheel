@@ -3626,3 +3626,38 @@ protocol's other wheel, and not a G923.
 > `mov [r14],al`, the id), the length from `HidP_GetCaps`'s
 > `OutputReportByteLength` (`0x7da0`), the force command at `0xb2c8`, the
 > `add sil,0x80` at `0xb229`, the stop of everything at `0xa362`.
+
+**G13. The G29's own firmware: the same report, the same commands; the
+G923's PlayStation edition's is not to be had.** Logitech's G HUB update
+server lists the depots it installs from in a public, unauthenticated
+manifest, and three of them are wheel firmware in the clear: the G29's, the
+G920's, and the G923 Xbox edition's. None is the G923 PlayStation edition's,
+in the three G HUB builds looked at (2025.9, 2026.2, 2026.6), and Logitech
+no longer offers a standalone updater for it. The images are plain ARM
+Cortex-M Thumb code. Disassembled here for interoperability, with the user's
+say so; nothing was run or flashed, and nothing of it is in this project.
+
+In the G29's, firmware 164.01.11, for `046d:c24f`:
+
+- **The report.** Its native joystick descriptor declares one output
+  report, no report id, sixteen bytes on vendor page `0xff00`. The G923's
+  (G11) is the same shape on page `0xff01`.
+- **The settings.** A byte `0xf8` first selects the settings commands, the
+  second byte choosing among `01 02 03 04 07 09 0a 10 12 13 15 81`. For `81`
+  the range is the third byte plus the fourth shifted eight, which is G8's
+  `f8 81 LL HH`; for `12` the low five bits of the third byte are kept, which
+  is G7's rev lights.
+
+What it does not settle: anything the G923 adds, the force commands' kinds
+(dispatched further on, not followed here), and whether a seven byte write
+would be taken in place of the sixteen. The G923 Xbox edition's image has no
+such `0xf8` dispatch, which fits it speaking HID++ (G4) and says nothing
+about the PlayStation edition.
+
+> Manifest: `updates.ghub.logitechg.com/pipeline/v2/update/ghub12/win/public/details.json`,
+> depots at `updates.ghub.logitechg.com/depots/<uuid>/<name>.depot`, each
+> one's SHA-256 matching the manifest's. Depot `g29_dfu`, image
+> `fw_u164-01-11.dfu`, SHA-256 `adc11995...3e8c8b2f` as its `dfu.json`
+> states, loaded at `0x08003000`. The descriptor at image file offset
+> `0x9fa5`, decoded here with a parser of this project's own; the dispatch
+> at `0x08009442`, the range at `0x080094be`, the lights at `0x08009496`.
