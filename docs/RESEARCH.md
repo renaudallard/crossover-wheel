@@ -3701,7 +3701,11 @@ G923.
   is the same push. A clip of 0 is no force.
 - **Damper.** Byte 2 and byte 4 are the slopes, bytes 3 and 5 the signs,
   byte 6 the clip, as the mixer sends them. **A clip of 0 or 1 is no clip
-  at all**, full force, where for the spring it is none.
+  at all**, full force, where a spring's clip of 0 is no force and one of 1
+  the least. Logitech's driver
+  sends the damper 1 every time, and sets its strength by the slopes alone.
+  The mixer sends neither: a clip of 0 stops the slot, and one of 1 goes out
+  as 2.
 - **The slopes are not linear.** The four bit slope indexes a table. The
   spring's runs 32, 48, 64 to 128 in steps of 16, then 160 to 320 in 32s,
   then 384, 448, 512: index 0 is the weakest real spring, as the mixer

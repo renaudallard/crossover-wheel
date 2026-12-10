@@ -421,7 +421,12 @@ spring(uint8_t cmd[T150_MIX_CMD_LEN], const struct t150_condition *c,
 	cmd[6] = clip(c, gain);
 }
 
-/* A damper: a slope and a sign for each side, and no position. */
+/*
+ * A damper: a slope and a sign for each side, and no position. Its clip is
+ * never 1, which the G29's firmware takes, with 0, as no clip at all and
+ * full force, where for a spring it is the least there is (RESEARCH.md
+ * G14). A clip of 0 is not sent either: the slot is stopped.
+ */
 static void
 damper(uint8_t cmd[T150_MIX_CMD_LEN], const struct t150_condition *c,
     uint32_t gain)
@@ -435,6 +440,8 @@ damper(uint8_t cmd[T150_MIX_CMD_LEN], const struct t150_condition *c,
 	cmd[4] = (uint8_t)(kp > COEFF_MAX ? COEFF_MAX : kp);
 	cmd[5] = c->pos_coeff < 0;
 	cmd[6] = clip(c, gain);
+	if (cmd[6] == 1)
+		cmd[6] = 2;
 }
 
 /* The constant force byte for a level in DirectInput units. */

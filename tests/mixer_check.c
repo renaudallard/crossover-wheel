@@ -630,12 +630,43 @@ test_conditions(void)
 			fail("the damper did not take the free slot");
 	}
 
-	/* A condition with no saturation is stopped, not loaded. */
+	/*
+	 * A saturation of 50 is a clip of 50 * 255 / 10000 = 1. A spring is
+	 * sent it, the least it can be. A damper is sent 2, since the G29's
+	 * firmware takes a damper clip of 1 for no clip at all, full force
+	 * (RESEARCH.md G14).
+	 */
+	fresh(&m);
+	sp.u.condition.pos_saturation = 50;
+	sp.u.condition.neg_saturation = 50;
+	da.u.condition.pos_saturation = 50;
+	da.u.condition.neg_saturation = 50;
+	got = t150_mix_pass(&m, fx, 2, T150_DI_MAX, 0, out, T150_MIX_SLOTS);
+	if (got != 2) {
+		fail("a weak spring and damper are not two packets");
+	} else {
+		if (out[0].buf[6] != 1)
+			fail("a spring's clip of 1 was not sent as 1");
+		if (out[1].buf[6] != 2)
+			fail("a damper's clip of 1 was not sent as 2");
+	}
+
+	/*
+	 * A condition with no saturation is stopped, not loaded. For the
+	 * damper this is what keeps it safe: a damper clip of 0 is full force
+	 * on the G29 (RESEARCH.md G14).
+	 */
 	fresh(&m);
 	sp.u.condition.pos_saturation = 0;
 	sp.u.condition.neg_saturation = 0;
 	if (t150_mix_pass(&m, fx, 1, T150_DI_MAX, 0, out, T150_MIX_SLOTS) != 0)
 		fail("a spring with no strength was loaded");
+	fresh(&m);
+	da.u.condition.pos_saturation = 0;
+	da.u.condition.neg_saturation = 0;
+	if (t150_mix_pass(&m, fx + 1, 1, T150_DI_MAX, 0, out,
+	    T150_MIX_SLOTS) != 0)
+		fail("a damper with no saturation was loaded");
 }
 
 /*
