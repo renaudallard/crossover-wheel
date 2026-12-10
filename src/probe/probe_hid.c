@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include "common.h"
+#include "t150/g29.h"
 #include "t150/g923.h"
 #include "t150/t150.h"
 
@@ -40,6 +41,11 @@ pid_meaning(long vid, long pid)
 		return "  <- G923 PlayStation mode, needs report 0x30";
 	if (vid == (long)G923_VID && pid == (long)G923_PID)
 		return "  <- G923 native mode";
+	if (vid == (long)G29_VID && pid == (long)G29_PID_COMPAT)
+		return "  <- Driving Force id, a G29 in PS3 mode if its "
+		    "release matches";
+	if (vid == (long)G29_VID && pid == (long)G29_PID)
+		return "  <- G29 native mode";
 	if (vid != (long)T150_VID)
 		return "";
 	if (pid == (long)T150_PID_BOOT)
@@ -221,7 +227,7 @@ main(int argc, char *argv[])
 	for (i = 0; i < dl.count; i++) {
 		IOHIDDeviceRef dev = (IOHIDDeviceRef)dl.items[i];
 		char product[256], manufacturer[256], serial[256];
-		long dvid = 0, dpid = 0;
+		long dvid = 0, dpid = 0, version;
 
 		(void)probe_get_long(dev, CFSTR(kIOHIDVendorIDKey), &dvid);
 		(void)probe_get_long(dev, CFSTR(kIOHIDProductIDKey), &dpid);
@@ -240,6 +246,15 @@ main(int argc, char *argv[])
 		if (serial[0] != '\0')
 			printf("  %-24s %s\n", "SerialNumber", serial);
 
+		/*
+		 * The release number in hex, as new-lg4ff's masks are
+		 * written: it tells a G29 at 046d:c294.
+		 */
+		if (probe_get_long(dev, CFSTR(kIOHIDVersionNumberKey),
+		    &version) == 0)
+			printf("  %-24s 0x%04lx\n", "VersionNumber", version);
+		else
+			printf("  %-24s (absent)\n", "VersionNumber");
 		print_long(dev, "PrimaryUsagePage",
 		    CFSTR(kIOHIDPrimaryUsagePageKey));
 		print_long(dev, "PrimaryUsage", CFSTR(kIOHIDPrimaryUsageKey));

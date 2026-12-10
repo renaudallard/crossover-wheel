@@ -18,6 +18,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "t150/g29.h"
 #include "t150/proto.h"
 #include "t150/t150.h"	/* the rotation bounds the daemon advertises */
 #include "t150d.h"
@@ -4546,6 +4547,78 @@ test_t150_leaves_out_a_range_it_cannot_take(void)
 	hello(0);
 }
 
+/*
+ * The G29 speaks the G923's classic protocol, so the same session drives
+ * it through the same mixer: the range and the first pass as for the G923,
+ * and a constant. Its descriptor's bounds are its own, 40 to 900.
+ */
+static void
+test_g29_is_driven_like_a_g923(void)
+{
+	struct t150_effect ef;
+
+	gbe.wheel = &t150_wheel_g29;
+	g_reset();
+	gsess.range_deg = 900;
+	g_frame(T150_OP_HELLO, (const uint8_t *)TOKEN, T150_TOKEN_LEN, 0,
+	    T150_OP_OK, T150_ERR_NONE);
+	expect_log("a G29 hello states the range",
+	    "write 7: f8 81 84 03 00 00 00\n");
+	(void)t150_session_tick(&gsess, 0);
+	expect_log("the first pass states every slot of a G29",
+	    "write 7: 13 00 00 00 00 00 00\n" G_SLOTS_QUIET);
+
+	constant(&ef, 0, 5000);
+	g_upload(&ef, 1);
+	g_start(0, 10);
+	expect_log("a G29 is given the constant",
+	    "write 7: 11 00 c0 00 00 00 00\n");
+
+	g_reset();
+	gsess.range_deg = 1000;
+	g_frame(T150_OP_HELLO, (const uint8_t *)TOKEN, T150_TOKEN_LEN, 0,
+	    T150_OP_OK, T150_ERR_NONE);
+	expect_log("a range the G29 cannot take is left out", "");
+	gbe.wheel = &t150_wheel_g923;
+
+	if (t150_wheel_g29.range_min != 40 || t150_wheel_g29.range_max != 900)
+		fail("the G29's bounds are not new-lg4ff's 40 to 900");
+	if (!t150_wheel_g29.host_mixer || t150_wheel_g29.out_report_len != 16)
+		fail("the G29 is not driven as a classic wheel");
+}
+
+/*
+ * Which wheel at 046d:c294 is a G29, by its release number: new-lg4ff's two
+ * patterns, 0x1350 under the mask 0xfff8 and 0x89 in the high byte. The
+ * G923's 0x38, the G27's 0x1230 and the DFGT's 0x13 high byte with another
+ * low byte are other wheels, and must never be sent the G29's switch.
+ */
+static void
+test_g29_is_told_by_its_release(void)
+{
+	static const unsigned int g29[] = { 0x1350, 0x1357, 0x8900, 0x89ff };
+	static const unsigned int other[] = {
+		0x1358, 0x1340, 0x1300, 0x1230, 0x1200, 0x3800, 0x8800, 0x0000
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(g29) / sizeof(g29[0]); i++)
+		if (!g29_release_is_g29(g29[i]) ||
+		    !t150_wheel_g29.boot_ident(g29[i]))
+			fail("a G29's release number was not taken");
+	for (i = 0; i < sizeof(other) / sizeof(other[0]); i++)
+		if (g29_release_is_g29(other[i]) ||
+		    t150_wheel_g29.boot_ident(other[i]))
+			fail("another wheel's release number was taken");
+	if (t150_wheel_g29.boot_pid != G29_PID_COMPAT ||
+	    t150_wheel_g29.boot_report_id != 0 ||
+	    t150_wheel_g29.boot_report_count != 2 ||
+	    t150_wheel_g29.boot_report[7] != 0xf8 ||
+	    t150_wheel_g29.boot_report[8] != 0x09 ||
+	    t150_wheel_g29.boot_report[9] != 0x05)
+		fail("the G29's switch is not two unnumbered commands");
+}
+
 static void
 test_g923_failed_pass(void)
 {
@@ -4807,6 +4880,8 @@ main(void)
 	test_g923_leaves_out_a_range_it_cannot_take();
 	test_t150_leaves_out_a_range_it_cannot_take();
 	test_g923_failed_pass();
+	test_g29_is_driven_like_a_g923();
+	test_g29_is_told_by_its_release();
 	test_a_range_outside_the_bounds_is_refused();
 	test_a_parked_slot_is_taught_only_when_the_game_returns();
 

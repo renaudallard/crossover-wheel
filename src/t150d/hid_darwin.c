@@ -406,24 +406,46 @@ copy_devices(struct hid_be *h)
 	return set;
 }
 
+/* An integer property a device states, or -1. */
+static long
+device_number(IOHIDDeviceRef dev, CFStringRef key)
+{
+	CFTypeRef v = IOHIDDeviceGetProperty(dev, key);
+	int n;
+
+	if (v == NULL || CFGetTypeID(v) != CFNumberGetTypeID() ||
+	    !CFNumberGetValue((CFNumberRef)v, kCFNumberIntType, &n))
+		return -1;
+
+	return n;
+}
+
 /*
- * A wheel whose way out of boot mode is an output report, such as the G923's
- * report 0x30 (RESEARCH.md G2), sent through IOHID to whichever of its nodes
- * takes it. Numbered, so the buffer begins with the report id and the id is
- * passed as well, which is how hidapi's macOS set_report sends one. Opened
- * without seizing it and closed again at once: the wheel leaves the bus as
- * soon as it has the report.
+ * A wheel whose way out of boot mode is output reports, such as the G923's
+ * report 0x30 (RESEARCH.md G2) or the G29's two unnumbered commands (G15),
+ * sent through IOHID to whichever of its nodes takes them. A numbered report
+ * goes out with the id at the front of the buffer and the id passed as well,
+ * and an unnumbered one as the payload alone, which is how hidapi's macOS
+ * set_report sends each. Opened without seizing it and closed again at once:
+ * the wheel leaves the bus as soon as it has the switch.
+ *
+ * For a boot id other wheels share, a node is only sent the switch when the
+ * wheel's boot_ident takes its release number; T150_BOOT_OTHER_MODEL, with
+ * *release set, says something else was there.
  */
 static enum t150_boot_result
-report_switch(struct hid_be *h, const struct t150_wheel *w)
+report_switch(struct hid_be *h, const struct t150_wheel *w,
+    unsigned int *release)
 {
 	CFMutableDictionaryRef d;
 	CFSetRef set;
 	const void **items;
 	uint8_t buf[T150_PKT_MAX];
-	CFIndex k, n;
+	CFIndex k, n, len;
 	io_service_t svc;
-	int sent = 0;
+	unsigned int i;
+	long rel;
+	int sent = 0, other = 0;
 
 	/*
 	 * Asked of the USB registry first, which costs no pump of the run
@@ -449,23 +471,41 @@ report_switch(struct hid_be *h, const struct t150_wheel *w)
 	}
 	CFSetGetValues(set, items);
 
-	buf[0] = w->boot_report_id;
-	memcpy(buf + 1, w->boot_report, w->boot_report_len);
 	for (k = 0; k < n && !sent; k++) {
 		IOHIDDeviceRef dev = (IOHIDDeviceRef)items[k];
 
+		if (w->boot_ident != NULL) {
+			rel = device_number(dev, CFSTR(kIOHIDVersionNumberKey));
+			if (rel < 0 || !w->boot_ident((unsigned int)rel)) {
+				*release = rel < 0 ? 0 : (unsigned int)rel;
+				other = 1;
+				continue;
+			}
+		}
 		if (IOHIDDeviceOpen(dev, kIOHIDOptionsTypeNone) !=
 		    kIOReturnSuccess)
 			continue;
-		sent = IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput,
-		    w->boot_report_id, buf, (CFIndex)w->boot_report_len + 1) ==
-		    kIOReturnSuccess;
+		sent = 1;
+		for (i = 0; i < w->boot_report_count && sent; i++) {
+			len = 0;
+			if (w->boot_report_id != 0)
+				buf[len++] = w->boot_report_id;
+			memcpy(buf + len,
+			    w->boot_report + i * w->boot_report_len,
+			    w->boot_report_len);
+			len += w->boot_report_len;
+			sent = IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput,
+			    w->boot_report_id, buf, len) == kIOReturnSuccess;
+		}
 		(void)IOHIDDeviceClose(dev, kIOHIDOptionsTypeNone);
 	}
 	free(items);
 	CFRelease(set);
 
-	return sent ? T150_BOOT_SENT : T150_BOOT_REFUSED;
+	if (sent)
+		return T150_BOOT_SENT;
+
+	return other ? T150_BOOT_OTHER_MODEL : T150_BOOT_REFUSED;
 }
 
 /*
@@ -483,10 +523,11 @@ boot_switch_one(struct hid_be *h, size_t i)
 {
 	const struct t150_wheel *w = h->wheels[i];
 	enum t150_boot_result r;
+	unsigned int release = 0;
 	uint8_t model = 0;
 
 	if (w->boot_report_len > 0)
-		r = report_switch(h, w);
+		r = report_switch(h, w, &release);
 	else
 		r = t150_boot_switch(w->vid, w->boot_pid, w->boot_switch,
 		    &model);
@@ -506,6 +547,11 @@ boot_switch_one(struct hid_be *h, size_t i)
 			    "%04x:%04x out of boot mode, waiting for it to "
 			    "come back\n",
 			    (unsigned int)w->vid, (unsigned int)w->boot_pid);
+		else if (r == T150_BOOT_OTHER_MODEL && w->boot_report_len > 0)
+			fprintf(stderr, "t150d: boot mode %04x:%04x: another "
+			    "wheel at that id (release %04x), not switching "
+			    "it\n", (unsigned int)w->vid,
+			    (unsigned int)w->boot_pid, release);
 		else if (r == T150_BOOT_OTHER_MODEL)
 			fprintf(stderr, "t150d: boot mode %04x:%04x: %s "
 			    "(0x%02x), not switching it. Use t150boot -V\n",
@@ -596,19 +642,6 @@ find_wheels(struct hid_be *h)
 	return copy_devices(h);
 }
 
-/* An integer property a device states, or -1. */
-static long
-device_number(IOHIDDeviceRef dev, CFStringRef key)
-{
-	CFTypeRef v = IOHIDDeviceGetProperty(dev, key);
-	int n;
-
-	if (v == NULL || CFGetTypeID(v) != CFNumberGetTypeID() ||
-	    !CFNumberGetValue((CFNumberRef)v, kCFNumberIntType, &n))
-		return -1;
-
-	return n;
-}
 
 /* Which listed wheel a device is, or h->nwheels for none of them. */
 static size_t

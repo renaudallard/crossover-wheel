@@ -1,7 +1,8 @@
 /*
  * wheel_classic.c - the commands outside the effect path for a Logitech
  * wheel that speaks the classic protocol, as the G923's PlayStation edition
- * does: the scrub, the centring spring and the range (RESEARCH.md G8).
+ * and the G29 do: the scrub, the centring spring and the range, which
+ * new-lg4ff sends both the same way (RESEARCH.md G8, G15).
  *
  * The packets are the classic Logitech commands RESEARCH.md G8 reads out of
  * new-lg4ff. The code is this project's own, and so are the scales: how a

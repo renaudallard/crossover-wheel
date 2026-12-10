@@ -42,7 +42,9 @@ const struct t150_wheel t150_wheel_g923 = {
 	.boot_switch	= 0,
 	.boot_report_id	= G923_SWITCH_REPORT_ID,
 	.boot_report_len = G923_SWITCH_LEN,
+	.boot_report_count = 1,
 	.boot_report	= G923_SWITCH_PAYLOAD,
+	.boot_ident	= NULL,
 	/*
 	 * Unnumbered and sixteen bytes long: the joystick interface at
 	 * 046d:c266 declares one output report, with no report id, of

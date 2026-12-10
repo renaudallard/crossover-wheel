@@ -42,6 +42,7 @@ typedef int IOHIDReportType;
 #define kIOHIDReportDescriptorKey "ReportDescriptor"
 #define kIOHIDMaxOutputReportSizeKey "MaxOutputReportSize"
 #define kIOHIDProductIDKey "ProductID"
+#define kIOHIDVersionNumberKey "VersionNumber"
 #define kIOHIDPrimaryUsagePageKey "PrimaryUsagePage"
 #define kIOHIDPrimaryUsageKey "PrimaryUsage"
 IOHIDManagerRef IOHIDManagerCreate(CFAllocatorRef, IOOptionBits);

@@ -83,7 +83,7 @@ LIB_OBJS  = $(addprefix $(LIBOBJ)/,$(addsuffix .o,$(LIB_NAMES)))
 # real backend only exists on macOS, and the tests never link it: they drive
 # the logging one, which is the point of having it.
 DAEMON_LIB_NAMES = session backend_fake wirequeue wheel_t150 wheel_classic \
-                   wheel_g923 mixer
+                   wheel_g923 wheel_g29 mixer
 DAEMON_EXTRA_OBJS =
 ifeq ($(UNAME_S),Darwin)
 DAEMON_EXTRA_OBJS += $(DAEMONOBJ)/hid_darwin.o $(MAC_OBJS)

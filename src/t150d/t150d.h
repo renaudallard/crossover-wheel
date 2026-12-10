@@ -251,14 +251,22 @@ struct t150_wheel {
 	 * Where it comes up, and how it is switched out. A boot_pid of 0 means
 	 * the wheel comes up ready and nothing is switched. Otherwise, with a
 	 * boot_report_len of 0, the switch is the Thrustmaster vendor request
-	 * t150_boot_switch sends, carrying boot_switch; with one, it is that
-	 * output report, numbered boot_report_id, sent through IOHID.
+	 * t150_boot_switch sends, carrying boot_switch; with one, it is
+	 * boot_report_count output reports of boot_report_len bytes each, one
+	 * after the other in boot_report, numbered boot_report_id or 0 for
+	 * unnumbered, sent through IOHID.
 	 */
 	uint16_t	 boot_pid;
 	uint16_t	 boot_switch;
 	uint8_t		 boot_report_id;
 	uint8_t		 boot_report_len;
+	uint8_t		 boot_report_count;
 	uint8_t		 boot_report[T150_PKT_MAX - 1];
+	/*
+	 * Whether a device at boot_pid is this wheel, from its release number,
+	 * for a boot id other wheels share. NULL takes any device there.
+	 */
+	int		(*boot_ident)(unsigned int release);
 	/*
 	 * The report id every packet goes out under, 0 for unnumbered. The
 	 * T150 is 0 although its descriptor declares 0x0A, because 0 is what
@@ -308,6 +316,7 @@ struct t150_wheel {
 /* The wheels there are. main.c lists them for the backend to choose from. */
 extern const struct t150_wheel t150_wheel_t150;
 extern const struct t150_wheel t150_wheel_g923;
+extern const struct t150_wheel t150_wheel_g29;
 
 /* The classic Logitech wheels' scrub, centring spring and range. */
 size_t	t150_classic_scrub(struct t150_wire *out, size_t max);

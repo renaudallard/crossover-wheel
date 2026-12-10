@@ -3753,3 +3753,47 @@ means the same for every kind.
 > load at `0x08008474` and decode at `0x08008b08`, the spring's tick at
 > `0x08008d64`, the damper's at `0x08008558` with its clip test at
 > `0x080085c8`, the slope tables at `0x0800d540` and `+0x20`.
+
+**G15. The G29: the G923's PlayStation edition's protocol, behind another
+switch.** The daemon drives a G29 now, through the same host mixer, the same
+classic commands and the same sixteen byte report as the G923 (G3, G8, G13,
+G14). What differs is how it is found and switched, and that is all read
+from new-lg4ff and the G29's firmware; no G29 has been near any of it.
+
+- **Where it comes up.** new-lg4ff supports a G29 only with the switch on
+  its base at PS3, and switches it automatically only from `046d:c294`, the
+  old Driving Force id, which other Logitech wheels share in their
+  compatibility modes. Its native id is `046d:c24f`. What id the PS4
+  position gives is in nothing read here, so that position is not handled.
+- **How it is told.** At `c294` a wheel is a G29 when its release number,
+  the device descriptor's `bcdDevice`, matches `0x1350` under the mask
+  `0xfff8` or `0x8900` under `0xff00`. Anything else there is left alone:
+  the G923's `0x38xx`, the G27's `0x1230`, a plain Driving Force. On a Mac
+  the daemon reads it as the HID device's `VersionNumber`. That this is
+  `bcdDevice` is not stated by any Apple source read here; it is how Wine
+  takes it, which gives the same field the HID property on its IOHID
+  backend and the USB device's release number on its Xbox 360 one, and how
+  SDL takes it for its device GUIDs.
+- **How it is switched.** Two commands on the output report, one after the
+  other: `f8 0a 00 00 00 00 00`, so the wheel returns to its compatibility
+  mode after a USB reset, then `f8 09 05 01 01 00 00`, the switch, after
+  which it re-enumerates at `c24f`. The G29's firmware has four joystick
+  descriptors besides its native one, for its compatibility modes, and
+  every one declares a single unnumbered seven byte output report on page
+  `0xff00`, so each command is one whole report, sent with no id byte in
+  front. Its settings handler takes `f8 09`, branching on the third byte
+  (G13).
+- **Its bounds.** 40 to 900 degrees, as new-lg4ff gives it, the same range
+  command and the same centring spring as the G923's.
+
+> new-lg4ff `hid-lg4ff.c:252-253` (the G29's range), `:327-340` (its two
+> release patterns), `:351-352` (the order they are tried in),
+> `:392-396` (`lg4ff_mode_switch_ext09_g29`), `:498-514` (`lg4ff_send_cmd`,
+> the report's first field), `:2209-2240` (`lg4ff_handle_multimode_wheel`,
+> switching only from `c294`), `:2386-2396` (the centring spring, the same
+> for every wheel but the Formula Force EX); `README.md:18` ("switch in PS3
+> mode"). The firmware's descriptors at image file offsets `0xa074`,
+> `0xa134`, `0xa1de` and `0xa28c`, decoded here as G13's. Apple
+> IOHIDFamily `IOHIDDeviceKeys.h` (`kIOHIDVersionNumberKey`); CrossOver
+> 26.3.0's winebus `bus_iohid.c:286` and `bus_xbox360.c:546-547`; SDL
+> 2.30.12 `SDL_iokitjoystick.c:475`.

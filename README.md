@@ -431,7 +431,7 @@ in-bottle bus driver was considered and rejected.
 | `t150d` protocol, slots, downgrades, watchdog | written and tested on Linux |
 | `src/t150d/wirequeue.c` the writer's coalescing queue | written and tested on Linux; the threading around it is macOS only |
 | `src/t150d/wheel_t150.c` the wheel descriptor | written and tested on Linux; the T150 is the only wheel in it |
-| `src/t150d/mixer.c` the G923 host mixer | written and tested on Linux, and driven by the session; the daemon picks a G923 at `046d:c266` off the bus, with or without `-w`; nothing has run on one |
+| `src/t150d/mixer.c` the G923 and G29 host mixer | written and tested on Linux, and driven by the session; the daemon picks a G923 at `046d:c266` or a G29 at `046d:c24f` off the bus, with or without `-w`; nothing has run on either |
 | `t150d` macOS HID backend | working: drives a real wheel unprivileged under a running game, survives unplug and replug, and its shutdown stops a runaway effect |
 | `t150-dinput8.dll` the in-bottle proxy | working: Assetto Corsa drives the wheel through it, and it reconnects by itself to a restarted daemon |
 | `probe_dinput.exe` the in-bottle probe | run on hardware in test 27: it mapped the wheel, walked all twenty one controls with a person answering, and played two effects that were felt. Also runs under Wine in CI against a wheel shaped uinput device |
@@ -917,13 +917,13 @@ update it belongs behind. Without the first a level re-uploaded after a stop
 reached the wheel ahead of the stop, a kick in the new direction; without the
 second a redefinition's commit arrived before the packets that define it,
 which is a sequence no wheel has been seen receiving. A play is not a barrier,
-so a modulated constant still coalesces. A G923's commands merge by a rule of
-their own: a command for one of its four slots merges only into the newest
-waiting for that slot, a repeated stop is dropped, a stop takes the place of
-the force before it, a force of the same kind takes the place of the one
-before it, and a load takes the place of a stop only behind another stop, so
-the wheel is never handed a new kind of effect over one it still renders and
-a slot waits as two commands at most. `-v` prints the merged and refused
+so a modulated constant still coalesces. A G923's or G29's commands merge by
+a rule of their own: a command for one of its four slots merges only into the
+newest waiting for that slot, a repeated stop is dropped, a stop takes the
+place of the force before it, a force of the same kind takes the place of the
+one before it, and a load takes the place of a stop only behind another stop,
+so the wheel is never handed a new kind of effect over one it still renders
+and a slot waits as two commands at most. `-v` prints the merged and refused
 counts on
 the way out, and after coalescing a refusal means the wheel stopped taking
 writes altogether. The first refusal is said when it happens too, because a log
@@ -1225,6 +1225,14 @@ looks, and drives it through a host mixer, with or without `-w`, so the menu
 bar app drives one too, and the proxy wraps it. No G923 has been near any of
 this, so whether it works is the first thing its owner will find out:
 [PROBES.md](docs/PROBES.md) has the measurements to start with.
+
+The Logitech G29 speaks the same protocol and is driven the same way. With
+the switch on its base at PS3 it comes up as `046d:c294`, the old Driving
+Force id, which other Logitech wheels share; the daemon tells a G29 there by
+its release number, switches it, and drives it at `046d:c24f`. The PS4
+position is not handled. No G29 has been near this either (RESEARCH.md G15).
+The Xbox editions of the G923 and the G920 speak another protocol and are
+not supported.
 
 In the bottle, DirectInput 8 games and SDL games both count: SDL implements
 Windows force feedback over DirectInput 8, so the same proxy serves both, as

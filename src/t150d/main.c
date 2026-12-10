@@ -71,6 +71,7 @@ static volatile sig_atomic_t quit;
 static const struct t150_wheel *const wheels[] = {
 	&t150_wheel_t150,
 	&t150_wheel_g923,
+	&t150_wheel_g29,
 };
 #define NWHEELS		(sizeof(wheels) / sizeof(wheels[0]))
 

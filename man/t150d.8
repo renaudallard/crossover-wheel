@@ -33,6 +33,13 @@ uploading effects. A wheel it holds is kept until it goes, so a T150 plugged in
 beside a G923 already held waits for that. That path has never run on a G923.
 RESEARCH.md section G has what is still unknown.
 .Pp
+It drives a Logitech G29 the same way, at
+.Li 046d:c24f .
+With the switch on its base at PS3 a G29 comes up as
+.Li 046d:c294 ,
+an id other Logitech wheels share, and only a wheel there whose release
+number is a G29's is switched. That path has never run on a G29 either.
+.Pp
 It needs no entitlement, no root and no system extension. It must run as the
 console user, because
 .Fn IOHIDDeviceSetReport
@@ -177,7 +184,8 @@ and RESEARCH.md A51.
 Lock to lock, applied whenever a client takes the wheel and again after the
 wheel has been re-acquired. Unset leaves the wheel's own range alone. Any
 number one of the wheels takes is accepted, 40 to 1080, and a range the wheel
-attached does not take, 270 to 1080 on a T150 and 40 to 900 on a G923, is left
+attached does not take, 270 to 1080 on a T150 and 40 to 900 on a G923 or a
+G29, is left
 out with a line under
 .Fl v
 rather than clamped.
@@ -298,14 +306,14 @@ queue took to reach it; without the second, a redefinition's commit arrived
 before the packets that define it. A play is not a barrier, so a modulated
 constant still coalesces to one level and one play.
 .Pp
-A G923's commands merge by a rule of their own, with the same aim: a command
-for one of its four slots merges only into the newest waiting for that slot,
-a repeated stop is dropped, a stop takes the place of the force before it, a
-force of the same kind takes the place of the one before it, and a load takes
-the place of a stop only behind another stop. The wheel is never handed a new
-kind of effect over one it is still rendering, and a slot waits as two
-commands at most, so a force hovering around nothing, which the daemon stops
-and loads again on every crossing, cannot fill the queue.
+A G923's or a G29's commands merge by a rule of their own, with the same
+aim: a command for one of its four slots merges only into the newest waiting
+for that slot, a repeated stop is dropped, a stop takes the place of the force
+before it, a force of the same kind takes the place of the one before it, and
+a load takes the place of a stop only behind another stop. The wheel is never
+handed a new kind of effect over one it is still rendering, and a slot waits
+as two commands at most, so a force hovering around nothing, which the daemon
+stops and loads again on every crossing, cannot fill the queue.
 .Pp
 Under
 .Fl v
@@ -447,6 +455,11 @@ is switched with an output report instead, report
 .Li 0x30 ,
 through IOHID, and comes back at
 .Li 046d:c266 .
+A G29 found at
+.Li 046d:c294
+is sent two unnumbered output reports once its release number says it is a
+G29, any other wheel at that id being left alone, and comes back at
+.Li 046d:c24f .
 .Sh THE EMITTER
 Effect parameters are state and are coalesced; everything else is an event
 and is not.
