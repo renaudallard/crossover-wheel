@@ -1229,8 +1229,9 @@ this, so whether it works is the first thing its owner will find out:
 The Logitech G29 speaks the same protocol and is driven the same way. With
 the switch on its base at PS3 it comes up as `046d:c294`, the old Driving
 Force id, which other Logitech wheels share; the daemon tells a G29 there by
-its release number, switches it, and drives it at `046d:c24f`. The PS4
-position is not handled. No G29 has been near this either (RESEARCH.md G15).
+its release number, switches it, and drives it at `046d:c24f`, and the proxy
+wraps it under an instance GUID of its own. The PS4 position is not handled.
+No G29 has been near this either (RESEARCH.md G15).
 The Xbox editions of the G923 and the G920 speak another protocol and are
 not supported.
 

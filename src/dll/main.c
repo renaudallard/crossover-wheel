@@ -469,7 +469,8 @@ di_FindDevice(IDirectInput8W *self, REFGUID guid, LPCWSTR name, LPGUID out)
 	IDirectInput8W *inner = DI_INNER(self);
 	HRESULT hr = IDirectInput8_FindDevice(inner, guid, name, out);
 	static const GUID *const stable[] = {
-		&t150_instance_guid, &t150_g923_instance_guid
+		&t150_instance_guid, &t150_g923_instance_guid,
+		&t150_g29_instance_guid
 	};
 	GUID wheel;
 	size_t i;

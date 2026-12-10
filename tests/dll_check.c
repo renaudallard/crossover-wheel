@@ -465,6 +465,14 @@ test_wheel_match(void)
 	g.Data1 = 0xc267046d;
 	if (t150_is_wheel(&g))
 		fail("a G923 in PlayStation mode was taken for a wheel");
+
+	/*
+	 * A G29 in native mode is a wheel. At the Driving Force id it comes
+	 * up at it is not, which is the id checked above as another wheel.
+	 */
+	g.Data1 = 0xc24f046d;
+	if (!t150_is_wheel(&g))
+		fail("a G29 in native mode was not recognised");
 }
 
 /*
@@ -528,6 +536,20 @@ test_stable_instance(void)
 		fail("an instance guid does not stand for its product");
 	if (t150_is_wheel(&t150_g923_instance_guid))
 		fail("the G923's instance guid was taken for a product guid");
+
+	/* And the G29's, apart from both. */
+	g.Data1 = 0xc24f046d;
+	if (t150_instance_for(&g) != &t150_g29_instance_guid)
+		fail("a G29 was not given its own instance guid");
+	if (!t150_is_stable_instance(&t150_g29_instance_guid))
+		fail("the G29's instance guid was not recognised");
+	if (IsEqualGUID(&t150_g29_instance_guid, &t150_instance_guid) ||
+	    IsEqualGUID(&t150_g29_instance_guid, &t150_g923_instance_guid))
+		fail("the G29 shares an instance guid");
+	if (t150_stable_product(&t150_g29_instance_guid) != 0xc24f046d)
+		fail("the G29's instance guid does not stand for its product");
+	if (t150_is_wheel(&t150_g29_instance_guid))
+		fail("the G29's instance guid was taken for a product guid");
 }
 
 /*

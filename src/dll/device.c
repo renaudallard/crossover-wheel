@@ -16,9 +16,9 @@
  * for a game that assumes the convention and cannot rebind: swap for the
  * labels, invert for the rest position, full for both. A37 is the
  * measurement of what is actually wrong with the descriptor. It applies to
- * whichever wheel is wrapped, a G923 included, which the mescon driver's
- * wiki reports also rests a released pedal at logical maximum; none of it
- * was measured on one.
+ * whichever wheel is wrapped, a G923 or a G29 included; the mescon driver's
+ * wiki reports a G923 also rests a released pedal at logical maximum, and
+ * none of it was measured on either.
  *
  * Copyright (c) 2026 Renaud Allard
  * SPDX-License-Identifier: BSD-2-Clause
@@ -28,12 +28,14 @@
 #include <string.h>
 
 #include "proxy.h"
+#include "t150/g29.h"
 #include "t150/g923.h"
 #include "t150/t150.h"
 
 /*
  * A DirectInput product GUID carries the USB ids in its first word. The
- * wheels are the daemon's: a T150, and a G923 once it is in native mode.
+ * wheels are the daemon's: a T150, and a G923 or a G29 once it is in
+ * native mode.
  */
 #define PRODUCT_WORD(vid, pid)	(((DWORD)(pid) << 16) | (DWORD)(vid))
 
@@ -44,7 +46,8 @@ t150_is_wheel(const GUID *product)
 		return 0;
 
 	return product->Data1 == PRODUCT_WORD(T150_VID, T150_PID_FIRMWARE) ||
-	    product->Data1 == PRODUCT_WORD(G923_VID, G923_PID);
+	    product->Data1 == PRODUCT_WORD(G923_VID, G923_PID) ||
+	    product->Data1 == PRODUCT_WORD(G29_VID, G29_PID);
 }
 
 /*
@@ -90,6 +93,11 @@ const GUID t150_g923_instance_guid = {
 	{ 0x74, 0x31, 0x35, 0x30, 0x66, 0x66, 0x62, 0x00 }
 };
 
+const GUID t150_g29_instance_guid = {
+	0x74313530, G29_PID, G29_VID,
+	{ 0x74, 0x31, 0x35, 0x30, 0x66, 0x66, 0x62, 0x00 }
+};
+
 const GUID *
 t150_instance_for(const GUID *product)
 {
@@ -99,6 +107,8 @@ t150_instance_for(const GUID *product)
 		return &t150_instance_guid;
 	if (product->Data1 == PRODUCT_WORD(G923_VID, G923_PID))
 		return &t150_g923_instance_guid;
+	if (product->Data1 == PRODUCT_WORD(G29_VID, G29_PID))
+		return &t150_g29_instance_guid;
 
 	return NULL;
 }
@@ -110,7 +120,8 @@ t150_is_stable_instance(const GUID *instance)
 		return 0;
 
 	return IsEqualGUID(instance, &t150_instance_guid) ||
-	    IsEqualGUID(instance, &t150_g923_instance_guid) ? 1 : 0;
+	    IsEqualGUID(instance, &t150_g923_instance_guid) ||
+	    IsEqualGUID(instance, &t150_g29_instance_guid) ? 1 : 0;
 }
 
 /* The product word a stable instance GUID stands for: its ids are in it. */

@@ -76,6 +76,7 @@ int	t150_is_wheel(const GUID *product);
  */
 extern const GUID t150_instance_guid;
 extern const GUID t150_g923_instance_guid;
+extern const GUID t150_g29_instance_guid;
 const GUID *t150_instance_for(const GUID *product);
 int	t150_is_stable_instance(const GUID *instance);
 DWORD	t150_stable_product(const GUID *instance);
