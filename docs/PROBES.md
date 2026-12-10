@@ -699,6 +699,45 @@ cold it should say it switched the wheel at `046d:c267` out of boot mode, then
 `wheel 046d:c266 open`. A game in the bottle with `T150_LOG` set should then
 log `wrapped the wheel`.
 
+## The Logitech G29: what its first session has to measure
+
+None of this has been run either. The G29 speaks the G923's protocol, so its
+force steps are the G923's; what is its own is how it is found and switched
+(RESEARCH.md G15). Set the switch on its base to PS3 before plugging it in,
+and run these in order, with nothing else holding the wheel.
+
+```sh
+# 1. What macOS publishes for it as it comes up, at the Driving Force id,
+#    VersionNumber above all: 0x135x or 0x89xx is a G29.
+./build/bin/probe_hid -v 0x046d -p 0xc294 -o g29-compat
+
+# 2. The switch, two unnumbered commands on one handle, as the daemon sends
+#    them: back to this mode on a USB reset, then native mode.
+./build/bin/probe_setreport -v 0x046d -p 0xc294 \
+    -x "f8 0a 00 00 00 00 00" -x "f8 09 05 01 01 00 00"
+
+# 3. What it comes back as, a few seconds later.
+./build/bin/probe_hid -v 0x046d -p 0xc24f -o g29
+
+# 4. A quarter of full force on the constant slot, then the slot stopped,
+#    written out to the sixteen byte report as for the G923.
+./build/bin/probe_setreport -v 0x046d -p 0xc24f \
+    -x "11 00 a0 00 00 00 00 00 00 00 00 00 00 00 00 00"
+./build/bin/probe_setreport -v 0x046d -p 0xc24f \
+    -x "13 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+```
+
+| Step | Question | If the answer is not the expected one |
+| --- | --- | --- |
+| 1 | Is it at `046d:c294`, and does its `VersionNumber` match a G29's pattern? | The daemon leaves a wheel there alone unless it matches (`g29_release_is_g29` in `include/t150/g29.h`). Record the number; if it is a G29's and does not match, the pattern needs it. If the wheel is elsewhere, record where. |
+| 2 | Does the two command switch work on the unnumbered report? | The daemon sends it this way (`report_switch` in `hid_darwin.c`). |
+| 3 | Does it come back at `046d:c24f`, with the firmware's descriptor: no report id and a sixteen byte output report? | `out_report_id` and `out_report_len` in `wheel_g29.c` follow what it declares. |
+| 4 | Does the constant move the rim, and which way does `0xa0` turn it? | The same question and the same consequence as the G923's step 4. |
+
+Then the daemon, as for the G923: `./build/bin/t150d -v` should say it
+switched the wheel at `046d:c294` out of boot mode, then
+`wheel 046d:c24f open`.
+
 ---
 
 ## What the answers decide
