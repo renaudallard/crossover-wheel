@@ -1,6 +1,8 @@
 crossover-wheel, macOS arm64. Needs macOS 26 or newer.
 
 Force feedback for a Thrustmaster T150 in games running under CrossOver.
+Support for the Logitech G923 PlayStation edition and the G29 is written and
+has not yet run on either wheel.
 
 No kext, no system extension, no SIP or AMFI change, and no password at any
 point. Everything happens in your own account and the daemon that talks to the
@@ -132,17 +134,19 @@ that game. Start it first, or restart the game.
 reporting 100% CPU. The menu bar application always passes it; it is not the
 daemon's own default only because it is newer than the rest.
 
-SET YOUR GAME TO 1080 DEGREES
+SET YOUR GAME TO THE WHEEL'S ROTATION
 
 No game can tell a wheel what rotation range to be at: on Windows that number
-lives in Thrustmaster's control panel, and a game simply assumes the wheel is
+lives in the vendor's control panel, and a game simply assumes the wheel is
 already at whatever the game's own setting says. Something else has to set it,
-which is what the menu's Rotation rows and t150ctl range are for. This wheel
-is 1080 and games often default to 900, so out of the box they disagree and
-the car responds to your hands by 900/1080 of what it means to.
+which is what the menu's Rotation rows and t150ctl range are for. A T150 is
+1080 and games often default to 900, so out of the box they disagree and the
+car responds to your hands by 900/1080 of what it means to.
 
-Set the game to 1080 and they agree. t150ctl range moves the wheel instead,
-if you would rather drive at a shorter range: set both to the same number.
+Set the game to 1080 and they agree. A G923 or a G29 turns no further than
+900: with one connected the menu's rows stop there and the 1080 default is
+900 on it, so set the game to 900. t150ctl range moves the wheel instead, if
+you would rather drive at a shorter range: set both to the same number.
 
 TWO THINGS macOS WILL DO TO YOU
 
