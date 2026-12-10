@@ -78,7 +78,8 @@ static const struct t150_wheel *const wheels[] = {
 /*
  * The rotation ranges -r may name: any one of the wheels takes it. Which
  * wheel is attached is not known when the option is read, so the session
- * leaves out a range the wheel it finds does not take, and says so.
+ * brings a range the wheel it finds does not take to the nearest it does,
+ * and says so.
  */
 static unsigned int
 range_lowest(void)
@@ -550,7 +551,7 @@ consume(struct t150_session *s, int fd, uint8_t *buf, size_t have, int *done)
 
 /*
  * Degrees lock to lock, refusing anything none of the wheels will take. The
- * session leaves out what the wheel it finds does not take.
+ * session brings it to the nearest the wheel it finds takes.
  */
 static int
 parse_range(const char *s, unsigned int *out)
@@ -649,9 +650,9 @@ usage(void)
 	    "               stopping mid session. Worth up to a whole period,\n"
 	    "               and never measured to be worth anything\n"
 	    "  -r degrees   lock to lock, %u to %u, set whenever a client takes\n"
-	    "               the wheel, if that wheel takes it. No game can\n"
-	    "               ask for this: DirectInput has no property for it.\n"
-	    "               Unset leaves the wheel's own range alone\n"
+	    "               the wheel, or the nearest that wheel takes. No game\n"
+	    "               can ask for this: DirectInput has no property for\n"
+	    "               it. Unset leaves the wheel's own range alone\n"
 	    "  -t           re-send an effect's three packets whenever any of\n"
 	    "               them changes, as builds before this one did. The\n"
 	    "               default sends only the packet that moved, which is\n"

@@ -274,10 +274,11 @@ with no strength. On Windows both live in the vendor's control panel.
 - **Rotation** sets lock to lock: 270, 360, 540, 720, 900 or 1080 degrees. Set
   it to whatever your game's own steering setting says. **1080 is the T150's
   own**, which is where it powers up (A49), so that row is how you get back to
-  standard travel. A G923 or a G29 takes 40 to 900, so on those 1080 is left
-  out and the log says so. Every row sends its number, because a wheel keeps
-  a range until it is unplugged and there is no packet meaning "forget what I
-  told you"; whatever is chosen is reapplied after a replug.
+  standard travel. A G923 or a G29 turns no further than 900, so with one of
+  those connected the rows stop at 900, and a 1080 picked for a T150, or
+  never changed, is 900 on it. Every row sends its number, because a wheel
+  keeps a range until it is unplugged and there is no packet meaning "forget
+  what I told you"; whatever is chosen is reapplied after a replug.
 - **Centring spring** is for games that send **no** force feedback at all,
   where the wheel would otherwise stay limp. Off by default, because a game
   that does send forces has the spring fighting them. A game that turns the
@@ -860,10 +861,10 @@ above.
 
 `-r` takes any number one of the daemon's wheels takes, 40 to 1080, because
 which wheel is attached is not known when it is read. A number the wheel
-found does not take is left out, and the wheel keeps its own range, with a
-line saying so under `-v`: a T150 takes 270 to 1080 and a G923 or a G29 40 to
-900, so `-r 100` no longer stops the daemon at startup as it used to, but it
-does not reach a T150 either, and `-r 1080` does not reach the other two.
+found does not take is brought to the nearest it does, with a line saying so
+under `-v`: a T150 takes 270 to 1080 and a G923 or a G29 40 to 900, so
+`-r 100` gives a T150 its 270 rather than stopping the daemon at startup as
+it used to, and `-r 1080` gives the other two their 900.
 
 This README said the opposite until 0.1.27, in bold: do not use `-r` with a
 game. That rested on a test which set 270, 900 and 1080 under a game and felt

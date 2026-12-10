@@ -97,6 +97,26 @@ typedef enum {
 	WHEEL_READY	/* at a firmware id the daemon drives */
 } wheel_state;
 
+/*
+ * The wheels the daemon drives, in the order it prefers them: where each is
+ * driven, where it comes up before it has been switched, and the widest
+ * rotation it takes. A boot id of 0 is one this application does not report:
+ * see wheelState.
+ */
+struct known_wheel {
+	unsigned int	vid;
+	unsigned int	pid;
+	unsigned int	boot_pid;
+	int		widest;
+};
+
+static const struct known_wheel known_wheels[] = {
+	{ T150_VID, T150_PID_FIRMWARE, T150_PID_BOOT, (int)T150_RANGE_MAX },
+	{ G923_VID, G923_PID, G923_PID_PS, (int)G923_RANGE_MAX },
+	{ G29_VID, G29_PID, 0, (int)G29_RANGE_MAX },
+};
+#define NKNOWN	(sizeof(known_wheels) / sizeof(known_wheels[0]))
+
 @interface T150Menu : NSObject <NSApplicationDelegate, NSWindowDelegate,
     NSMenuDelegate>
 @property (strong) NSStatusItem *item;
@@ -112,6 +132,7 @@ typedef enum {
 @property (strong) NSMenuItem *statusLine;
 @property (strong) NSMenuItem *runItem;
 @property (strong) NSMenuItem *loginItem;
+@property (strong) NSMenuItem *rotationItem;
 @property (strong) NSTimer *watch;
 @property (assign) BOOL clientConnected;
 @property (assign) wheel_state wheel;
@@ -433,10 +454,10 @@ typedef enum {
 	 * DirectInput has no property for either, so on Windows they live in
 	 * Thrustmaster's control panel and here they live in this menu.
 	 */
-	NSMenuItem *rot = [[NSMenuItem alloc] initWithTitle:@"Rotation"
+	self.rotationItem = [[NSMenuItem alloc] initWithTitle:@"Rotation"
 	    action:NULL keyEquivalent:@""];
-	rot.submenu = [self buildRotationMenu];
-	[m addItem:rot];
+	self.rotationItem.submenu = [self buildRotationMenu];
+	[m addItem:self.rotationItem];
 
 	NSMenuItem *ac = [[NSMenuItem alloc] initWithTitle:@"Centring spring"
 	    action:NULL keyEquivalent:@""];
@@ -670,6 +691,7 @@ typedef enum {
 {
 	(void)menu;
 	self.wheel = [self wheelState];
+	self.rotationItem.submenu = [self buildRotationMenu];
 	[self checkBottles];
 	[self refresh];
 }
@@ -765,14 +787,14 @@ typedef enum {
  * because a wheel in that position is rigid as well as unfindable and the two
  * together read as a broken wheel.
  *
- * In the order the daemon takes them and it stops at the first hit: a T150
- * ready or starting up, then a G923 the same, then a G29 ready, and the PS4
- * position last, since nothing drives a wheel there. So a T150 in the PS4
- * position beside a G923 that works says the G923 is connected, and a T150
- * starting up beside one says starting up, because the daemon waits for the
- * T150 and takes it. This application does not switch a G923 in PlayStation
- * mode itself, as it does a T150 in boot mode: that switch is the daemon's,
- * through IOHID, and is not repeated here.
+ * In the order the daemon takes them, known_wheels, and it stops at the first
+ * hit: a T150 ready or starting up, then a G923 the same, then a G29 ready,
+ * and the PS4 position last, since nothing drives a wheel there. So a T150 in
+ * the PS4 position beside a G923 that works says the G923 is connected, and a
+ * T150 starting up beside one says starting up, because the daemon waits for
+ * the T150 and takes it. This application does not switch a G923 in
+ * PlayStation mode itself, as it does a T150 in boot mode: that switch is the
+ * daemon's, through IOHID, and is not repeated here.
  *
  * A G29 starting up is not reported. It comes up at the old Driving Force id,
  * which other Logitech wheels share, and only its release number says it is a
@@ -783,20 +805,43 @@ typedef enum {
  */
 - (wheel_state)wheelState
 {
-	if ([self wheelAt:T150_VID product:T150_PID_FIRMWARE])
-		return WHEEL_READY;
-	if ([self wheelAt:T150_VID product:T150_PID_BOOT])
-		return WHEEL_BOOT;
-	if ([self wheelAt:G923_VID product:G923_PID])
-		return WHEEL_READY;
-	if ([self wheelAt:G923_VID product:G923_PID_PS])
-		return WHEEL_BOOT;
-	if ([self wheelAt:G29_VID product:G29_PID])
-		return WHEEL_READY;
+	BOOL ready;
+
+	if ([self firstWheel:&ready] != NULL)
+		return ready ? WHEEL_READY : WHEEL_BOOT;
 	if ([self wheelAt:T150_VID product:T150_PID_PS4])
 		return WHEEL_PS4;
 
 	return WHEEL_NONE;
+}
+
+/*
+ * The first of known_wheels on the bus, at its own id or starting up, and
+ * which of the two in *ready when that is wanted; NULL when there is none.
+ * This is the wheel the status line describes and the one the two settings
+ * below are sent to and offered for.
+ */
+- (const struct known_wheel *)firstWheel:(BOOL *)ready
+{
+	size_t i;
+
+	for (i = 0; i < NKNOWN; i++) {
+		const struct known_wheel *w = &known_wheels[i];
+
+		if ([self wheelAt:w->vid product:w->pid]) {
+			if (ready != NULL)
+				*ready = YES;
+			return w;
+		}
+		if (w->boot_pid != 0 &&
+		    [self wheelAt:w->vid product:w->boot_pid]) {
+			if (ready != NULL)
+				*ready = NO;
+			return w;
+		}
+	}
+
+	return NULL;
 }
 
 #pragma mark - what the wheel keeps for itself
@@ -835,21 +880,44 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 	    integerForKey:@"autocentre"];
 }
 
+/*
+ * The rows the wheel found takes, and every row when there is none. A G923
+ * or a G29 turns no further than 900, so 1080 is not offered for one, and
+ * the T150's 1080 a person picked before, or never changed, is shown as the
+ * widest it does take: the daemon gives it that for -r 1080, and offering
+ * 1080 to a wheel that cannot be there made every one of them refuse the
+ * menu's own default. Built again each time the menu opens, since the
+ * wheel may have changed.
+ */
 - (NSMenu *)buildRotationMenu
 {
 	NSMenu *sub = [[NSMenu alloc] init];
+	const struct known_wheel *w = [self firstWheel:NULL];
+	int widest = w != NULL ? w->widest : (int)T150_RANGE_MAX;
+	int on = [self storedRotation];
 	unsigned i;
 
-	for (i = 0; i < sizeof(rotations) / sizeof(rotations[0]); i++) {
-		NSString *title = rotations[i] == (int)T150_RANGE_MAX ?
-		    [NSString stringWithFormat:@"%d degrees, the wheel's own",
-		    rotations[i]] :
-		    [NSString stringWithFormat:@"%d degrees", rotations[i]];
+	if (on > widest)
+		on = widest;
+	for (i = 0; i < sizeof(rotations) / sizeof(rotations[0]) &&
+	    rotations[i] <= widest; i++) {
+		NSString *title;
+
+		if (rotations[i] == (int)T150_RANGE_MAX)
+			title = [NSString stringWithFormat:
+			    @"%d degrees, the wheel's own", rotations[i]];
+		else if (rotations[i] == widest)
+			title = [NSString stringWithFormat:
+			    @"%d degrees, the widest it turns", rotations[i]];
+		else
+			title = [NSString stringWithFormat:@"%d degrees",
+			    rotations[i]];
+
 		NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:title
 		    action:@selector(pickRotation:) keyEquivalent:@""];
 		it.target = self;
 		it.tag = rotations[i];
-		it.state = [self storedRotation] == rotations[i] ?
+		it.state = rotations[i] == on ?
 		    NSControlStateValueOn : NSControlStateValueOff;
 		[sub addItem:it];
 	}
@@ -882,13 +950,29 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 	return sub;
 }
 
-/* t150ctl, from this bundle, so what runs matches what shipped. */
+/*
+ * t150ctl, from this bundle, so what runs matches what shipped, told which
+ * wheel by its ids: the one firstWheel finds, which is the one the rows were
+ * offered for. Left to its own search it would also take the first it finds,
+ * but of the wheels at their own ids only, so a T150 starting up beside a
+ * G923 had the T150's rows offered and the G923 set. A wheel still starting
+ * up is named all the same, and t150ctl says it is not there yet.
+ */
 - (BOOL)wheelSetting:(NSString *)command value:(int)v
 {
+	const struct known_wheel *w = [self firstWheel:NULL];
+	NSMutableArray *args = [NSMutableArray array];
 	NSTask *t = [[NSTask alloc] init];
 
+	if (w != NULL)
+		[args addObjectsFromArray:@[
+		    @"-v", [NSString stringWithFormat:@"0x%04x", w->vid],
+		    @"-p", [NSString stringWithFormat:@"0x%04x", w->pid] ]];
+	[args addObjectsFromArray:@[ command,
+	    [NSString stringWithFormat:@"%d", v] ]];
+
 	t.executableURL = [NSURL fileURLWithPath:[self resource:@"t150ctl"]];
-	t.arguments = @[ command, [NSString stringWithFormat:@"%d", v] ];
+	t.arguments = args;
 	t.standardOutput = [NSFileHandle fileHandleWithNullDevice];
 	t.standardError = [NSFileHandle fileHandleWithNullDevice];
 	if (![t launchAndReturnError:NULL])
@@ -908,8 +992,7 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 	/* Every row sends its number, including the wheel's own maximum. */
 	if (![self wheelSetting:@"range" value:deg])
 		[self note:@"The wheel did not take that rotation. Is it "
-		    "plugged in and out of boot mode? A G923 or a G29 "
-		    "turns no further than 900 degrees."];
+		    "plugged in and out of boot mode?"];
 
 	[self daemonSettingsChanged];
 	[self tick:sender.menu tag:deg];

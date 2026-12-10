@@ -20,6 +20,10 @@
  */
 #define G29_PID_COMPAT		0xc294u
 
+/* Lock to lock, in degrees: new-lg4ff's bounds for it, RESEARCH.md G15. */
+#define G29_RANGE_MIN		40u
+#define G29_RANGE_MAX		900u
+
 /*
  * Whether a wheel at G29_PID_COMPAT is a G29, from its release number, the
  * device descriptor's bcdDevice: the two patterns new-lg4ff tells it by.

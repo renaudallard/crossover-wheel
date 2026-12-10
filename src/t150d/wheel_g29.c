@@ -21,9 +21,6 @@
 _Static_assert(G29_SWITCH_LEN * G29_SWITCH_COUNT <= T150_PKT_MAX - 1,
     "the switch reports must fit the descriptor's boot report");
 
-#define G29_RANGE_MIN		40u
-#define G29_RANGE_MAX		900u
-
 static int
 g29_boot_ident(unsigned int release)
 {

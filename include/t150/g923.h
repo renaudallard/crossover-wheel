@@ -16,6 +16,10 @@
 #define G923_PID		0xc266u	/* native mode, which is driven */
 #define G923_PID_PS		0xc267u	/* PlayStation mode, as it comes up */
 
+/* Lock to lock, in degrees: new-lg4ff's bounds for it, RESEARCH.md G8. */
+#define G923_RANGE_MIN		40u
+#define G923_RANGE_MAX		900u
+
 /*
  * The switch from PlayStation mode to native mode: one output report, id
  * 0x30, with this payload. The wheel re-enumerates at G923_PID. RESEARCH.md

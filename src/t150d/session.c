@@ -872,7 +872,9 @@ t150_session_inherit_stops(struct t150_session *to,
 static void
 session_apply_settings(struct t150_session *s)
 {
+	const struct t150_wheel *wh = s->be->wheel;
 	struct t150_wire seq[T150_SEQ_MAX];
+	unsigned int deg;
 	size_t n;
 
 	/*
@@ -916,28 +918,34 @@ session_apply_settings(struct t150_session *s)
 		if (s->verbose)
 			daemon_log("no rotation range given, the "
 			    "wheel keeps its own. See -r\n");
-	} else if (s->range_deg < s->be->wheel->range_min ||
-	    s->range_deg > s->be->wheel->range_max) {
-		/*
-		 * -r is checked against every wheel the daemon may drive,
-		 * because which one is attached is not known when it is read,
-		 * so the one found may not take it. Left out rather than
-		 * clamped, as a range from a client is refused rather than
-		 * clamped: a number the wheel cannot be at is not one to
-		 * approximate silently.
-		 */
-		if (s->verbose)
-			daemon_log("a rotation range of %u degrees "
-			    "is outside this wheel's %u to %u, the wheel keeps "
-			    "its own\n", s->range_deg, s->be->wheel->range_min,
-			    s->be->wheel->range_max);
-	} else if ((n = s->be->wheel->range(seq, T150_SEQ_MAX,
-	    s->range_deg)) > 0) {
+		return;
+	}
+
+	/*
+	 * -r is checked against every wheel the daemon may drive, because
+	 * which one is attached is not known when it is read, so the one
+	 * found may not take it. It is brought to the nearest number this
+	 * wheel does take, and said so, rather than left out: the menu's
+	 * widest row is the T150's 1080, which on a G923 or a G29 means their
+	 * 900, and leaving it out left the wheel at whatever range it had
+	 * while the menu showed its widest. A range a client sends is still
+	 * refused when the wheel cannot take it; that one names this wheel.
+	 */
+	deg = s->range_deg;
+	if (deg < wh->range_min)
+		deg = wh->range_min;
+	else if (deg > wh->range_max)
+		deg = wh->range_max;
+	if (deg != s->range_deg && s->verbose)
+		daemon_log("a rotation range of %u degrees is outside "
+		    "this wheel's %u to %u, so it is set to %u\n", s->range_deg,
+		    wh->range_min, wh->range_max, deg);
+	if ((n = wh->range(seq, T150_SEQ_MAX, deg)) > 0) {
 		int r = emit_seq(s, seq, n);
 
 		if (s->verbose)
 			daemon_log("rotation range set to %u "
-			    "degrees: %s\n", s->range_deg,
+			    "degrees: %s\n", deg,
 			    r == 0 ? "sent" : "the write failed");
 	}
 }

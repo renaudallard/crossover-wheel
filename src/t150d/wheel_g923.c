@@ -25,9 +25,6 @@
 _Static_assert(G923_SWITCH_LEN <= T150_PKT_MAX - 1,
     "the switch report must fit the descriptor's boot report");
 
-#define G923_RANGE_MIN		40u
-#define G923_RANGE_MAX		900u
-
 /*
  * No input to open, and no gain on the wire: the host mixer scales every
  * force itself. The effect kinds it takes, and what friction and inertia

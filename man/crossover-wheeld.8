@@ -185,10 +185,9 @@ Lock to lock, applied whenever a client takes the wheel and again after the
 wheel has been re-acquired. Unset leaves the wheel's own range alone. Any
 number one of the wheels takes is accepted, 40 to 1080, and a range the wheel
 attached does not take, 270 to 1080 on a T150 and 40 to 900 on a G923 or a
-G29, is left
-out with a line under
-.Fl v
-rather than clamped.
+G29, is brought to the nearest it does, with a line under
+.Fl v .
+So 1080 is a G923's or a G29's 900.
 .Pp
 No game can ask for this. DirectInput has no property for wheel rotation, so
 on Windows the number is set in the vendor's control panel and a game merely

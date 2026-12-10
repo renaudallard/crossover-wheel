@@ -4522,29 +4522,39 @@ test_a_swapped_wheel(void)
 
 /*
  * -r is checked against every wheel the daemon drives, so the one attached
- * may not take it: 1000 degrees suits a T150 and not a G923, which keeps its
- * own rather than being sent a number it cannot be at.
+ * may not take it: 1080 degrees, the menu's widest row, is the T150's and
+ * not a G923's, which is given its own widest, 900, rather than nothing.
+ * Left out, the wheel stayed at whatever range it had while the menu showed
+ * its widest. What -r asked for is kept, for a wheel that takes it.
  */
 static void
-test_g923_leaves_out_a_range_it_cannot_take(void)
+test_g923_is_given_the_nearest_range_it_takes(void)
 {
 	g_reset();
-	gsess.range_deg = 1000;
+	gsess.range_deg = T150_RANGE_MAX;
 	g_frame(T150_OP_HELLO, (const uint8_t *)TOKEN, T150_TOKEN_LEN, 0,
 	    T150_OP_OK, T150_ERR_NONE);
-	expect_log("a range the G923 cannot take is left out", "");
+	expect_log("a range beyond the G923's is its widest",
+	    "write 7: f8 81 84 03 00 00 00\n");
+	if (gsess.range_deg != T150_RANGE_MAX)
+		fail("bringing -r within the wheel must not change what it was");
 }
 
 /*
- * The same rule on a T150: -r 100 is a G923's number, under the T150's 270,
- * so the hello leaves it out and sends only the input and the gain.
+ * The same rule on a T150 from below: -r 100 is a G923's number, under the
+ * T150's 270, so the hello gives the T150 its narrowest.
  */
 static void
-test_t150_leaves_out_a_range_it_cannot_take(void)
+test_t150_is_given_the_nearest_range_it_takes(void)
 {
 	reset_session();
 	sess.range_deg = 100;
-	hello(0);
+	frame(T150_OP_HELLO, (const uint8_t *)TOKEN, T150_TOKEN_LEN, 0,
+	    T150_OP_OK, T150_ERR_NONE);
+	expect_log("a range under the T150's is its narrowest",
+	    "write 2: 42 04\n"
+	    "write 2: 43 80\n"
+	    "write 4: 40 11 ff 3f\n");
 }
 
 /*
@@ -4578,7 +4588,8 @@ test_g29_is_driven_like_a_g923(void)
 	gsess.range_deg = 1000;
 	g_frame(T150_OP_HELLO, (const uint8_t *)TOKEN, T150_TOKEN_LEN, 0,
 	    T150_OP_OK, T150_ERR_NONE);
-	expect_log("a range the G29 cannot take is left out", "");
+	expect_log("a range beyond the G29's is its widest",
+	    "write 7: f8 81 84 03 00 00 00\n");
 	gbe.wheel = &t150_wheel_g923;
 
 	if (t150_wheel_g29.range_min != 40 || t150_wheel_g29.range_max != 900)
@@ -4877,8 +4888,8 @@ main(void)
 	test_g923_release_paths();
 	test_g923_lost_packet();
 	test_a_swapped_wheel();
-	test_g923_leaves_out_a_range_it_cannot_take();
-	test_t150_leaves_out_a_range_it_cannot_take();
+	test_g923_is_given_the_nearest_range_it_takes();
+	test_t150_is_given_the_nearest_range_it_takes();
 	test_g923_failed_pass();
 	test_g29_is_driven_like_a_g923();
 	test_g29_is_told_by_its_release();
