@@ -32,7 +32,7 @@
  * A DirectInput product GUID carries the USB ids in its first word. The
  * wheels are the daemon's: a T150, and a G923 once it is in native mode.
  */
-#define PRODUCT_WORD(vid, pid)	((DWORD)(((pid) << 16) | (vid)))
+#define PRODUCT_WORD(vid, pid)	(((DWORD)(pid) << 16) | (DWORD)(vid))
 
 int
 t150_is_wheel(const GUID *product)
