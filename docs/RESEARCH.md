@@ -3712,7 +3712,16 @@ G923.
   assumes, and index 7 is 31 percent of full where sixteenths say half. The
   damper's runs 0, 1000, 2000, 3000, 4500, 6000, 8000, 10000, then 15000 to
   45000 in 5000s, then 65500: index 0 is none, and index 8 is 23 percent.
-  new-lg4ff maps a coefficient onto the index linearly, as the mixer does.
+  new-lg4ff maps a coefficient onto the index linearly, as the mixer does,
+  and so does Logitech's own driver (G12's `LGJoyFrc.dll`, which sends each
+  side `MulDiv(|coefficient|, 15, 10000)` for both kinds), so the curve is
+  taken as the feel the firmware means a linear index to have. **The mixer
+  stays linear**, the user's decision of 2026-12-10, for a G923 that feels
+  as it does under Logitech's software. Its steps differ from that driver's
+  by at most one for the damper and two for the spring: it truncates
+  sixteenths where the driver rounds fifteenths, and like new-lg4ff it
+  gives the spring's weakest step to a sixteenth, dropping one, where the
+  driver sends a coefficient of 0 as step 0.
 
 What it leaves open is what matters most: whether the G923's firmware has
 the same zero, clip rule and tables. Its PlayStation edition's image is not

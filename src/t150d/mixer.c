@@ -366,7 +366,12 @@ clip(const struct t150_condition *c, uint32_t gain)
 	return (uint8_t)(s * CLIP_MAX / T150_DI_MAX);
 }
 
-/* A coefficient's strength in sixteenths of full scale, 0 to 16. */
+/*
+ * A coefficient's strength in sixteenths of full scale, 0 to 16. Linear,
+ * although the G29's firmware renders the four bit step through an uneven
+ * table, because Logitech's own driver maps it linearly too (RESEARCH.md
+ * G14).
+ */
 static int
 sixteenths(int32_t coeff, uint32_t gain)
 {
