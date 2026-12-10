@@ -3637,7 +3637,11 @@ server lists the depots it installs from in a public, unauthenticated
 manifest, and three of them are wheel firmware in the clear: the G29's, the
 G920's, and the G923 Xbox edition's. None is the G923 PlayStation edition's,
 in the three G HUB builds looked at (2025.9, 2026.2, 2026.6), and Logitech
-no longer offers a standalone updater for it. The images are plain ARM
+no longer offers a standalone updater for it. The manifest says so outright:
+its depot `g923_xbox` depends on the firmware depot `g923_pc_xb_dfu`, and
+`g923_ps4` depends on the USB and force feedback drivers alone, and holds
+four product images and two metadata files. G HUB has no firmware to give
+that edition. The images are plain ARM
 Cortex-M Thumb code. Disassembled here for interoperability, with the user's
 say so; nothing was run or flashed, and nothing of it is in this project.
 
