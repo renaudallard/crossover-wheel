@@ -1929,16 +1929,21 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 /*
  * The rotation and the spring reach the wheel through t150ctl the moment they
  * are picked, and that is not the whole job: the daemon takes both on its
- * command line and restates them on every hello and every re-acquire, so the
- * value it was started with would overwrite the new one as soon as a game
- * connected or the wheel was replugged. The menu went on showing the tick
+ * command line and restates them, the rotation on every hello and the spring
+ * on every acquire and every safe state, so the value it was started with
+ * would overwrite the new one as soon as a game connected or let go or the
+ * wheel was replugged. The menu went on showing the tick
  * against a number the wheel was no longer at.
  *
  * So the login item is rewritten, and our own daemon is restarted to pick the
  * change up. Restarting is only done while nothing is being driven: taking the
- * wheel from a running game to tidy up a setting is worse than the setting
- * being restated after the next replug, so with a game connected the change
- * stands on the wheel now and is said to be temporary.
+ * wheel from a running game to tidy up a setting is worse than the daemon
+ * putting its own back, so with a game connected the change stands on the
+ * wheel now and is said to be temporary. Temporary is short: the daemon
+ * states its rotation on every hello and after a replug with a game
+ * connected (session_apply_settings), and its spring on every acquire and
+ * every safe state, which is each time a game lets go and each time the
+ * watchdog finds one stalled.
  */
 - (void)daemonSettingsChanged
 {
@@ -1983,9 +1988,11 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 		return;
 
 	if (self.clientConnected) {
-		[self say:@"the wheel has the new setting; the daemon will "
-		    "restate the old one after a replug until it is "
-		    "restarted\n"];
+		[self say:@"the wheel has the new setting for now; until "
+		    "the daemon is restarted it puts its own back: the "
+		    "rotation when a game connects, the spring when a game "
+		    "lets go or stalls, and either when the wheel is "
+		    "replugged during a game\n"];
 		return;
 	}
 

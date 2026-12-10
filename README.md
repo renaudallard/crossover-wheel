@@ -301,11 +301,12 @@ Both are written straight to the wheel and remembered, because the wheel
 forgets them when it is unplugged and the daemon is the only thing that
 notices a replug. Remembering means restarting the daemon with the new value,
 so while a program has the wheel the menu deliberately does not: the wheel has
-the setting at once, and says so, but the daemon restates the old one after a
-replug until it is restarted. The spring is also what the wheel returns to
-whenever a game lets go, rather than being released outright: that used to
-undo the setting on the first game that exited, so it survived one game at
-most.
+the setting at once, and says so, but until the daemon is restarted it puts
+its own back: the rotation when a game connects, the spring when a game lets
+go or stalls, and either when the wheel is replugged during a game. The spring
+is also what the wheel returns to whenever a game lets go, rather than being
+released outright: that used to undo the setting on the first game that
+exited, so it survived one game at most.
 
 **Made a new bottle since?** *Install into a bottle…* in that menu puts the
 proxy into it, and that is the only thing the application ever installs. The
