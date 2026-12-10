@@ -667,12 +667,13 @@ it when the game creates its wheel. If it is not there then, that game has
 the wheel directly and starting the daemon afterwards will not reach it. A
 daemon restarted under a game that did find one is picked up by itself.
 
-  $boot          # after every plug-in, sleep and wake
-  $daemon -v -w       # then start the game
+  $boot          # only before the daemon runs: it does this itself afterwards
+  $daemon -v -w       # start before the game, leave it running
 
-Set the game's own steering rotation to 1080 degrees, which is what this
-wheel is. A game left at its default of 900 steers by 900/1080 of what it
-means to, because nothing can tell a wheel what range to be at.
+Set the game's own steering rotation to the wheel's: 1080 degrees on a T150.
+A G923 or a G29 turns no further than 900. A T150 under a game left at its
+default of 900 steers by 900/1080 of what it means to, because nothing can
+tell a wheel what range to be at.
 
 Sit at the machine: writing to the wheel is gated on being the console user
 and fails over SSH.
