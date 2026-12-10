@@ -3661,3 +3661,56 @@ about the PlayStation edition.
 > states, loaded at `0x08003000`. The descriptor at image file offset
 > `0x9fa5`, decoded here with a parser of this project's own; the dispatch
 > at `0x08009442`, the range at `0x080094be`, the lights at `0x08009496`.
+
+**G14. The G29's firmware on the force commands: the layouts agree, and
+three things the mixer did not know.** Read in the same image as G13, as
+the code runs a command and then each slot every tick. The G29, not the
+G923.
+
+- **The command.** The first byte's low nibble picks the operation from a
+  table: `0`, `1` and `c` load the slot (`0` without playing it, `1` and `c`
+  playing it), `2` plays and `3` stops, `4` and `5` turn the autocentre
+  spring on and off, `e` sets its parameters, and `8` and `b` change a mode
+  bit. The high nibble is the slots, bit 4 the first, each with nine bytes of
+  state, so `f3` stops all four. The kind in byte 1 indexes two tables of
+  fifteen, one to load and one to run each tick: `0` constant, `1` `b`
+  spring, `3` `d` autocentre spring (sharing the spring's code), `2` `c`
+  damper, `4` to `9` and `a` the timed kinds, `e` friction.
+- **Constant.** Slot n takes its level from byte `2 + n`, so `11 00 XX` from
+  byte 2, and nothing else in the command. Each tick a byte above `0x80`
+  sets a direction bit with magnitude `(XX - 0x7f) * 2`, and one below
+  clears it with `(0x7f - XX) * 2`. **Zero is `0x7f`**: `0x80`, which
+  new-lg4ff and the mixer send for no force, is the smallest force there is,
+  two out of 254, held for as long as the slot plays.
+- **Spring.** Byte 2 and byte 3 are the low and high edges' top eight bits,
+  byte 5 bits 1 to 3 and 5 to 7 their low three, byte 4's low and high
+  nibbles the two slopes, byte 5 bits 0 and 4 the two signs, byte 6 the
+  clip: the mixer's layout (`spring()` in `mixer.c`), side for side. Below
+  the low edge the force is `(edge * 32 - position) * k >> 12` with the
+  direction bit the low side's sign; above the high edge, the same with the
+  high side's, its sign inverted. So an ordinary spring pushes back down
+  with the direction bit set, and the bit a constant byte above `0x80` sets
+  is the same push. A clip of 0 is no force.
+- **Damper.** Byte 2 and byte 4 are the slopes, bytes 3 and 5 the signs,
+  byte 6 the clip, as the mixer sends them. **A clip of 0 or 1 is no clip
+  at all**, full force, where for the spring it is none.
+- **The slopes are not linear.** The four bit slope indexes a table. The
+  spring's runs 32, 48, 64 to 128 in steps of 16, then 160 to 320 in 32s,
+  then 384, 448, 512: index 0 is the weakest real spring, as the mixer
+  assumes, and index 7 is 31 percent of full where sixteenths say half. The
+  damper's runs 0, 1000, 2000, 3000, 4500, 6000, 8000, 10000, then 15000 to
+  45000 in 5000s, then 65500: index 0 is none, and index 8 is 23 percent.
+  new-lg4ff maps a coefficient onto the index linearly, as the mixer does.
+
+What it leaves open is what matters most: whether the G923's firmware has
+the same zero, clip rule and tables. Its PlayStation edition's image is not
+to be had (G13). And which way the rim turns for the direction bit is the
+motor's business, below anything read here; the spring only says the bit
+means the same for every kind.
+
+> `fw_u164-01-11.dfu` as in G13. The operation table at `0x08009790`, the
+> load handlers at `0x0800d5dc` and the tick handlers at `0x0800d5a0`; the
+> constant's load at `0x0800868c` and tick at `0x08008888`, the conditions'
+> load at `0x08008474` and decode at `0x08008b08`, the spring's tick at
+> `0x08008d64`, the damper's at `0x08008558` with its clip test at
+> `0x080085c8`, the slope tables at `0x0800d540` and `+0x20`.
