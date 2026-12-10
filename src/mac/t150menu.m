@@ -1013,8 +1013,16 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 {
 	int deg = (int)sender.tag;
 
-	[[NSUserDefaults standardUserDefaults] setInteger:deg
-	    forKey:@"rotation"];
+	/*
+	 * Not stored when the row was ticked for a larger number the wheel
+	 * cannot be at, which buildRotationMenu shows as the widest it takes:
+	 * the daemon gives it this for that already, and storing it would
+	 * change the daemon's arguments and restart it for nothing.
+	 */
+	if (!(sender.state == NSControlStateValueOn &&
+	    deg < [self storedRotation]))
+		[[NSUserDefaults standardUserDefaults] setInteger:deg
+		    forKey:@"rotation"];
 
 	/* Every row sends its number, including the wheel's own maximum. */
 	if (![self wheelSetting:@"range" value:deg])
