@@ -742,22 +742,23 @@ typedef enum {
  * driven by that very wheel, which is worse than saying nothing: it invites
  * somebody to go hunting for a fault that is not there.
  *
- * Three ids count, and the reason each does is different. Boot means plugged
- * in but not yet switched, which leaveBootMode puts right on the next tick of
- * the watch timer and the daemon also does on its own scan. PS4 means the
- * selector on the base is in the position nothing here drives, which no
- * software can put right: it is a switch somebody has to slide. Reporting that
- * as an empty bus cost a fault report, because a wheel in that position is
- * rigid as well as unfindable and the two together read as a broken wheel.
+ * Five ids count, two for each kind of wheel and the T150's PS4 position,
+ * and the reason each does is different. Boot means plugged in but not yet
+ * switched, which leaveBootMode puts right for a T150 on the next tick of the
+ * watch timer and the daemon does for either wheel on its own scan. PS4 means
+ * the selector on a T150's base is in the position nothing here drives, which
+ * no software can put right: it is a switch somebody has to slide. Reporting
+ * that as an empty bus cost a fault report, because a wheel in that position
+ * is rigid as well as unfindable and the two together read as a broken wheel.
  *
- * Most usable first and it stops at the first hit. One wheel is in one
- * position, so a lookup after a hit asks a question already answered.
- *
- * A Logitech G923 counts the same way, after the T150, which is the order the
- * daemon prefers them in: ready in native mode, and starting up in PlayStation
- * mode, which the daemon switches it out of once it runs. This application
- * does not switch that one itself, as it does a T150 in boot mode: the switch
- * is the daemon's, through IOHID, and is not repeated here.
+ * In the order the daemon takes them and it stops at the first hit: a T150
+ * ready or starting up, then a G923 the same, and the PS4 position last,
+ * since nothing drives a wheel there. So a T150 in the PS4 position beside a
+ * G923 that works says the G923 is connected, and a T150 starting up beside
+ * one says starting up, because the daemon waits for the T150 and takes it.
+ * This application does not switch a G923 in PlayStation mode itself, as it
+ * does a T150 in boot mode: that switch is the daemon's, through IOHID, and is
+ * not repeated here.
  */
 - (wheel_state)wheelState
 {
@@ -765,12 +766,12 @@ typedef enum {
 		return WHEEL_READY;
 	if ([self wheelAt:T150_VID product:T150_PID_BOOT])
 		return WHEEL_BOOT;
-	if ([self wheelAt:T150_VID product:T150_PID_PS4])
-		return WHEEL_PS4;
 	if ([self wheelAt:G923_VID product:G923_PID])
 		return WHEEL_READY;
 	if ([self wheelAt:G923_VID product:G923_PID_PS])
 		return WHEEL_BOOT;
+	if ([self wheelAt:T150_VID product:T150_PID_PS4])
+		return WHEEL_PS4;
 
 	return WHEEL_NONE;
 }
