@@ -19,8 +19,14 @@ daemon_log(const char *fmt, ...)
 {
 	va_list ap;
 
+	/*
+	 * Two calls, so held as one: the writer thread logs too, and its
+	 * line must not land between another's name and its text.
+	 */
+	flockfile(stderr);
 	(void)fputs(T150_DAEMON_NAME ": ", stderr);
 	va_start(ap, fmt);
 	(void)vfprintf(stderr, fmt, ap);
 	va_end(ap);
+	funlockfile(stderr);
 }
