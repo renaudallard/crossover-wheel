@@ -36,6 +36,8 @@
 <p align="center">
   <b>Force feedback for the Thrustmaster T150 in games running under CrossOver
   on macOS.</b><br/>
+  Support for the Logitech G923 PlayStation edition and the G29 is written and
+  has not yet run on either wheel.<br/>
   No kext, no DriverKit system extension, no SIP change, no AMFI change, no
   system extension approval, and no password.
 </p>
@@ -56,13 +58,13 @@ setup as the benchmark.
 | Restarting the daemon under a running game | the proxy reconnects and says the effects again, never felt on hardware |
 | Pedals, steering range, boot mode, sleep and wake | **works** |
 | A small knock when the wheel is left standing at four positions | the wheel's own damper loop, [A46](docs/RESEARCH.md) |
+| Logitech G923 PlayStation edition and G29 | written and tested in simulation, never run on either wheel: see [Scope](#scope) |
 | The application, when you click it | **no automated test can, and its faults come from use** |
 
 That last line is meant literally. Nothing on a build machine can press a menu
 bar item, so no test here exercises the application the way a person does, and
-that is where its faults have come from instead: it has been changed thirty
-five times, and the two most recent are somebody reporting that Stop followed
-by Start would not start.
+that is where its faults have come from instead: they have been found by
+somebody using it, such as Stop followed by Start not starting.
 
 What it does rather than what it shows is checked. Everything it does to a
 bottle happens through `install.sh`, and the self updater through
@@ -146,13 +148,14 @@ does on its way out and a death is exactly the exit that does not. The menu
 starts another one and says so in the log, since taking the wheel scrubs every
 effect slot and that is the whole recovery. Once only: if the second one dies
 too it says that and leaves it stopped, because a daemon that cannot stay up
-is a fault to read rather than a loop to run.
+is a fault to read rather than a loop to run. A replacement that has stayed
+up for a minute earns the allowance back.
 
 | icon | meaning |
 | --- | --- |
 | thin hub | the daemon is stopped, or the wheel is not one it can drive yet: unplugged, still starting up, or in the PS4 position |
-| filled hub | the daemon holds the wheel |
-| full hub | a game is streaming force feedback |
+| filled hub | the daemon is running and a wheel it can drive is connected |
+| full hub | a program in a bottle has connected to the daemon, usually the game |
 
 **Wait for "wheel connected" before launching a game.** A wheel that has just
 been plugged in, or that has just come back from sleep, is at the generic boot
@@ -241,11 +244,12 @@ same source still differed in a few bytes and the row came back anyway, as it
 did from 0.3.3 to 0.3.4. The proxy is now linked without that time, and CI
 checks that two builds come out the same, so releases that leave the proxy
 alone ship the same bytes as long as the compiler that builds them stays the
-same. The first release built that way still differs from the proxy already in
-your bottles, so it offers the row once more. The other reason the row appears
-is the bottle's environment: a bottle installed before `SDL_JOYSTICK_MFI` was
-added holds the current proxy and still needs that line. Apart from that
-release and a change of compiler, when the row appears the update is one.
+same. The first release built that way, 0.3.10, still differed from the proxy
+already in bottles, so it offered the row once more. The other reason the row
+appears is the bottle's environment: a bottle installed before
+`SDL_JOYSTICK_MFI` was added holds the current proxy and still needs that
+line. Apart from a change of compiler, when the row appears the update is
+one.
 
 **Two settings the wheel keeps for itself** are in that menu too, because no
 game can ask for either as you want it. DirectInput has no property for a
@@ -253,11 +257,12 @@ wheel's rotation at all, and its centring spring property is only on or off,
 with no strength. On Windows both live in the vendor's control panel.
 
 - **Rotation** sets lock to lock: 270, 360, 540, 720, 900 or 1080 degrees. Set
-  it to whatever your game's own steering setting says. **1080 is the wheel's
+  it to whatever your game's own steering setting says. **1080 is the T150's
   own**, which is where it powers up (A49), so that row is how you get back to
-  standard travel. Every row sends its number, because a wheel keeps a range
-  until it is unplugged and there is no packet meaning "forget what I told
-  you"; whatever is chosen is reapplied after a replug.
+  standard travel. A G923 or a G29 takes 40 to 900, so on those 1080 is left
+  out and the log says so. Every row sends its number, because a wheel keeps
+  a range until it is unplugged and there is no packet meaning "forget what I
+  told you"; whatever is chosen is reapplied after a replug.
 - **Centring spring** is for games that send **no** force feedback at all,
   where the wheel would otherwise stay limp. Off by default, because a game
   that does send forces has the spring fighting them. A game that turns the
@@ -274,6 +279,12 @@ replug until it is restarted. The spring is also what the wheel returns to
 whenever a game lets go, rather than being released outright: that used to
 undo the setting on the first game that exited, so it survived one game at
 most.
+
+**On a G923 or a G29 neither row is written straight to the wheel.** The menu
+writes them through `t150ctl`, which speaks only to a T150, so it says the
+wheel did not take the value. The value reaches the wheel when the daemon is
+restarted with it, which the menu does at once while no program has the
+wheel, and otherwise not until the daemon is next restarted.
 
 **Made a new bottle since?** *Install into a bottle…* in that menu puts the
 proxy into it, and that is the only thing the application ever installs. The
@@ -352,8 +363,8 @@ ordinary joystick once it is in firmware mode, and early sessions had
 CrossOver passing it into the bottle, steering and pedals working in games.
 
 **Broke, was diagnosed, and works again: the wheel in the bottle.**
-Tests 13 and 15 measured the wheel absent from the bottle entirely, axes
-included. The cause was read out of the shipped software: the SDL that
+Test 15 measured the wheel absent from the bottle entirely, axes included
+(A34). The cause was read out of the shipped software: the SDL that
 CrossOver 26 bundles, 2.30.12, is the last release whose HIDAPI layer
 still claims every Thrustmaster device as a possible PlayStation pad
 and drops it. `SDL_JOYSTICK_HIDAPI=0` in the bottle's environment fixes
@@ -432,14 +443,14 @@ in-bottle bus driver was considered and rejected.
 | `src/lib/proto.c` DLL to daemon protocol | written, round-trip tested on Linux |
 | `t150d` protocol, slots, downgrades, watchdog | written and tested on Linux |
 | `src/t150d/wirequeue.c` the writer's coalescing queue | written and tested on Linux; the threading around it is macOS only |
-| `src/t150d/wheel_t150.c` the wheel descriptor | written and tested on Linux; the T150 is the only wheel in it |
+| `src/t150d/wheel_*.c` the wheel descriptors | written and tested on Linux: the T150's, the G923's and the G29's, the last two sharing the classic Logitech commands in `wheel_classic.c` |
 | `src/t150d/mixer.c` the G923 and G29 host mixer | written and tested on Linux, and driven by the session; the daemon picks a G923 at `046d:c266` or a G29 at `046d:c24f` off the bus, with or without `-w`; nothing has run on either |
 | `t150d` macOS HID backend | working: drives a real wheel unprivileged under a running game, survives unplug and replug, and its shutdown stops a runaway effect |
 | `t150-dinput8.dll` the in-bottle proxy | working: Assetto Corsa drives the wheel through it, and it reconnects by itself to a restarted daemon |
 | `probe_dinput.exe` the in-bottle probe | run on hardware in test 27: it mapped the wheel, walked all twenty one controls with a person answering, and played two effects that were felt. Also runs under Wine in CI against a wheel shaped uinput device |
 | build, CI, docs, man pages | working |
 | `install.sh` | installs both halves, tested against a synthetic CrossOver tree; the bottle half has only been run for real by hand |
-| `crossover-wheel.app` | the menu bar item and graphical installer. **Compiled by CI, and no test presses any of it**: it is a front end over `install.sh`, which is where anything that can go wrong lives |
+| `crossover-wheel.app` | the menu bar item and graphical installer. **Compiled by CI, and no test presses any of it**: what it does to a bottle goes through `install.sh`, which is tested, but running and restarting the daemon, the login items, the boot switch and the self update are its own |
 | `t150ctl`, `t150boot` | working on hardware, including the rotation range, which visibly shortens and restores the wheel's travel |
 
 The encoders turn a normalized effect into the wheel's packets and are the
@@ -659,6 +670,11 @@ applies to. A wheel in the PS4 position is not a wheel this software can drive,
 but the menu does recognise it there and says so rather than reporting an empty
 bus.
 
+**A Logitech G29 needs the switch on its base at PS3 as well**, for its own
+reason: in that position it comes up at the old Driving Force id and the
+daemon switches it to its native one, while the PS4 position gives an id
+nothing here knows.
+
 **Watch it calibrate.** A healthy T150 sweeps counterclockwise, then
 clockwise, then back to centre as soon as it has mains power. If it does not,
 Thrustmaster attributes that to power: wall outlet directly rather than a
@@ -752,9 +768,9 @@ from what the daemon prints. It runs the daemon as its own child rather
 than connecting to it, because a second client can displace the first and that
 would throw a game off the wheel.
 
-`-n` drives nothing and prints every packet instead, in the same form
-`probe_setreport` prints, so the two can be compared directly. That is the
-only behaviour anywhere but macOS.
+`-n` drives nothing and prints every packet instead, as the hex bytes it
+would have written, which can be compared with what `probe_setreport` sends.
+That is the only behaviour anywhere but macOS.
 
 **A replug takes a few seconds, and most of that is the wheel.** The daemon
 notices it has gone, finds it at the boot id, sends the switch and picks it up
@@ -803,7 +819,8 @@ gain of its own, nothing here ever set it, and so every force was scaled by
 whatever the wheel powered up with or whatever the last process left behind.
 Full means do not attenuate, which is also DirectInput's own default, so the
 strength ends up where the game's settings put it. A game that wants less
-says so with `DIPROP_FFGAIN`, and `t150ctl gain` still overrides it by hand.
+says so with `DIPROP_FFGAIN`, and on a T150 `t150ctl gain` still overrides it
+by hand.
 Once a game has asked, that is the value put back whenever the wheel is
 re-acquired: the proxy sends `DIPROP_FFGAIN` once and cannot send it again, so
 restoring full scale after a replug used to undo the driver's chosen strength
@@ -832,9 +849,9 @@ above.
 `-r` takes any number one of the daemon's wheels takes, 40 to 1080, because
 which wheel is attached is not known when it is read. A number the wheel
 found does not take is left out, and the wheel keeps its own range, with a
-line saying so under `-v`: a T150 takes 270 to 1080, so `-r 100` no longer
-stops the daemon at startup as it used to, but it does not reach the wheel
-either.
+line saying so under `-v`: a T150 takes 270 to 1080 and a G923 or a G29 40 to
+900, so `-r 100` no longer stops the daemon at startup as it used to, but it
+does not reach a T150 either, and `-r 1080` does not reach the other two.
 
 This README said the opposite until 0.1.27, in bold: do not use `-r` with a
 game. That rested on a test which set 270, 900 and 1080 under a game and felt
@@ -844,15 +861,16 @@ that arrives and is unwelcome.
 
 **An upload is answered when it is accepted, not when it reaches the wheel.**
 The daemon keeps what each slot should hold and writes it out from a pass
-that runs at most once every 4 ms, so a game updating a force faster than
-that has the superseded values dropped rather than queued, and a game
+that runs at most once every 4 ms on a T150, and every 2 ms on a G923 or a
+G29 while its mixer has something changing, so a game updating a force faster
+than that has the superseded values dropped rather than queued, and a game
 re-sending an effect it has not changed writes nothing at all.
 
 **`-E` lets that floor be skipped while the writer's queue is empty, and it is
 off.** The floor is there to keep a game's frame out of a burst of synchronous
 USB transfers, and a writer thread paces itself, so against an empty queue the
 floor only delays a force the wheel could have taken now. That was the default
-in 0.2.2, 0.2.3 and 0.2.4 and is not now: it is the only change to how this
+from 0.2.2 to 0.2.5 and is not now: it is the only change to how this
 daemon drives the wheel in about thirty releases, and force feedback began
 stopping mid session in the release that introduced it, with the wheel found
 back at its boot identity, which is what a device does when it resets itself.
@@ -899,11 +917,12 @@ the physics thread sat flat at 20%, and with `-w` his `CPU OCCUPANCY` warning
 is gone.
 
 **The writer's queue coalesces, because the wheel is slower than the
-daemon.** The emitter flushes up to four dirty slots, at worst every 4 ms and
-sooner while the queue is empty, and a constant costs two packets, since
-Thrustmaster's own driver pairs each update with a control, so a game holding
-three effects asks for at least 1250 packets a second. The fastest that same driver ever puts two packets on the wire, in
-`tmp/oldffb/directX_constforce.pcapng`, is 1.344 ms apart: about 740 a second.
+daemon.** The emitter flushes up to four dirty slots, at most once every 4 ms,
+and a constant costs two packets, since Thrustmaster's own driver pairs each
+update with a control, so a game holding three effects asks for at least 1250
+packets a second. The fastest that same driver ever puts two packets on the
+wire, in a capture of it playing a DirectX constant force, is 1.344 ms apart:
+about 740 a second.
 A queue that merely stored the difference spent the session full and delivered
 every force a fifth of a second late, which the tester felt as a wheel with no
 resistance to a quick turn. So a packet still waiting when a newer one arrives
@@ -1003,19 +1022,20 @@ only the top of the range is flattened. The tester's verdict on the difference
 at full request: *"about the same, maybe a little less hard"*. See
 [`docs/RESEARCH.md`](docs/RESEARCH.md) A46.
 
-**A client connecting opens the wheel's input; the daemon holds it open for as
-long as it holds the wheel.** The firmware renders no effect while no input is
-open, which is what [`docs/RESEARCH.md`](docs/RESEARCH.md) A28 established, so
-the daemon sends `42 04` on hello. It sends `42 00` only on its own way out,
-not when a client goes: with the input shut the firmware rests both pedals at
-maximum, so closing it after every game left the next one calibrating them
-fully pressed and reading every press backwards. The open also outlives the
-process that sent it (A30), so the daemon stops every slot, releases the
-autocenter and closes the input the moment it takes the wheel: one inherited
-from a crashed daemon, or from a probe that never cleaned up, arrives still
-rendering its last effect and goes quiet at startup rather than at shutdown.
-The autocenter release is part of that, because closing the input re-arms the
-wheel's own centring spring and would otherwise leave it stiff (A42).
+**The daemon holds the wheel's input open for as long as it holds the wheel,
+client or not.** The firmware renders no effect while no input is open, which
+is what [`docs/RESEARCH.md`](docs/RESEARCH.md) A28 established, so the daemon
+sends `42 04` whenever it takes the wheel, and again on hello. It sends `42 00`
+only on its own way out, not when a client goes: with the input shut the
+firmware rests both pedals at maximum, so closing it after every game left the
+next one calibrating them fully pressed and reading every press backwards. The
+open also outlives the process that sent it (A30), so the moment it takes the
+wheel the daemon stops every slot, releases the autocenter and closes the
+input before opening it again: a wheel inherited from a crashed daemon, or
+from a probe that never cleaned up, arrives still rendering its last effect
+and goes quiet at startup rather than at shutdown. The autocenter release is
+part of that, because closing the input re-arms the wheel's own centring
+spring and would otherwise leave it stiff (A42).
 
 **A game that comes back after the watchdog has fired gets its forces back.**
 The watchdog cannot tell a game that has gone from a game that went quiet, so
@@ -1074,8 +1094,9 @@ cp build/bin/t150-dinput8.dll "$SYS32/dinput8.dll"
     /v DisableHidraw /t REG_DWORD /d 1 /f
 ```
 
-From a release archive, use `t150-dinput8.dll` from the extracted directory
-in place of `build/bin/t150-dinput8.dll`. A bottle can move the builtin
+From a release, the proxy is inside the application, at
+`crossover-wheel.app/Contents/Resources/t150-dinput8.dll`, in place of
+`build/bin/t150-dinput8.dll`. A bottle can move the builtin
 directory with `DllPath` in its `cxbottle.conf`, and
 `find "$CX_ROOT" -name dinput8.dll` says where it went.
 
@@ -1216,34 +1237,40 @@ and CI resolves the same chain in a Wine prefix on every push.
 
 ## Scope
 
-The T150 only, on macOS 26 or newer, on Apple Silicon. Other Thrustmaster and
-Logitech wheels use different wire protocols and are out of scope by choice,
-not by accident. The Logitech G923 PlayStation edition is being prepared and
-does not work yet: section G of [`docs/RESEARCH.md`](docs/RESEARCH.md)
-records what its two editions need, and why they need different work. The
-daemon switches a G923 from the `046d:c267` it comes up as to `046d:c266`,
-picks it off the bus there, preferring a T150 when both are there as it
-looks, and drives it through a host mixer, with or without `-w`, so the menu
-bar app drives one too, and the proxy wraps it. No G923 has been near any of
-this, so whether it works is the first thing its owner will find out:
-[PROBES.md](docs/PROBES.md) has the measurements to start with.
+The Thrustmaster T150, on macOS 26 or newer, on Apple Silicon, and two
+Logitech wheels that speak the classic Logitech protocol, the G923
+PlayStation edition and the G29, whose support is written and tested in
+simulation but has never run on either wheel. Other Thrustmaster wheels, and
+the Logitech wheels that speak HID++, the G923 Xbox edition and the G920,
+use different wire protocols and are out of scope by choice, not by
+accident. Section G of [`docs/RESEARCH.md`](docs/RESEARCH.md) records what
+the G923's two editions and the G29 need, and why the two editions of the
+G923 need different work.
+
+The daemon switches a G923 from the `046d:c267` it comes up as to
+`046d:c266`, picks it off the bus there, preferring a T150 when both are
+there as it looks, and drives it through a host mixer, with or without `-w`,
+so the menu bar app drives one too, and the proxy wraps it. No G923 has been
+near any of this, so whether it works is the first thing its owner will find
+out: [PROBES.md](docs/PROBES.md) has the measurements to start with.
 
 The Logitech G29 speaks the same protocol and is driven the same way. With
 the switch on its base at PS3 it comes up as `046d:c294`, the old Driving
 Force id, which other Logitech wheels share; the daemon tells a G29 there by
 its release number, switches it, and drives it at `046d:c24f`, and the proxy
 wraps it under an instance GUID of its own. The PS4 position is not handled.
-No G29 has been near this either (RESEARCH.md G15).
-The Xbox editions of the G923 and the G920 speak another protocol and are
-not supported.
+No G29 has been near this either: PROBES.md has its first session too
+(RESEARCH.md G15).
 
 In the bottle, DirectInput 8 games and SDL games both count: SDL implements
 Windows force feedback over DirectInput 8, so the same proxy serves both, as
 long as it is installed where SDL's `CoCreateInstance` will find it.
 
-XInput does not count, and cannot. winebus only marks a device XInput capable
-for vendor `0x045e`, so a T150 never appears there, and XInput carries two
-rumble motors rather than force feedback effects.
+XInput does not count, and cannot: it carries two rumble motors rather than
+force feedback effects, so a wheel offered there would get none. CrossOver
+26.3.0's winebus offers a device to XInput only when SDL takes it for a game
+controller or it has six axes and at least fourteen buttons, and a T150 has
+thirteen (A18).
 
 **A game that does not load `system32`'s `dinput8.dll` is out of reach, and an
 absent proxy log is how you find out.** With `T150_LOG` set, a game that never

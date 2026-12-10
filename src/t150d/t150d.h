@@ -183,7 +183,7 @@ int	t150_backend_hid(struct t150_backend *be,
  * A backend with a writer thread paces itself, so a pass can run ahead of this
  * whenever that thread has no backlog: see the idle callback above and
  * emit_now in session.c. That is off unless -E asks for it, and it was the
- * default for exactly three releases.
+ * default for four releases, 0.2.2 to 0.2.5.
  *
  * It went back to being off because it is the only change to how this daemon
  * drives the wheel in about thirty releases, and force feedback started

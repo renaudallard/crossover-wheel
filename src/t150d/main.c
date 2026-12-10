@@ -643,7 +643,7 @@ usage(void)
 	    "  -n           drive nothing, log the packets instead\n"
 	    "  -E           let an emission pass run ahead of its four\n"
 	    "               millisecond floor when the writer has no backlog.\n"
-	    "               Off: it was the default for three releases and\n"
+	    "               Off: it was the default for four releases and\n"
 	    "               went back to off when force feedback started\n"
 	    "               stopping mid session. Worth up to a whole period,\n"
 	    "               and never measured to be worth anything\n"
