@@ -606,14 +606,36 @@ test_classic_load_behind_a_lone_stop_waits(void)
 	check_next("then the load", &q, "21 0c 08 00 08 00 ff");
 	check_next("and nothing else", &q, "");
 
-	/* An update behind a stop is never merged either. */
+	/*
+	 * An update behind two stops is never merged either: only a load
+	 * takes the newer stop's place. A stop, a load and a stop leave two
+	 * stops waiting, the second in the load's place.
+	 */
 	classic(&q);
 	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x21, 0x0b, 0x7f, 0x7f, 0xff, 0xee, 0xff);
 	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
 	PUSH(&q, 0x2c, 0x0c, 0x08, 0x00, 0x08, 0x00, 0xff);
 	check_next("the stop", &q, "23 00 00 00 00 00 00");
+	check_next("the second stop", &q, "23 00 00 00 00 00 00");
 	check_next("then the update", &q, "2c 0c 08 00 08 00 ff");
 	check_next("and nothing else", &q, "");
+
+	/* Nor a load behind a stop whose older command is not a stop. */
+	classic(&q);
+	PUSH(&q, 0x31, 0x0c, 0x08, 0x00, 0x08, 0x00, 0xff);
+	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x21, 0x0b, 0x7f, 0x7f, 0xff, 0xee, 0xff);
+	check_int("a load behind a load of two slots and a stop waits",
+	    (long)t150_wq_depth(&q), 3);
+
+	/* Nor across a command of another length. */
+	classic(&q);
+	PUSH(&q, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x21, 0x0b, 0x7f, 0x7f, 0xff, 0xee, 0xff);
+	PUSH(&q, 0x23, 0x00, 0x00);
+	check_int("a stop of another length does not take a load's place",
+	    (long)t150_wq_depth(&q), 3);
 
 	/* Behind two stops, a load takes the newer one's place. */
 	classic(&q);
@@ -655,10 +677,18 @@ test_classic_stops_merge(void)
 	check_int("a stop behind a stop of every slot was dropped",
 	    (long)t150_wq_depth(&q), 1);
 
-	/* A load behind it is not merged into it, which would lose the rest. */
-	PUSH(&q, 0x21, 0x0c, 0x08, 0x00, 0x08, 0x00, 0xff);
+	/*
+	 * A load never takes the place of a stop of several slots, which
+	 * would lose the others' stop, even with a stop waiting before it.
+	 */
+	classic(&q);
+	PUSH(&q, 0xf3, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+	PUSH(&q, 0x11, 0x00, 0xb0, 0x00, 0x00, 0x00, 0x00);
 	check_next("the stop of everything", &q, "f3 00 00 00 00 00 00");
-	check_next("then the load", &q, "21 0c 08 00 08 00 ff");
+	check_next("the stop of slots 0 and 1", &q, "33 00 00 00 00 00 00");
+	check_next("then the load", &q, "11 00 b0 00 00 00 00");
+	check_next("and nothing else", &q, "");
 }
 
 /*
@@ -708,6 +738,17 @@ test_classic_merge_stops_at_the_slots_own_commands(void)
 	PUSH(&q, 0x21, 0x0c, 0x08, 0, 0x08, 0, 0xff);
 	PUSH(&q, 0x21, 0x0c, 0x04, 0, 0x04, 0, 0xff);
 	check_next("two loads of one slot wait as the newest", &q,
+	    "21 0c 04 00 04 00 ff");
+	check_next("and nothing else", &q, "");
+
+	/*
+	 * A load after an update replaces it whole: the slot may have been
+	 * scrubbed since the update was queued.
+	 */
+	classic(&q);
+	PUSH(&q, 0x2c, 0x0c, 0x08, 0, 0x08, 0, 0xff);
+	PUSH(&q, 0x21, 0x0c, 0x04, 0, 0x04, 0, 0xff);
+	check_next("a load behind an update is the load", &q,
 	    "21 0c 04 00 04 00 ff");
 	check_next("and nothing else", &q, "");
 

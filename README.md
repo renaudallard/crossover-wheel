@@ -919,11 +919,12 @@ second a redefinition's commit arrived before the packets that define it,
 which is a sequence no wheel has been seen receiving. A play is not a barrier,
 so a modulated constant still coalesces. A G923's commands merge by a rule of
 their own: a command for one of its four slots merges only into the newest
-waiting for that slot, a stop takes the place of the force before it, a force
-of the same kind takes the place of the one before it, and a load takes the
-place of a stop only behind another stop, so the wheel is never handed a new
-kind of effect over one it still renders and a slot waits as two commands at
-most. `-v` prints the merged and refused counts on
+waiting for that slot, a repeated stop is dropped, a stop takes the place of
+the force before it, a force of the same kind takes the place of the one
+before it, and a load takes the place of a stop only behind another stop, so
+the wheel is never handed a new kind of effect over one it still renders and
+a slot waits as two commands at most. `-v` prints the merged and refused
+counts on
 the way out, and after coalescing a refusal means the wheel stopped taking
 writes altogether. The first refusal is said when it happens too, because a log
 copied off a machine that is still running never reaches the line on the way

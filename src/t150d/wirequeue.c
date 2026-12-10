@@ -187,7 +187,9 @@ classic_slots(const uint8_t *buf, size_t len)
  * - A stop after a load or an update takes its place: that force was going
  *   to end before anything else touched the slot.
  * - A load or an update after a load or an update of the same kind takes
- *   its place with the newer parameters, keeping the header waiting there.
+ *   its place with the newer parameters. An update keeps the header waiting
+ *   there; a load replaces it, since after the wheel was scrubbed an update
+ *   may still be waiting for a slot that is no longer playing.
  * - A load after a stop is where a reload must not lose the stop before it,
  *   since nothing says the wheel takes a new kind over one it is rendering.
  *   It merges only behind two stops, taking the newer one's place while the
