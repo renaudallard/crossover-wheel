@@ -65,6 +65,9 @@
  */
 #define BOOT_WAIT_MS	10000u
 
+/* The most wheels the backend is given to choose from. */
+#define WHEELS_MAX	4u
+
 struct hid_be {
 	IOHIDManagerRef	 mgr;
 	IOHIDDeviceRef	 dev;		/* borrowed from the manager */
@@ -82,7 +85,7 @@ struct hid_be {
 	 * else the daemon has to say, and the commonest outcome by far is
 	 * the least interesting one.
 	 */
-	int		 last_boot;
+	int		 last_boot[WHEELS_MAX];	/* per wheel, -1 for none */
 	/*
 	 * The wheels this may drive, in order of preference, which acquire()
 	 * looks for, and the one it found last, which the replug check looks
@@ -462,8 +465,9 @@ report_switch(struct hid_be *h, const struct t150_wheel *w)
 }
 
 static enum t150_boot_result
-boot_switch_one(struct hid_be *h, const struct t150_wheel *w)
+boot_switch_one(struct hid_be *h, size_t i)
 {
+	const struct t150_wheel *w = h->wheels[i];
 	enum t150_boot_result r;
 	uint8_t model = 0;
 
@@ -476,19 +480,26 @@ boot_switch_one(struct hid_be *h, const struct t150_wheel *w)
 	/*
 	 * Every outcome is said, including the boring one. A silent failure
 	 * here is indistinguishable from never having looked, which is
-	 * exactly the question a replug report has to answer.
+	 * exactly the question a replug report has to answer. Once per change
+	 * and per wheel, naming the wheel's boot id: with one record for all
+	 * of them, two wheels answering differently said both answers on
+	 * every scan.
 	 */
-	if (h->verbose && (int)r != h->last_boot) {
-		h->last_boot = (int)r;
+	if (h->verbose && (int)r != h->last_boot[i]) {
+		h->last_boot[i] = (int)r;
 		if (r == T150_BOOT_SENT)
-			fprintf(stderr, "t150d: switched a wheel out of boot "
-			    "mode, waiting for it to come back\n");
+			fprintf(stderr, "t150d: switched the wheel at "
+			    "%04x:%04x out of boot mode, waiting for it to "
+			    "come back\n",
+			    (unsigned int)w->vid, (unsigned int)w->boot_pid);
 		else if (r == T150_BOOT_OTHER_MODEL)
-			fprintf(stderr, "t150d: boot mode: %s (0x%02x), not "
-			    "switching it. Use t150boot -V\n",
+			fprintf(stderr, "t150d: boot mode %04x:%04x: %s "
+			    "(0x%02x), not switching it. Use t150boot -V\n",
+			    (unsigned int)w->vid, (unsigned int)w->boot_pid,
 			    t150_boot_result_str(r), model);
 		else
-			fprintf(stderr, "t150d: boot mode: %s\n",
+			fprintf(stderr, "t150d: boot mode %04x:%04x: %s\n",
+			    (unsigned int)w->vid, (unsigned int)w->boot_pid,
 			    t150_boot_result_str(r));
 	}
 
@@ -512,7 +523,7 @@ boot_switch_before(struct hid_be *h, size_t before)
 
 		if (w->boot_pid == 0)
 			continue;
-		if (boot_switch_one(h, w) != T150_BOOT_SENT)
+		if (boot_switch_one(h, i) != T150_BOOT_SENT)
 			continue;
 		if (!sent && h->boot_wait_until == 0) {
 			h->boot_wait_until = mono_ms() + BOOT_WAIT_MS;
@@ -845,7 +856,8 @@ acquire(struct hid_be *h)
 	 */
 	if (h->be != NULL)
 		h->be->epoch++;
-	h->last_boot = -1;
+	for (i = 0; i < WHEELS_MAX; i++)
+		h->last_boot[i] = -1;
 
 	if (h->verbose && aw.failed == 0)
 		fprintf(stderr, "t150d: wheel %04x:%04x open\n",
@@ -1411,7 +1423,7 @@ t150_backend_hid(struct t150_backend *be,
 	struct hid_be *h;
 	size_t i;
 
-	if (wheels == NULL || nwheels == 0)
+	if (wheels == NULL || nwheels == 0 || nwheels > WHEELS_MAX)
 		return -1;
 	for (i = 0; i < nwheels; i++)
 		if (wheels[i] == NULL)
@@ -1432,7 +1444,8 @@ t150_backend_hid(struct t150_backend *be,
 	 * would have been T150_BOOT_SENT and would have eaten the one line
 	 * here that most wants saying.
 	 */
-	h->last_boot = -1;
+	for (i = 0; i < WHEELS_MAX; i++)
+		h->last_boot[i] = -1;
 	h->gap_ms = gap_ms;
 	h->autocenter = autocenter;
 	h->verbose = verbose;
