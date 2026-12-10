@@ -1529,12 +1529,22 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 
 	if (![fm fileExistsAtPath:old] || [self unstableBundleReason] != nil)
 		return;
-	if (![self writeLoginAgent]) {
+	/*
+	 * The old item goes once the daemon's new one is written, even if the
+	 * menu's own then failed: kept, both would start a daemon at the next
+	 * login. The menu's item has the same label it always had.
+	 */
+	if (![self writeLoginAgent] && ![self loginEnabled]) {
 		[self say:@"the login item still has the daemon's old name, and "
 		    "could not be written under the new one\n"];
 		return;
 	}
-	[fm removeItemAtPath:old error:NULL];
+	if (![fm removeItemAtPath:old error:NULL]) {
+		[self say:@"the login item under the daemon's old name could not "
+		    "be removed. Turning Start at login off and on again "
+		    "finishes the move\n"];
+		return;
+	}
 	[self say:@"the login item now starts the daemon under its new name, "
 	    "crossover-wheeld, from the next login. Until then the daemon it "
 	    "already started keeps running\n"];
@@ -1741,13 +1751,18 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 	    args:@[ [[NSBundle mainBundle] executablePath] ] daemon:NO];
 }
 
-/* Neither plist, whether or not either was there. */
+/*
+ * No plist, whether or not any was there, the daemon's under its old name
+ * included: left behind, it would start a daemon at the next login with the
+ * row showing off.
+ */
 - (void)removeLoginAgents
 {
 	NSFileManager *fm = [NSFileManager defaultManager];
 
 	[fm removeItemAtPath:[self agentPath] error:NULL];
 	[fm removeItemAtPath:[self menuAgentPath] error:NULL];
+	[fm removeItemAtPath:[self agentPathFor:OLD_AGENT_LABEL] error:NULL];
 }
 
 /*
