@@ -35,7 +35,12 @@
 #define KIND_SPRING	0x0bu
 #define KIND_DAMPER	0x0cu
 
-/* The constant force byte: 0x80 is no force, 0x00 and 0xff the two ends. */
+/*
+ * The constant force byte: 0x80 is the middle, 0x00 and 0xff the two ends.
+ * The middle is not sent: the G29's firmware takes 0x7f for no force and
+ * 0x80 for the least force there is (RESEARCH.md G14), and Logitech's own
+ * driver stops the slot instead of sending it, as this file does.
+ */
 #define FORCE_ZERO	0x80
 
 /* Spring positions are eleven bits across the whole travel. */
@@ -504,13 +509,7 @@ t150_mix_setup(struct t150_mix *m, struct t150_wire *out, size_t max)
 		uint8_t *cmd = out[1 + i].buf;
 
 		out[1 + i].len = T150_MIX_CMD_LEN;
-		if (i == T150_MIX_CONSTANT) {
-			cmd[0] = slot_hdr(i, OP_START);
-			cmd[1] = KIND_CONSTANT;
-			cmd[2] = FORCE_ZERO;
-		} else {
-			cmd[0] = slot_hdr(i, OP_STOP);
-		}
+		cmd[0] = slot_hdr(i, OP_STOP);
 		memcpy(m->sent[i], cmd, T150_MIX_CMD_LEN);
 		m->known[i] = 1;
 	}
@@ -615,11 +614,15 @@ t150_mix_pass(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
 		play[i] = want[i][6] != 0;
 	}
 
-	/* The constant slot always plays, at no force when nothing runs. */
+	/*
+	 * The constant slot plays while the sum is a force, and is stopped
+	 * while it rounds to the middle byte, which is no force here and the
+	 * least force there is on the G29.
+	 */
 	want[T150_MIX_CONSTANT][1] = KIND_CONSTANT;
 	want[T150_MIX_CONSTANT][2] = force_byte(clamp_di(gained(clamp_di(sum),
 	    device_gain)));
-	play[T150_MIX_CONSTANT] = 1;
+	play[T150_MIX_CONSTANT] = want[T150_MIX_CONSTANT][2] != FORCE_ZERO;
 
 	for (i = 0; i < T150_MIX_SLOTS; i++) {
 		if (!play[i])

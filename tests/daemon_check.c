@@ -3958,9 +3958,9 @@ test_the_t150_descriptor(void)
  *
  * Every packet below is a classic Logitech command of seven bytes, worked
  * out by hand from RESEARCH.md G3 and G8: slot 0 is the constant force, its
- * byte 0x80 for no force and 0x80 + level * 128 / 10000 otherwise, and the
- * header is 0x10 shifted by the slot plus 0x01 to load, 0x0c to update or
- * 0x03 to stop.
+ * byte 0x80 + level * 128 / 10000, stopped rather than sent 0x80 (G14), and
+ * the header is 0x10 shifted by the slot plus 0x01 to load, 0x0c to update
+ * or 0x03 to stop.
  */
 
 static struct t150_backend gbe;
@@ -4025,7 +4025,7 @@ g_hello(uint64_t now)
 	expect_log("a G923 hello writes nothing: no input, no gain", "");
 	(void)t150_session_tick(&gsess, now);
 	expect_log("the first pass states every slot",
-	    "write 7: 11 00 80 00 00 00 00\n" G_SLOTS_QUIET);
+	    "write 7: 13 00 00 00 00 00 00\n" G_SLOTS_QUIET);
 }
 
 static void
@@ -4044,10 +4044,10 @@ test_g923_constant(void)
 	(void)t150_session_tick(&gsess, 1 + T150_EMIT_MS);
 	expect_log("a stopped slot is not rendered", "");
 
-	/* 5000 is 0x80 + 64, and the slot already plays, so an update. */
+	/* 5000 is 0x80 + 64, loaded since the slot is stopped. */
 	g_start(0, 10);
 	expect_log("a start renders the constant",
-	    "write 7: 1c 00 c0 00 00 00 00\n");
+	    "write 7: 11 00 c0 00 00 00 00\n");
 
 	wait = t150_session_tick(&gsess, 12);
 	expect_log("an unchanged constant is not sent again", "");
@@ -4083,7 +4083,7 @@ test_g923_constant(void)
 
 	g_frame(T150_OP_EFFECT_STOP, &slot0, 1, 40, T150_OP_OK, T150_ERR_NONE);
 	expect_log("a stop takes the force off",
-	    "write 7: 1c 00 80 00 00 00 00\n");
+	    "write 7: 13 00 00 00 00 00 00\n");
 }
 
 static void
@@ -4107,7 +4107,7 @@ test_g923_periodic_and_ramp(void)
 	g_upload(&ef, 100);
 	g_start(2, 100);
 	expect_log("a square starts on its high half",
-	    "write 7: 1c 00 b3 00 00 00 00\n");
+	    "write 7: 11 00 b3 00 00 00 00\n");
 
 	wait = t150_session_tick(&gsess, 102);
 	expect_log("the square holds through its high half", "");
@@ -4139,8 +4139,9 @@ test_g923_periodic_and_ramp(void)
 
 	/*
 	 * A ramp from -10000 to 10000 over a second, rendered by the mixer
-	 * rather than walked by the slicer: 0x00 at its start, 0x80 half way.
-	 * The square is stopped first so the ramp is alone in the sum.
+	 * rather than walked by the slicer: 0x00 at its start, no force half
+	 * way, which stops the slot. The square is stopped first so the ramp
+	 * is alone in the sum, and the ramp is loaded into a slot it left.
 	 */
 	g_frame(T150_OP_EFFECT_STOP, &ef.slot, 1, 200, T150_OP_OK,
 	    T150_ERR_NONE);
@@ -4156,13 +4157,13 @@ test_g923_periodic_and_ramp(void)
 	g_upload(&ef, 1000);
 	g_start(3, 1000);
 	expect_log("a ramp starts at its start",
-	    "write 7: 1c 00 00 00 00 00 00\n");
+	    "write 7: 11 00 00 00 00 00 00\n");
 	/* A keepalive, or half a second of silence is the watchdog's. */
 	g_frame(T150_OP_KEEPALIVE, NULL, 0, 1400, T150_OP_OK, T150_ERR_NONE);
 	drain_log();
 	(void)t150_session_tick(&gsess, 1500);
 	expect_log("a ramp is half way at half its time",
-	    "write 7: 1c 00 80 00 00 00 00\n");
+	    "write 7: 13 00 00 00 00 00 00\n");
 }
 
 static void
@@ -4234,7 +4235,7 @@ test_g923_watchdog_and_replug(void)
 	/* The watchdog takes the force off and releases the centring. */
 	(void)t150_session_tick(&gsess, T150_WATCHDOG_MS);
 	expect_log("the watchdog makes a G923 safe",
-	    "write 7: 1c 00 80 00 00 00 00\n"
+	    "write 7: 13 00 00 00 00 00 00\n"
 	    "write 7: f5 00 00 00 00 00 00\n");
 
 	/* The game was still there, so its force comes back. */
@@ -4242,7 +4243,7 @@ test_g923_watchdog_and_replug(void)
 	    T150_ERR_NONE);
 	(void)t150_session_tick(&gsess, T150_WATCHDOG_MS + 10);
 	expect_log("a parked force comes back on a G923",
-	    "write 7: 1c 00 c0 00 00 00 00\n");
+	    "write 7: 11 00 c0 00 00 00 00\n");
 
 	/*
 	 * A re-acquired wheel was scrubbed, so the mixer forgets what it held
@@ -4293,7 +4294,7 @@ test_g923_sleeps_when_nothing_changes(void)
 		fail("a finite constant did not wake the session at its end");
 	(void)t150_session_tick(&gsess, 300);
 	expect_log("the finite constant ends on time",
-	    "write 7: 1c 00 80 00 00 00 00\n");
+	    "write 7: 13 00 00 00 00 00 00\n");
 
 	/* A start delay: no wake before it ends, and one when it does. */
 	g_reset();
@@ -4308,7 +4309,7 @@ test_g923_sleeps_when_nothing_changes(void)
 		fail("a start delay did not wake the session when it ends");
 	(void)t150_session_tick(&gsess, 100);
 	expect_log("the delayed constant starts on time",
-	    "write 7: 1c 00 c0 00 00 00 00\n");
+	    "write 7: 11 00 c0 00 00 00 00\n");
 }
 
 /*
@@ -4339,7 +4340,7 @@ test_g923_spring_survives_a_replug(void)
 	gbe.epoch++;
 	(void)t150_session_tick(&gsess, 10);
 	expect_log("a replug states every slot, the spring's stopped",
-	    "write 7: 11 00 80 00 00 00 00\n" G_SLOTS_QUIET);
+	    "write 7: 13 00 00 00 00 00 00\n" G_SLOTS_QUIET);
 	if (t150_session_tick(&gsess, 10) > T150_MIX_PERIOD_MS)
 		fail("the deferred load let the session sleep");
 	(void)t150_session_tick(&gsess, 12);
@@ -4399,7 +4400,7 @@ test_g923_release_paths(void)
 		fail("a refused stop on a G923 was not owed");
 	(void)t150_session_tick(&gsess, 10 + T150_EMIT_MS);
 	expect_log("the owed stop is paid, every slot stated",
-	    "write 7: 11 00 80 00 00 00 00\n" G_SLOTS_QUIET);
+	    "write 7: 13 00 00 00 00 00 00\n" G_SLOTS_QUIET);
 	if (gsess.slots[0].stop_owed)
 		fail("a paid stop on a G923 was still owed");
 
@@ -4423,7 +4424,7 @@ test_g923_release_paths(void)
 	drain_log();
 	g_frame(T150_OP_RESET, NULL, 0, 20, T150_OP_OK, T150_ERR_NONE);
 	expect_log("a reset releases everything on a G923",
-	    "write 7: 1c 00 80 00 00 00 00\n"
+	    "write 7: 13 00 00 00 00 00 00\n"
 	    "write 7: 23 00 00 00 00 00 00\n");
 	if (gsess.slots[0].used || gsess.slots[4].used)
 		fail("a reset on a G923 kept a slot");
@@ -4446,7 +4447,7 @@ test_g923_release_paths(void)
 	t150_session_inherit_stops(&next, &gsess);
 	(void)t150_session_tick(&next, 30 + T150_EMIT_MS);
 	expect_log("an inherited stop is paid on a G923",
-	    "write 7: 11 00 80 00 00 00 00\n" G_SLOTS_QUIET);
+	    "write 7: 13 00 00 00 00 00 00\n" G_SLOTS_QUIET);
 	if (next.slots[0].used)
 		fail("an inherited stop, once paid, kept its slot");
 }

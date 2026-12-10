@@ -3218,7 +3218,11 @@ port, because new-lg4ff is GPL. On a wheel whose descriptor sets
 itself, runs a pass for every start and stop, and passes again no sooner
 than every 2 ms and only when what it renders will change, or when a pass
 left work for the next. Each condition keeps its wheel slot while it runs,
-and a slot is stopped before anything else is loaded into it.
+and a slot is stopped before anything else is loaded into it. The constant
+slot is stopped whenever the sum rounds to the middle byte `0x80`, and
+loaded again with the next force, because that byte is the least force
+there is on the G29 (G14) and Logitech's driver stops the slot at a total of
+zero (G12).
 `tests/daemon_check.c` drives that through the watchdog and its recovery, a
 replug, a failed write, a refused stop, a reset and stops inherited by a
 displacing session, as it does the T150's. The macOS backend picks that
@@ -3677,11 +3681,15 @@ G923.
   spring, `3` `d` autocentre spring (sharing the spring's code), `2` `c`
   damper, `4` to `9` and `a` the timed kinds, `e` friction.
 - **Constant.** Slot n takes its level from byte `2 + n`, so `11 00 XX` from
-  byte 2, and nothing else in the command. Each tick a byte above `0x80`
-  sets a direction bit with magnitude `(XX - 0x7f) * 2`, and one below
-  clears it with `(0x7f - XX) * 2`. **Zero is `0x7f`**: `0x80`, which
-  new-lg4ff and the mixer send for no force, is the smallest force there is,
-  two out of 254, held for as long as the slot plays.
+  byte 2, and nothing else in the command. Each tick a byte of `0x80` or
+  more sets a direction bit with magnitude `(XX - 0x7f) * 2`, and one below
+  clears it with `(0x7f - XX) * 2`, either held at 254. **Zero is `0x7f`**:
+  `0x80`, which new-lg4ff sends for no force, is the smallest force there
+  is, two out of 254, held for as long as the slot plays. The mixer stops
+  the slot instead, as Logitech's driver stops it at a total of zero (G12).
+  It keeps `0x80` as the middle of its byte otherwise, as new-lg4ff does,
+  so its first negative step, `0x7f`, is no force on a G29, where its first
+  positive step, `0x81`, is four out of 254.
 - **Spring.** Byte 2 and byte 3 are the low and high edges' top eight bits,
   byte 5 bits 1 to 3 and 5 to 7 their low three, byte 4's low and high
   nibbles the two slopes, byte 5 bits 0 and 4 the two signs, byte 6 the

@@ -674,7 +674,7 @@ wheel, and hold the rim lightly through step 4.
 ./build/bin/probe_hid -v 0x046d -p 0xc266 -o g923
 
 # 4. A quarter of full force on the constant slot, then the slot stopped.
-#    0x80 is no force, so 0xa0 pushes one way. Each command is written out
+#    0x80 is the middle, so 0xa0 pushes one way. Each command is written out
 #    to the sixteen byte report, as Linux and the daemon send it
 #    (RESEARCH.md G11). Not -P, which takes a byte off for a report id this
 #    report does not have.

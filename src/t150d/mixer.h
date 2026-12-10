@@ -91,9 +91,9 @@ void	t150_mix_forget(struct t150_mix *m);
 
 /*
  * The packets that leave the wheel quiet and the mixer knowing it: the loop
- * mode new-lg4ff sets before anything else, the constant slot playing
- * nothing and the three condition slots stopped. Returns how many, which is
- * T150_MIX_SETUP_LEN, or 0 when max is smaller than that.
+ * mode new-lg4ff sets before anything else, then all four slots stopped.
+ * Returns how many, which is T150_MIX_SETUP_LEN, or 0 when max is smaller
+ * than that.
  */
 size_t	t150_mix_setup(struct t150_mix *m, struct t150_wire *out, size_t max);
 

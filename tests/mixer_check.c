@@ -96,6 +96,9 @@ fresh(struct t150_mix *m)
 		fail("setup refused room for itself");
 }
 
+/* What constant_byte returns for a constant slot stopped by the pass. */
+#define STOPPED	0x100
+
 /* The constant byte one pass gives a single effect at now. */
 static int
 constant_byte(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
@@ -105,9 +108,13 @@ constant_byte(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
 	size_t i, got;
 
 	got = t150_mix_pass(m, fx, n, gain, now, out, T150_MIX_SLOTS);
-	for (i = 0; i < got; i++)
-		if ((out[i].buf[0] & 0xf0) == 0x10)
-			return out[i].buf[2];
+	for (i = 0; i < got; i++) {
+		if ((out[i].buf[0] & 0xf0) != 0x10)
+			continue;
+		if ((out[i].buf[0] & 0x0f) == 0x03)
+			return STOPPED;
+		return out[i].buf[2];
+	}
 
 	return -1;	/* unchanged */
 }
@@ -118,9 +125,8 @@ test_setup(void)
 	struct t150_mix m;
 	struct t150_wire out[T150_MIX_SETUP_LEN];
 	static const uint8_t loop[] = { 0x0d, 0, 0, 0, 0, 0, 0 };
-	/* Slot 0 loaded as a constant at 0x80, no force. */
-	static const uint8_t s0[] = { 0x11, 0x00, 0x80, 0, 0, 0, 0 };
-	/* Slots 1 to 3 stopped: 0x20, 0x40, 0x80 plus 3. */
+	/* Every slot stopped: 0x10, 0x20, 0x40, 0x80 plus 3. */
+	static const uint8_t s0[] = { 0x13, 0, 0, 0, 0, 0, 0 };
 	static const uint8_t s1[] = { 0x23, 0, 0, 0, 0, 0, 0 };
 	static const uint8_t s2[] = { 0x43, 0, 0, 0, 0, 0, 0 };
 	static const uint8_t s3[] = { 0x83, 0, 0, 0, 0, 0, 0 };
@@ -133,7 +139,7 @@ test_setup(void)
 		return;
 	}
 	expect_pkt("setup loop mode", &out[0], loop);
-	expect_pkt("setup constant slot", &out[1], s0);
+	expect_pkt("setup slot 0 stopped", &out[1], s0);
 	expect_pkt("setup slot 1 stopped", &out[2], s1);
 	expect_pkt("setup slot 2 stopped", &out[3], s2);
 	expect_pkt("setup slot 3 stopped", &out[4], s3);
@@ -150,8 +156,11 @@ test_constant(void)
 	struct t150_wire out[T150_MIX_SLOTS];
 	struct t150_effect ef = constant(5000, 9000);
 	struct t150_mix_effect fx = { &ef, 0, 0 };
-	/* 0x80 + 5000 * 128 / 10000 = 0x80 + 64, updated with 0x0c. */
-	static const uint8_t half[] = { 0x1c, 0x00, 0xc0, 0, 0, 0, 0 };
+	/*
+	 * 0x80 + 5000 * 128 / 10000 = 0x80 + 64, loaded with 0x01 since the
+	 * setup left the slot stopped.
+	 */
+	static const uint8_t half[] = { 0x11, 0x00, 0xc0, 0, 0, 0, 0 };
 
 	fresh(&m);
 	if (t150_mix_pass(&m, &fx, 1, T150_DI_MAX, 0, out, T150_MIX_SLOTS)
@@ -183,10 +192,13 @@ test_constant(void)
 	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 10) != 0x40)
 		fail("a constant aimed west did not reverse");
 
-	/* Aimed north, nothing reaches a wheel that turns east and west. */
+	/*
+	 * Aimed north, nothing reaches a wheel that turns east and west, and
+	 * the slot is stopped rather than sent the middle byte.
+	 */
 	ef.direction = 0;
-	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 12) != 0x80)
-		fail("a constant aimed north still pushed");
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 12) != STOPPED)
+		fail("a constant aimed north was not stopped");
 
 	/* A magnitude past full scale is held at full scale. */
 	ef.direction = 9000;
@@ -207,6 +219,69 @@ test_constant(void)
 		if (constant_byte(&m, two, 2, 5000, 16) != 0xc0)
 			fail("two strong constants were not clamped first");
 	}
+}
+
+/*
+ * The constant slot never holds the middle byte, which the G29's firmware
+ * renders as the least force there is rather than none (RESEARCH.md G14):
+ * it is stopped instead, as Logitech's driver stops it, and loaded again
+ * with the next force.
+ */
+static void
+test_constant_zero_stops(void)
+{
+	struct t150_mix m;
+	struct t150_wire out[T150_MIX_SLOTS];
+	struct t150_effect ef = constant(5000, 9000);
+	struct t150_mix_effect fx = { &ef, 0, 0 };
+	static const uint8_t stop[] = { 0x13, 0, 0, 0, 0, 0, 0 };
+	static const uint8_t back[] = { 0x11, 0x00, 0xc0, 0, 0, 0, 0 };
+
+	fresh(&m);
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 0) != 0xc0)
+		fail("a constant did not play");
+
+	/* Nothing left to sum: one stop, then silence. */
+	if (t150_mix_pass(&m, NULL, 0, T150_DI_MAX, 2, out, T150_MIX_SLOTS)
+	    != 1) {
+		fail("the end of the force was not one packet");
+		return;
+	}
+	expect_pkt("no force stops the constant slot", &out[0], stop);
+	if (t150_mix_pass(&m, NULL, 0, T150_DI_MAX, 4, out, T150_MIX_SLOTS)
+	    != 0)
+		fail("a stopped constant slot was stopped again");
+
+	/* The force back: loaded, since the slot no longer plays. */
+	if (t150_mix_pass(&m, &fx, 1, T150_DI_MAX, 6, out, T150_MIX_SLOTS)
+	    != 1) {
+		fail("the force coming back was not one packet");
+		return;
+	}
+	expect_pkt("a force after a stop loads the slot", &out[0], back);
+
+	/*
+	 * Levels that round to the middle byte stop too: 0x80 + level * 128
+	 * / 10000 is 0x80 from -78 to 78, and the first to play are 79 and
+	 * -79.
+	 */
+	ef.u.constant.magnitude = 77;
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 8) != STOPPED)
+		fail("a level that rounds to the middle byte still played");
+	ef.u.constant.magnitude = -78;
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 10) != -1)
+		fail("a negative level that rounds to the middle byte played");
+	ef.u.constant.magnitude = 79;
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 12) != 0x81)
+		fail("the least positive force on the wire was not 0x81");
+	/*
+	 * 0x7f, which the G29 renders as no force (RESEARCH.md G14): the
+	 * byte keeps 0x80 as its middle, as new-lg4ff's does, rather than
+	 * bet on that wheel's zero.
+	 */
+	ef.u.constant.magnitude = -79;
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 14) != 0x7f)
+		fail("the first negative level to play was not 0x7f");
 }
 
 static void
@@ -232,7 +307,7 @@ test_window(void)
 	fresh(&m);
 	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 250) != 0xc0)
 		fail("a running effect pushed nothing");
-	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 300) != 0x80)
+	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 300) != STOPPED)
 		fail("an expired effect was not released");
 
 	/* A duration of 0 never ends, as the session has it. */
@@ -797,6 +872,7 @@ main(void)
 {
 	test_setup();
 	test_constant();
+	test_constant_zero_stops();
 	test_window();
 	test_periodic();
 	test_ramp_and_envelope();
