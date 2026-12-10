@@ -650,7 +650,7 @@ usage(void)
 	    "  -r degrees   lock to lock, %u to %u, set whenever a client takes\n"
 	    "               the wheel, if that wheel takes it. No game can\n"
 	    "               ask for this: DirectInput has no property for it.\n"
-	    "               Unset leaves the wheel's own\n"
+	    "               Unset leaves the wheel's own range alone\n"
 	    "  -t           re-send an effect's three packets whenever any of\n"
 	    "               them changes, as builds before this one did. The\n"
 	    "               default sends only the packet that moved, which is\n"
@@ -659,7 +659,7 @@ usage(void)
 	    "  -v           log effects, downgrades and safe states\n"
 	    "  -w           write to the wheel from a thread of its own, so a\n"
 	    "               game is never waiting for a USB transfer. macOS\n"
-	    "               only, and new: compare it against a run without\n",
+	    "               only, and how the menu bar app runs it\n",
 	    T150_DI_MAX, ENDPOINT_REL, GAP_MAX, range_lowest(),
 	    range_highest());
 	exit(2);
