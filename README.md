@@ -292,7 +292,10 @@ it took until that wheel is unplugged, so a T150 plugged in beside a G923
 it already drives waits, and the menu learns which one it took from the
 daemon's own log. Until the daemon has said, or for a daemon started by hand
 whose log the menu cannot read, it goes by the order the daemon looks in: a
-T150, then a G923, then a G29.
+T150, then a G923, then a G29. Changing either setting with no game connected
+restarts the daemon, and the new one takes the first in that order: with a
+G923 driven and a T150 beside it, the setting reaches the G923 and the daemon
+then moves to the T150.
 
 Both are written straight to the wheel and remembered, because the wheel
 forgets them when it is unplugged and the daemon is the only thing that
