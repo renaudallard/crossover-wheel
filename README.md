@@ -278,7 +278,8 @@ with no strength. On Windows both live in the vendor's control panel.
   those connected the rows stop at 900, and a 1080 picked for a T150, or
   never changed, is 900 on it. Every row sends its number, because a wheel
   keeps a range until it is unplugged and there is no packet meaning "forget
-  what I told you"; whatever is chosen is reapplied after a replug.
+  what I told you"; whatever is chosen is put back after a replug by the time
+  a game has the wheel.
 - **Centring spring** is for games that send **no** force feedback at all,
   where the wheel would otherwise stay limp. Off by default, because a game
   that does send forces has the spring fighting them. A game that turns the
