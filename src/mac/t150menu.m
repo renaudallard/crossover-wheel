@@ -1320,10 +1320,20 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 		self.heldWheel = NULL;
 		return;
 	}
-	if ((c = line.UTF8String) == NULL ||
-	    (at = strstr(c, ": wheel ")) == NULL)
+	/*
+	 * Bare as well as after the daemon's name: it writes the two with
+	 * separate calls to unbuffered stderr, so the pipe can hand them over
+	 * as two pieces and the name arrives as a line of its own.
+	 */
+	if ((c = line.UTF8String) == NULL)
 		return;
-	if (sscanf(at + 2, "wheel %4x:%4x open%n", &vid, &pid, &n) == 2 &&
+	if (strncmp(c, "wheel ", 6) == 0)
+		at = c;
+	else if ((at = strstr(c, ": wheel ")) != NULL)
+		at += 2;
+	else
+		return;
+	if (sscanf(at, "wheel %4x:%4x open%n", &vid, &pid, &n) == 2 &&
 	    n > 0)
 		self.heldWheel = [self knownWheelAt:vid product:pid];
 }
