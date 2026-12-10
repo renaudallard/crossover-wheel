@@ -429,7 +429,18 @@ report_switch(struct hid_be *h, const struct t150_wheel *w)
 	const void **items;
 	uint8_t buf[T150_PKT_MAX];
 	CFIndex k, n;
+	io_service_t svc;
 	int sent = 0;
+
+	/*
+	 * Asked of the USB registry first, which costs no pump of the run
+	 * loop. Nothing at the boot id is the usual answer, and matching
+	 * through IOHID to learn it would add a pump's timeout to every
+	 * rescan, which is the cost find_wheels exists to keep down.
+	 */
+	if ((svc = t150_usb_find(w->vid, w->boot_pid)) == IO_OBJECT_NULL)
+		return T150_BOOT_ABSENT;
+	IOObjectRelease(svc);
 
 	if ((d = match_dict(w->vid, w->boot_pid, 0)) == NULL)
 		return T150_BOOT_REFUSED;
