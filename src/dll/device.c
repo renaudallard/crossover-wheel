@@ -516,6 +516,25 @@ say_prop(REFGUID prop, DWORD val)
 }
 
 /*
+ * Saying a property and recording that it was said are one step. A replay
+ * reads the value and then waits its turn to send, so without this a game
+ * thread setting a new one could be sent first and the replay's old one after
+ * it, with both recording it as told: the daemon kept the old value and
+ * nothing said the new one again. Taken before the client's lock, never
+ * inside it.
+ */
+static CRITICAL_SECTION props;
+
+/* From DllMain, and with no teardown: see t150_client_init_lock. */
+void	t150_device_init_lock(void);
+
+void
+t150_device_init_lock(void)
+{
+	InitializeCriticalSection(&props);
+}
+
+/*
  * Say the device properties again when the daemon has been replaced.
  *
  * A restarted daemon is a fresh session: it starts at full gain and knows
@@ -531,12 +550,20 @@ say_prop(REFGUID prop, DWORD val)
  * answers an error has not remembered the value and keeps the connection, so
  * nothing would ever bring this back. One that is refused is tried again on
  * the next upload that goes.
+ *
+ * Looked at without the lock first, because this runs on every upload and
+ * almost never has anything to say, and again with it before saying anything.
  */
 void
 t150_device_replay_props(struct t150_device *d, unsigned int gen)
 {
 	int gain = 0, autocenter = 0;
 
+	if ((!d->gain_set || d->gain_gen == gen) &&
+	    (!d->autocenter_set || d->autocenter_gen == gen))
+		return;
+
+	EnterCriticalSection(&props);
 	if (d->gain_set && d->gain_gen != gen &&
 	    say_prop(DIPROP_FFGAIN, d->gain) == 0) {
 		d->gain_gen = gen;
@@ -547,6 +574,7 @@ t150_device_replay_props(struct t150_device *d, unsigned int gen)
 		d->autocenter_gen = gen;
 		autocenter = 1;
 	}
+	LeaveCriticalSection(&props);
 
 	if (gain || autocenter)
 		t150_log("said the %s to the daemon again\n",
@@ -584,16 +612,19 @@ dev_SetProperty(IDirectInputDevice8W *self, REFGUID prop, LPCDIPROPHEADER hdr)
 		const DIPROPDWORD *dw = (const DIPROPDWORD *)hdr;
 
 		if (prop == DIPROP_FFGAIN || prop == DIPROP_AUTOCENTER) {
-			unsigned int gen = t150_client_state(NULL);
+			unsigned int gen;
 			int r;
 
 			/*
-			 * Kept before the call, so a replay that starts on
-			 * another thread from here on says the new value, and
-			 * kept whatever the answer. A refused one is recorded
+			 * Kept whatever the answer. A refused one is recorded
 			 * as told to no connection, so the next upload says
-			 * it.
+			 * it. Under the lock, so a replay on another thread
+			 * cannot say the old value after this one: it goes
+			 * first, or finds the value told, or says the new one
+			 * when this call was refused.
 			 */
+			EnterCriticalSection(&props);
+			gen = t150_client_state(NULL);
 			if (prop == DIPROP_FFGAIN) {
 				d->gain = dw->dwData;
 				d->gain_set = 1;
@@ -606,6 +637,7 @@ dev_SetProperty(IDirectInputDevice8W *self, REFGUID prop, LPCDIPROPHEADER hdr)
 				d->gain_gen = r == 0 ? gen : 0;
 			else
 				d->autocenter_gen = r == 0 ? gen : 0;
+			LeaveCriticalSection(&props);
 
 			return r == 0 ? DI_OK : DIERR_INPUTLOST;
 		}

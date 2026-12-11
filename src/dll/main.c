@@ -17,6 +17,7 @@
 #include "proxy.h"
 
 void	t150_client_init_lock(void);
+void	t150_device_init_lock(void);
 void	t150_effect_init_lock(void);
 
 /*
@@ -746,6 +747,7 @@ DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
 		(void)DisableThreadLibraryCalls(inst);
 		InitializeCriticalSection(&load_lock);
 		t150_client_init_lock();
+		t150_device_init_lock();
 		t150_effect_init_lock();
 		break;
 	case DLL_PROCESS_DETACH:
