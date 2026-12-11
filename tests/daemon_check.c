@@ -2791,10 +2791,10 @@ test_backend_epoch_reuploads_everything(void)
 }
 
 /*
- * Which gain goes back matters. The proxy sends DIPROP_FFGAIN once, when the
- * game sets it, and has no path to send it again, so restoring full scale
- * here was the end of the driver's chosen strength: a wheel re-acquired mid
- * race put every force back to full and nothing anywhere said so.
+ * Which gain goes back matters. The proxy sends DIPROP_FFGAIN when the game
+ * sets it and again only after a reconnect, so restoring full scale here was
+ * the end of the driver's chosen strength: a wheel re-acquired mid race put
+ * every force back to full and nothing anywhere said so.
  */
 static void
 test_a_re_acquire_restores_the_clients_gain(void)

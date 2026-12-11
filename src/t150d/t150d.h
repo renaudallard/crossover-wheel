@@ -433,8 +433,9 @@ struct t150_session {
 	 * The device gain the client last asked for, in DirectInput's 0 to
 	 * 10000. Full until it says otherwise, which is DirectInput's own
 	 * default and the honest starting point. Remembered because the wheel
-	 * forgets it and this is the only thing that can put it back: the
-	 * proxy sends DIPROP_FFGAIN once and never again.
+	 * forgets it and this is the only thing that can put it back while
+	 * the client stays connected: the proxy says DIPROP_FFGAIN again only
+	 * after a reconnect.
 	 */
 	uint32_t		 gain;
 	/*
