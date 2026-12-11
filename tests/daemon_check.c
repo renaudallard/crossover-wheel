@@ -1343,11 +1343,14 @@ test_a_queued_write_the_wheel_refused_is_taught_again(void)
 	(void)tick(20);
 	deferred_run();
 	/*
-	 * The slot is taught again and started again, and the device settings
-	 * are not restated: a dropped packet is not a re-acquire, so nothing
-	 * scrubbed the wheel and its gain is still where it was told.
+	 * The device settings are restated first, because the session cannot
+	 * name the packet that went missing and it may have been one of them,
+	 * and then the slot is taught again and started again.
 	 */
 	expect_log("the level the wheel refused is taught again",
+	    "write 2: 43 80\n"
+	    "write 4: 40 03 00 00\n"
+	    "write 4: 40 04 00 00\n"
 	    "write 9: 02 1c 00 00 00 00 00 00 00\n"
 	    "write 4: 03 0e 00 00\n"
 	    "write 15: 01 00 00 40 ff ff 00 00 00 0e 00 1c 00 00 00\n"
@@ -3853,6 +3856,293 @@ test_a_parked_spring_survives_a_replug(void)
 }
 
 /*
+ * A device setting the wheel refuses after it was queued. The writer can only
+ * count it, and nothing compares a setting against what the wheel holds, so
+ * the gain a game asked for used to stay wrong for the rest of the session.
+ * The tick that sees the count restates the settings, and the spring among
+ * them is whichever the wheel should be holding: -a while the game has none
+ * of its own, the game's once it has.
+ */
+static void
+test_a_queued_setting_the_wheel_refused_is_restated(void)
+{
+	uint8_t arg[4];
+
+	reset_session();
+	sess.autocenter = 10000;
+	hello(0);
+	use_deferred_backend();
+
+	put_u32(arg, 5000);
+	frame(T150_OP_SET_GAIN, arg, 4, 0, T150_OP_OK, T150_ERR_NONE);
+	deferred_refuse_at = 1;
+	deferred_run();
+	drain_log();
+	(void)tick(10);
+	deferred_run();
+	expect_log("a refused gain is said again, with the -a spring",
+	    "write 2: 43 40\n"
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+
+	/*
+	 * A second loss inside the same watchdog period waits for the period
+	 * to end, so a wheel refusing everything is not sent the settings on
+	 * every frame.
+	 */
+	put_u32(arg, 0);
+	frame(T150_OP_SET_AUTOCENTER, arg, 4, 20, T150_OP_OK, T150_ERR_NONE);
+	deferred_refuse_at = 1;
+	deferred_run();
+	drain_log();
+	(void)tick(30);
+	deferred_run();
+	expect_log("a second loss in the same period waits", "");
+	frame(T150_OP_KEEPALIVE, NULL, 0, 10 + T150_WATCHDOG_MS, T150_OP_OK,
+	    T150_ERR_NONE);
+	(void)tick(10 + T150_WATCHDOG_MS);
+	deferred_run();
+	expect_log("and then the game's own spring is said again",
+	    "write 2: 43 40\n"
+	    "write 4: 40 03 00 00\n"
+	    "write 4: 40 04 00 00\n");
+
+	frame(T150_OP_KEEPALIVE, NULL, 0, 20 + T150_WATCHDOG_MS, T150_OP_OK,
+	    T150_ERR_NONE);
+	(void)tick(20 + T150_WATCHDOG_MS);
+	deferred_run();
+	expect_log("and nothing more once the wheel has them", "");
+
+	use_normal_backend();
+}
+
+/*
+ * A loss seen on the tick the watchdog fires. The safe state goes out alone,
+ * the gain waits for the client and comes back with it, and only the spring,
+ * which arms nothing, is said while the client is quiet.
+ */
+static void
+test_a_loss_at_the_watchdog_waits_for_the_client(void)
+{
+	uint8_t start[2] = { 0, 1 };
+	struct t150_effect ef;
+
+	reset_session();
+	sess.autocenter = 10000;
+	hello(0);
+	use_deferred_backend();
+	constant(&ef, 0, 10000);
+	upload_at(&ef, 0);
+	frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_OK, T150_ERR_NONE);
+	(void)tick(0);
+	deferred_run();
+	drain_log();
+
+	be.lost++;
+	(void)tick(T150_WATCHDOG_MS);
+	deferred_run();
+	expect_log("the watchdog's safe state goes out alone",
+	    "write 4: 41 00 00 01\n"
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+	if (!sess.slots[0].restart_owed)
+		fail("the slot the watchdog stopped is parked");
+
+	/*
+	 * While the client is quiet only the spring is said, since it arms
+	 * nothing; the gain waits for the client.
+	 */
+	(void)tick(2 * T150_WATCHDOG_MS);
+	deferred_run();
+	expect_log("only the -a spring is restated while the client is quiet",
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+
+	frame(T150_OP_KEEPALIVE, NULL, 0, 2 * T150_WATCHDOG_MS + 10,
+	    T150_OP_OK, T150_ERR_NONE);
+	(void)tick(2 * T150_WATCHDOG_MS + 10);
+	deferred_run();
+	/*
+	 * The settings first, then the effect taught again, since the loss
+	 * made the session forget what the wheel holds, then the play.
+	 */
+	expect_log("the client back, the gain and its force come back",
+	    "write 2: 43 80\n"
+	    "write 9: 02 1c 00 00 00 00 00 00 00\n"
+	    "write 4: 03 0e 00 40\n"
+	    "write 15: 01 00 00 40 ff ff 00 00 00 0e 00 1c 00 00 00\n"
+	    "write 4: 41 00 41 01\n");
+
+	use_normal_backend();
+}
+
+/*
+ * A session that displaced another one is marked pending for life, so a
+ * restate that skips pending sessions would never reach the client that took
+ * the wheel over.
+ */
+static void
+test_a_promoted_session_restates_its_settings(void)
+{
+	uint8_t arg[4];
+
+	reset_session();
+	sess.pending = 1;
+	frame(T150_OP_HELLO, (const uint8_t *)TOKEN, T150_TOKEN_LEN, 0,
+	    T150_OP_OK, T150_ERR_NONE);
+	(void)tick(0);
+	expect_log("a promoted session states its settings on its first tick",
+	    "write 2: 42 04\n"
+	    "write 2: 43 80\n");
+	use_deferred_backend();
+	put_u32(arg, 5000);
+	frame(T150_OP_SET_GAIN, arg, 4, 10, T150_OP_OK, T150_ERR_NONE);
+	deferred_refuse_at = 1;
+	deferred_run();
+	drain_log();
+	(void)tick(20);
+	deferred_run();
+	expect_log("a promoted session's refused gain is said again",
+	    "write 2: 43 40\n"
+	    "write 4: 40 03 00 00\n"
+	    "write 4: 40 04 00 00\n");
+
+	use_normal_backend();
+}
+
+/*
+ * A promoted session whose first tick also sees a loss: the outgoing
+ * session's -a may be what the wheel refused. The owed settings never state
+ * -a, so they must not stand in for the restate's spring.
+ */
+static void
+test_a_promoted_session_restates_a_lost_spring(void)
+{
+	reset_session();
+	sess.autocenter = 10000;
+	sess.pending = 1;
+	frame(T150_OP_HELLO, (const uint8_t *)TOKEN, T150_TOKEN_LEN, 0,
+	    T150_OP_OK, T150_ERR_NONE);
+	drain_log();
+	be.lost++;
+	(void)tick(0);
+	expect_log("the owed gain and the lost -a both go",
+	    "write 2: 43 80\n"
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+}
+
+/*
+ * The watchdog's own -a refused while the client stays quiet. The game's
+ * spring would stay on a wheel nobody is driving until the client spoke or
+ * went, so the spring is said again without waiting for it.
+ */
+static void
+test_a_refused_watchdog_spring_is_restated_while_quiet(void)
+{
+	uint8_t arg[4];
+
+	reset_session();
+	hello(0);
+	use_deferred_backend();
+	put_u32(arg, 10000);
+	frame(T150_OP_SET_AUTOCENTER, arg, 4, 0, T150_OP_OK, T150_ERR_NONE);
+	deferred_run();
+	drain_log();
+
+	(void)tick(T150_WATCHDOG_MS);
+	deferred_refuse_at = 1;
+	deferred_run();
+	drain_log();
+	(void)tick(T150_WATCHDOG_MS + 10);
+	deferred_run();
+	expect_log("the refused -a goes again with the client still quiet",
+	    "write 4: 40 03 00 00\n"
+	    "write 4: 40 04 00 00\n");
+
+	use_normal_backend();
+}
+
+/*
+ * The spring has a clock of its own. A wheel that refuses every packet loses
+ * each restated -a too, and without the limit that would be two packets on
+ * every tick for as long as it refuses, with nobody connected.
+ */
+static void
+test_a_lost_spring_is_restated_once_a_period(void)
+{
+	reset_session();
+	sess.autocenter = 10000;
+	drain_log();
+
+	be.lost++;
+	(void)tick(10);
+	expect_log("the first loss restates -a",
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+	be.lost++;
+	(void)tick(20);
+	expect_log("a second loss inside the period waits", "");
+	(void)tick(10 + T150_WATCHDOG_MS);
+	expect_log("and goes when the period is up",
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+}
+
+/*
+ * A re-acquire and a loss in the same tick. The re-acquire has just stated
+ * every setting to a wheel that forgot them, so the loss adds nothing.
+ */
+static void
+test_a_loss_with_a_reacquire_states_once(void)
+{
+	reset_session();
+	hello(0);
+	drain_log();
+
+	be.epoch++;
+	be.lost++;
+	frame(T150_OP_KEEPALIVE, NULL, 0, 10, T150_OP_OK, T150_ERR_NONE);
+	(void)tick(10);
+	expect_log("the settings go once", "write 2: 43 80\n");
+	frame(T150_OP_KEEPALIVE, NULL, 0, 20, T150_OP_OK, T150_ERR_NONE);
+	(void)tick(20);
+	expect_log("and not again on the next tick", "");
+}
+
+/*
+ * A client gone, and the -a spring the safe state wrote refused after it was
+ * queued. Nothing else would ever put it back, and the wheel was left with
+ * whatever spring the game had on it.
+ */
+static void
+test_a_refused_spring_after_goodbye_is_restated(void)
+{
+	uint8_t arg[4];
+
+	reset_session();
+	sess.autocenter = 10000;
+	hello(0);
+	use_deferred_backend();
+	put_u32(arg, 0);
+	frame(T150_OP_SET_AUTOCENTER, arg, 4, 0, T150_OP_OK, T150_ERR_NONE);
+	deferred_run();
+	drain_log();
+
+	frame(T150_OP_BYE, NULL, 0, 10, T150_OP_OK, T150_ERR_NONE);
+	deferred_refuse_at = 1;
+	deferred_run();
+	drain_log();
+	(void)tick(20);
+	deferred_run();
+	expect_log("the refused -a is written again with nobody connected",
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+
+	use_normal_backend();
+}
+
+/*
  * And a client that does not come back gets nothing at all. This is the half
  * that matters: the watchdog exists because a wheel left holding a force pulls
  * at whoever is holding it, and no amount of recovery may put one back on a
@@ -4608,8 +4898,9 @@ test_g923_release_paths(void)
 }
 
 /*
- * A packet the backend dropped: a client that is here gets every slot stated
- * again, and a session whose client has gone writes nothing.
+ * A packet the backend dropped: a client that is here gets its settings and
+ * every slot stated again, and a session whose client has gone gets only the
+ * -a spring, since that may have been the packet.
  */
 static void
 test_g923_lost_packet(void)
@@ -4624,14 +4915,16 @@ test_g923_lost_packet(void)
 	drain_log();
 	atomic_fetch_add(&gbe.lost, 1);
 	(void)t150_session_tick(&gsess, 10);
-	expect_log("a lost packet restates every slot",
+	expect_log("a lost packet restates the spring and every slot",
+	    "write 7: f5 00 00 00 00 00 00\n"
 	    "write 7: 11 00 c0 00 00 00 00\n" G_SLOTS_QUIET);
 
 	t150_session_end(&gsess, "the client went");
 	drain_log();
 	atomic_fetch_add(&gbe.lost, 1);
-	(void)t150_session_tick(&gsess, 20);
-	expect_log("an idle session writes nothing for a lost packet", "");
+	(void)t150_session_tick(&gsess, 10 + T150_WATCHDOG_MS);
+	expect_log("an idle session states only -a for a lost packet",
+	    "write 7: f5 00 00 00 00 00 00\n");
 }
 
 /*
@@ -5030,6 +5323,14 @@ main(void)
 	test_a_spring_nobody_set_is_not_put_back();
 	test_a_parked_spring_survives_a_replug();
 	test_a_refused_spring_is_tried_again();
+	test_a_queued_setting_the_wheel_refused_is_restated();
+	test_a_refused_spring_after_goodbye_is_restated();
+	test_a_loss_at_the_watchdog_waits_for_the_client();
+	test_a_promoted_session_restates_its_settings();
+	test_a_loss_with_a_reacquire_states_once();
+	test_a_lost_spring_is_restated_once_a_period();
+	test_a_promoted_session_restates_a_lost_spring();
+	test_a_refused_watchdog_spring_is_restated_while_quiet();
 	test_a_client_that_never_returns_leaves_the_wheel_stopped();
 	test_an_effect_that_ended_is_not_put_back();
 	test_the_games_own_stop_wins_over_the_recovery();

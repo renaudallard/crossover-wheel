@@ -183,8 +183,11 @@ by default. See
 .Sx THE EMITTER
 and RESEARCH.md A51.
 .It Fl r Ar degrees
-Lock to lock, applied whenever a client takes the wheel and again after the
-wheel has been re-acquired while one holds it. Unset leaves the wheel's own
+Lock to lock, applied whenever a client takes the wheel, again after the
+wheel has been re-acquired while one holds it, and after a packet the writer
+dropped, as described under
+.Fl w .
+Unset leaves the wheel's own
 range alone. Any number one of the wheels takes is accepted, 40 to 1080, and a
 range the wheel attached does not take, 270 to 1080 on a T150 and 40 to 900 on
 a G923 or a G29, is brought to the nearest it does, with a line under
@@ -272,7 +275,24 @@ The session reads that count around its own writes rather than being told. A
 watchdog safe state notes it before the stops and again after, and a rise
 means the wheel is not where the daemon believes: it forgets what the wheel
 holds, means to play the started slots again, and owes an error to the next
-upload. So a refusal still keeps the slot owed and still re-arms the watchdog,
+upload. It also states the device settings again, the gain and the range a
+client is owed and the centring spring the wheel should hold, which is the
+client's own while it has one in force and
+.Fl a
+otherwise, with or without a client: the lost packet may have been any of
+them, and none of them has a record to compare or a pass to send it again.
+The gain and the range wait while a client is quiet, so the gain does not
+re-arm the watchdog over its own safe state; the spring, which arms nothing,
+does not wait. Each goes at most once every 500 milliseconds by this route.
+A wheel that refuses every packet is therefore sent them about twice a second
+for as long as it refuses, with or without a client, rather than on every
+frame; under
+.Fl v
+the gain and the range each say so as they go. A gain refused while a restate
+is waiting out that period is restated when it ends, and an effect replayed in
+between plays at the gain the wheel still holds.
+.Pp
+So a refusal still keeps the slot owed and still re-arms the watchdog,
 but the packet it is charged to is the one that failed. Without any of this a
 refused packet was logged and dropped, and an effect could go missing, or a
 stop fail to arrive, with every layer reporting success.
@@ -554,7 +574,8 @@ that wants less says so and
 overrides it by hand.
 .Pp
 After that it is the gain the client last asked for that is restored, not full
-scale, whenever the wheel is re-acquired while the client is connected. The
+scale, whenever the wheel is re-acquired while the client is connected, and
+after a packet the writer dropped. The
 proxy sends
 .Dv DIPROP_FFGAIN
 when the game sets it and again only after it has had to reconnect or was
@@ -652,8 +673,9 @@ spring off went on driving against
 A spring the daemon cannot hand to the wheel is tried again on the next frame.
 With
 .Fl w
-that means one the writer would not queue; a packet the wheel refuses after it
-was queued is not tried again, as for every other setting.
+that means one the writer would not queue; one the wheel refuses after it was
+queued is sent again with the other device settings, as described under
+.Fl w .
 A client saying goodbye is not given it back.
 .Pp
 A stop the wheel will not take is owed rather than forgotten. The slot keeps

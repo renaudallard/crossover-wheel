@@ -425,6 +425,19 @@ struct t150_session {
 	 */
 	uint8_t			 pending;
 	uint8_t			 settings_owed;
+	/*
+	 * A packet the writer dropped may have been a device setting, which
+	 * has no record to compare and no pass to send it again, so they are
+	 * stated again, in two parts: the spring at once, the gain and range
+	 * not while a client is quiet, when the gain would arm the watchdog
+	 * over its own safe state. Each part no more often than once a
+	 * watchdog period, against a wheel that refuses everything, and
+	 * each on its own clock, so a spring said while the client was quiet
+	 * does not hold back the gain when it speaks again.
+	 */
+	uint8_t			 settings_lost;
+	uint64_t		 next_restate_ms;
+	uint64_t		 next_spring_ms;
 	int			 armed;		/* the wheel may be holding a force */
 	int			 input_open;	/* the wheel's input is open on our account */
 	int			 verbose;

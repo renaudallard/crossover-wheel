@@ -984,7 +984,14 @@ copied off a machine that is still running never reaches the line on the way
 out. A refusal is reported to the session as a failed write, so
 the effect stays owed and goes again on the next pass; the queue never discards
 a packet it has already accepted, because accepting one is what tells the
-session it need not keep a copy.
+session it need not keep a copy. The device settings have no copy to keep, so
+a refusal the writer counts also has the session state them again: the gain
+and the range a game is owed, and the centring spring the wheel should hold,
+which is `-a` whenever no game's own is in force. A gain the wheel refused used
+to stay wrong for the rest of the session. The gain and the range wait while a
+game is quiet, the spring does not, and each goes at most once every 500
+milliseconds, so a wheel refusing everything is sent them about twice a second
+rather than on every frame.
 
 That queue is `src/t150d/wirequeue.c`, kept apart from the macOS backend that
 uses it so `tests/wirequeue_check.c` can drive every rule in it on a machine

@@ -506,6 +506,10 @@ session_touched_wheel(const struct t150_session *s)
 	return s->input_open || s->armed;
 }
 
+/* What settings_lost owes: see the restate in t150_session_tick. */
+#define LOST_SPRING	0x01	/* the spring it should hold now */
+#define LOST_REST	0x02	/* the gain, the range, a client's spring */
+
 /*
  * Every packet, whatever the wheel says to the first, because on the T150 the
  * enable flag alone releases nothing. See A15. Returns 0 only when the
@@ -806,7 +810,7 @@ session_unpark(struct t150_session *s, uint64_t now_ms)
 	 * so the proxy believes it said it, and the next frame tries again,
 	 * which is the cadence a failed slot write keeps too. With a writer
 	 * thread taken means queued, and a packet the wheel refuses after
-	 * that is lost like any other setting's.
+	 * that comes back with the other device settings: see settings_lost.
 	 */
 	if (s->spring_parked) {
 		s->armed = 1;
@@ -907,7 +911,8 @@ t150_session_inherit_stops(struct t150_session *to,
  * wheel's own range alone.
  *
  * Both are sent on hello and again whenever the wheel has been re-acquired,
- * because a wheel that has been away has forgotten them.
+ * because a wheel that has been away has forgotten them, and after the writer
+ * dropped a packet that may have been one of them.
  */
 static void
 session_apply_settings(struct t150_session *s)
@@ -2305,7 +2310,7 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	uint64_t quiet;
 	size_t i;
 	uint64_t at;
-	int sliding = 0;
+	int sliding = 0, stated = 0, reacquired = 0;
 
 	s->clock_ms = now_ms;
 
@@ -2330,6 +2335,7 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 		 */
 		if (s->hello)
 			session_apply_settings(s);
+		reacquired = 1;
 	}
 
 	/*
@@ -2340,6 +2346,8 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	if (s->lost != atomic_load(&s->be->lost)) {
 		s->lost = atomic_load(&s->be->lost);
 		session_forget_wire(s);
+		/* And the device settings, below the watchdog. */
+		s->settings_lost = LOST_SPRING | LOST_REST;
 		/*
 		 * And the starts, because the packet that went missing may
 		 * have been one: a play is answered 0 at queue time like any
@@ -2362,7 +2370,18 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	if (s->settings_owed) {
 		s->settings_owed = 0;
 		session_apply_settings(s);
+		stated = 1;
 	}
+	/*
+	 * What was just stated needs no restating for an earlier loss. A
+	 * re-acquire covers the spring too, since the backend writes -a when
+	 * it takes the wheel; the owed settings do not, since they never
+	 * state -a.
+	 */
+	if (reacquired)
+		s->settings_lost = 0;
+	else if (stated)
+		s->settings_lost &= ~LOST_REST;
 
 	/*
 	 * The watchdog is evaluated before any writing this call does, which
@@ -2392,6 +2411,47 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 		}
 		if (next > T150_WATCHDOG_MS - (unsigned int)quiet)
 			next = T150_WATCHDOG_MS - (unsigned int)quiet;
+	}
+
+	/*
+	 * The device settings, when the writer dropped a packet that may have
+	 * been one: the gain, the range or a spring, each answered 0 at queue
+	 * time and none with a record to compare or a pass to send it again,
+	 * so a gain the wheel refused stayed wrong for the rest of the
+	 * session. The spring is -a whenever no client's own is in force,
+	 * which repairs a refused -a as well; a parked one is
+	 * session_unpark's.
+	 *
+	 * The gain and the range wait while a client is quiet, because the
+	 * gain would arm the watchdog over the safe state it has just left;
+	 * the client's next frame brings them round. The spring does not
+	 * wait, since it arms nothing, and a quiet client whose spring the
+	 * watchdog parked is owed -a: otherwise a refused -a left the game's
+	 * spring on a wheel nobody was driving. At most once a watchdog
+	 * period, so a wheel refusing everything is not sent the settings,
+	 * and the log not told of them, on every frame.
+	 */
+	if (s->settings_lost) {
+		int idle = s->hello &&
+		    now_ms - s->last_frame_ms >= T150_WATCHDOG_MS;
+
+		if ((s->settings_lost & LOST_REST) && !idle &&
+		    now_ms >= s->next_restate_ms) {
+			s->settings_lost &= ~LOST_REST;
+			if (s->hello) {
+				session_apply_settings(s);
+				s->next_restate_ms = now_ms + T150_WATCHDOG_MS;
+			}
+		}
+		if ((s->settings_lost & LOST_SPRING) &&
+		    now_ms >= s->next_spring_ms) {
+			s->settings_lost &= ~LOST_SPRING;
+			if (!s->hello || !s->client_set_autocenter ||
+			    (idle && s->spring_parked)) {
+				(void)emit_autocenter(s, s->autocenter);
+				s->next_spring_ms = now_ms + T150_WATCHDOG_MS;
+			}
+		}
 	}
 
 	/*
