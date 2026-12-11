@@ -856,11 +856,11 @@ t150_session_inherit_stops(struct t150_session *to,
  *
  * It is the gain the client last asked for that goes back, not the literal
  * full scale this used to send. The proxy sends DIPROP_FFGAIN when the game
- * sets it and again only after a reconnect, so writing full here was the end
- * of the driver's chosen strength: a wheel re-acquired mid race put every
- * force back to full and nothing said so. A daemon restarted under a running
- * game is the proxy's case: t150_device_replay_props says the gain again at
- * its next effect upload.
+ * sets it and again only after a reconnect or an error answered to it, so
+ * writing full here was the end of the driver's chosen strength: a wheel
+ * re-acquired mid race put every force back to full and nothing said so. A
+ * daemon restarted under a running game is the proxy's case:
+ * t150_device_replay_props says the gain again at its next effect upload.
  *
  * The rotation range has no DirectInput property at all. On Windows it is
  * set in the vendor's control panel and a game merely assumes the wheel is

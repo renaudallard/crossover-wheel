@@ -851,10 +851,12 @@ says so with `DIPROP_FFGAIN`, and on a T150 `t150ctl gain` still overrides it
 by hand.
 Once a game has asked, that is the value put back whenever the wheel is
 re-acquired: the proxy sends `DIPROP_FFGAIN` when the game sets it and again
-only after it has had to reconnect, so restoring full scale after a replug
-used to undo the driver's chosen strength for the rest of the session,
-silently. A daemon restarted under a running game is the proxy's to repair:
-it says the gain again at its next effect upload to the new daemon.
+only after it has had to reconnect or was answered an error, so restoring full
+scale after a replug used to undo the driver's chosen strength for the rest of
+the session, silently. A daemon restarted under a running game is the proxy's
+to repair: at its next effect upload to the new daemon it says again whichever
+of the gain and the autocenter the game set, and it goes on saying one that
+was refused at each upload until it is taken.
 
 **The rotation range is `-r`, because no game can ask for it, and the game's
 setting and the wheel's own range have to be the same number.** DirectInput

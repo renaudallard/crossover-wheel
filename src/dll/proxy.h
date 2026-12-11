@@ -104,6 +104,8 @@ struct t150_device {
 	 * defaults to on here, and saying that unasked would replace the
 	 * daemon's own spring with a full one. Each keeps its own connection
 	 * because setting one says nothing to a new daemon about the other.
+	 * Zero is no connection, which is what a refused one is recorded as:
+	 * the daemon does not remember a setting it answers an error to.
 	 */
 	unsigned int		 gain_gen;
 	unsigned int		 autocenter_gen;
@@ -169,8 +171,8 @@ void	t150_effect_survey(int *downloaded, int *playing, int *paused);
  */
 DWORD	t150_ff_state(int online, int downloaded, int playing, int paused);
 
-/* Say the device properties again if the daemon on the other end is new. */
-void	t150_device_replay_props(struct t150_device *dev);
+/* Say again the device properties this connection has not taken. */
+void	t150_device_replay_props(struct t150_device *dev, unsigned int gen);
 
 /*
  * Fold a DIEFFECT into the normalized model, honouring only the fields the

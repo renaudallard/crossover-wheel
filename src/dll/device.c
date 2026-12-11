@@ -524,26 +524,32 @@ say_prop(REFGUID prop, DWORD val)
  * chosen strength was silently replaced with full for the rest of the run.
  * Effects already re-upload themselves on a generation change; this is the
  * device level equivalent.
+ *
+ * gen is read by the caller before anything is said here, so a property is
+ * never recorded against a newer connection than the one that took it. It
+ * counts as told only once the daemon has taken it, because a daemon that
+ * answers an error has not remembered the value and keeps the connection, so
+ * nothing would ever bring this back. One that is refused is tried again on
+ * the next upload that goes.
  */
 void
-t150_device_replay_props(struct t150_device *d)
+t150_device_replay_props(struct t150_device *d, unsigned int gen)
 {
-	unsigned int gen = t150_client_state(NULL);
 	int gain = 0, autocenter = 0;
 
-	if (d->gain_set && d->gain_gen != gen) {
+	if (d->gain_set && d->gain_gen != gen &&
+	    say_prop(DIPROP_FFGAIN, d->gain) == 0) {
 		d->gain_gen = gen;
-		(void)say_prop(DIPROP_FFGAIN, d->gain);
 		gain = 1;
 	}
-	if (d->autocenter_set && d->autocenter_gen != gen) {
+	if (d->autocenter_set && d->autocenter_gen != gen &&
+	    say_prop(DIPROP_AUTOCENTER, d->autocenter) == 0) {
 		d->autocenter_gen = gen;
-		(void)say_prop(DIPROP_AUTOCENTER, d->autocenter);
 		autocenter = 1;
 	}
 
 	if (gain || autocenter)
-		t150_log("the daemon is a new one, said the %s again\n",
+		t150_log("said the %s to the daemon again\n",
 		    gain && autocenter ? "gain and autocenter" :
 		    gain ? "gain" : "autocenter");
 }
@@ -578,19 +584,30 @@ dev_SetProperty(IDirectInputDevice8W *self, REFGUID prop, LPCDIPROPHEADER hdr)
 		const DIPROPDWORD *dw = (const DIPROPDWORD *)hdr;
 
 		if (prop == DIPROP_FFGAIN || prop == DIPROP_AUTOCENTER) {
+			unsigned int gen = t150_client_state(NULL);
+			int r;
+
+			/*
+			 * Kept before the call, so a replay that starts on
+			 * another thread from here on says the new value, and
+			 * kept whatever the answer. A refused one is recorded
+			 * as told to no connection, so the next upload says
+			 * it.
+			 */
 			if (prop == DIPROP_FFGAIN) {
-				d->gain_gen = t150_client_state(NULL);
 				d->gain = dw->dwData;
 				d->gain_set = 1;
 			} else {
-				d->autocenter_gen = t150_client_state(NULL);
 				d->autocenter = dw->dwData;
 				d->autocenter_set = 1;
 			}
-			if (say_prop(prop, dw->dwData) != 0)
-				return DIERR_INPUTLOST;
+			r = say_prop(prop, dw->dwData);
+			if (prop == DIPROP_FFGAIN)
+				d->gain_gen = r == 0 ? gen : 0;
+			else
+				d->autocenter_gen = r == 0 ? gen : 0;
 
-			return DI_OK;
+			return r == 0 ? DI_OK : DIERR_INPUTLOST;
 		}
 	}
 

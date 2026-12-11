@@ -882,15 +882,18 @@ upload(struct effect_obj *e)
 	e->sent_valid = 1;
 
 	gen = t150_client_state(NULL);
+	/*
+	 * The device settings before the start below: they scale everything
+	 * the wheel renders, so starting an effect again on a daemon that has
+	 * forgotten the gain would play it at full strength. The upload above
+	 * makes no force on its own. On every upload that goes rather than
+	 * only the first to a new daemon, because a setting the daemon
+	 * refused is owed until it takes it. That is a few comparisons when
+	 * nothing is owed.
+	 */
+	t150_device_replay_props(e->dev, gen);
 	if (e->gen != gen) {
 		e->gen = gen;
-		/*
-		 * The device settings before the start below: they scale
-		 * everything the wheel renders, so starting an effect again
-		 * on a daemon that has forgotten the gain would play it at
-		 * full strength. The upload above makes no force on its own.
-		 */
-		t150_device_replay_props(e->dev);
 		if (e->playing) {
 			t150_log("the daemon is a new one, starting slot %d "
 			    "again\n", e->slot);
