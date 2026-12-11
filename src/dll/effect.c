@@ -885,9 +885,10 @@ upload(struct effect_obj *e)
 	if (e->gen != gen) {
 		e->gen = gen;
 		/*
-		 * The device settings first: they scale everything the wheel
-		 * renders, so re-uploading an effect to a daemon that has
-		 * forgotten the gain would put it back at full strength.
+		 * The device settings before the start below: they scale
+		 * everything the wheel renders, so starting an effect again
+		 * on a daemon that has forgotten the gain would play it at
+		 * full strength. The upload above makes no force on its own.
 		 */
 		t150_device_replay_props(e->dev);
 		if (e->playing) {
