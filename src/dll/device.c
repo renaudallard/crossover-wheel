@@ -529,19 +529,23 @@ void
 t150_device_replay_props(struct t150_device *d)
 {
 	unsigned int gen = t150_client_state(NULL);
+	int gain = 0, autocenter = 0;
 
-	if ((!d->gain_set && !d->autocenter_set) || d->prop_gen == gen)
-		return;
-	d->prop_gen = gen;
-
-	if (d->gain_set)
+	if (d->gain_set && d->gain_gen != gen) {
+		d->gain_gen = gen;
 		(void)say_prop(DIPROP_FFGAIN, d->gain);
-	if (d->autocenter_set)
+		gain = 1;
+	}
+	if (d->autocenter_set && d->autocenter_gen != gen) {
+		d->autocenter_gen = gen;
 		(void)say_prop(DIPROP_AUTOCENTER, d->autocenter);
+		autocenter = 1;
+	}
 
-	t150_log("the daemon is a new one, said the %s again\n",
-	    d->gain_set && d->autocenter_set ? "gain and autocenter" :
-	    d->gain_set ? "gain" : "autocenter");
+	if (gain || autocenter)
+		t150_log("the daemon is a new one, said the %s again\n",
+		    gain && autocenter ? "gain and autocenter" :
+		    gain ? "gain" : "autocenter");
 }
 
 static HRESULT WINAPI
@@ -574,11 +578,12 @@ dev_SetProperty(IDirectInputDevice8W *self, REFGUID prop, LPCDIPROPHEADER hdr)
 		const DIPROPDWORD *dw = (const DIPROPDWORD *)hdr;
 
 		if (prop == DIPROP_FFGAIN || prop == DIPROP_AUTOCENTER) {
-			d->prop_gen = t150_client_state(NULL);
 			if (prop == DIPROP_FFGAIN) {
+				d->gain_gen = t150_client_state(NULL);
 				d->gain = dw->dwData;
 				d->gain_set = 1;
 			} else {
+				d->autocenter_gen = t150_client_state(NULL);
 				d->autocenter = dw->dwData;
 				d->autocenter_set = 1;
 			}

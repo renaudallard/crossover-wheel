@@ -96,15 +96,17 @@ struct t150_device {
 	DWORD			 gain;		/* last DIPROP_FFGAIN seen */
 	DWORD			 autocenter;	/* last DIPROP_AUTOCENTER seen */
 	/*
-	 * The connection those two were last told to. A restarted daemon is a
-	 * fresh session that starts at full gain and knows nothing of what the
-	 * game asked for, and DirectInput gives a game no reason to set a
-	 * property twice, so the proxy is the only thing that can say it
-	 * again. Each is said again only if the game set it: autocenter
+	 * The connection each of those two was last told to. A restarted
+	 * daemon is a fresh session that starts at full gain and knows nothing
+	 * of what the game asked for, and DirectInput gives a game no reason
+	 * to set a property twice, so the proxy is the only thing that can say
+	 * it again. Each is said again only if the game set it: autocenter
 	 * defaults to on here, and saying that unasked would replace the
-	 * daemon's own spring with a full one.
+	 * daemon's own spring with a full one. Each keeps its own connection
+	 * because setting one says nothing to a new daemon about the other.
 	 */
-	unsigned int		 prop_gen;
+	unsigned int		 gain_gen;
+	unsigned int		 autocenter_gen;
 	int			 gain_set;
 	int			 autocenter_set;
 	int			 pedal_swap;	/* present Y as gas, Z as brake */
