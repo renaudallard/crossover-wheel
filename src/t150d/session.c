@@ -861,7 +861,8 @@ session_unpark(struct t150_session *s, uint64_t now_ms)
 }
 
 /*
- * Hand an outgoing session's unpaid stops to the one taking its place.
+ * Hand an outgoing session's unpaid stops, and the spring it owed, to the one
+ * taking its place.
  *
  * A stop the wheel refused is a slot it may still be rendering, and the
  * newcomer's own table knows nothing about it. A displacement threw that debt
@@ -871,9 +872,18 @@ session_unpark(struct t150_session *s, uint64_t now_ms)
  * Only the debt travels. The effect itself does not: the newcomer owns the
  * slot from here and will upload its own, and what is owed is a stop rather
  * than anything to play.
+ *
+ * The spring the same way. The outgoing session's safe state writes -a, and a
+ * refusal of it is seen as a rise in the writer's lost count, which the
+ * newcomer takes as its starting point. A client connecting before the next
+ * tick therefore never knew, and the wheel kept the departed game's spring.
+ * Owed whether the rise was seen or not. The outgoing session's clock goes
+ * across whether or not anything is owed, because a refusal can land after the
+ * newcomer has taken its starting count, and a fresh clock then let a client
+ * reconnecting in a loop have -a said on every connection.
  */
 void
-t150_session_inherit_stops(struct t150_session *to,
+t150_session_inherit_debts(struct t150_session *to,
     const struct t150_session *from)
 {
 	size_t i;
@@ -884,6 +894,11 @@ t150_session_inherit_stops(struct t150_session *to,
 		to->slots[i].used = 1;
 		to->slots[i].stop_owed = 1;
 	}
+
+	if ((from->settings_lost & LOST_SPRING) ||
+	    from->lost != atomic_load(&from->be->lost))
+		to->settings_lost |= LOST_SPRING;
+	to->next_spring_ms = from->next_spring_ms;
 }
 
 /*

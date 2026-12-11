@@ -990,8 +990,10 @@ and the range a game is owed, and the centring spring the wheel should hold,
 which is `-a` whenever no game's own is in force. A gain the wheel refused used
 to stay wrong for the rest of the session. The gain and the range wait while a
 game is quiet, the spring does not, and each goes at most once every 500
-milliseconds, so a wheel refusing everything is sent them about twice a second
-rather than on every frame.
+milliseconds within a session, so a wheel refusing everything is sent them
+about twice a second rather than on every frame. A spring still owed when a
+game goes is owed by the next one to connect, like a stop the wheel would not
+take, and keeps its limit across the change.
 
 That queue is `src/t150d/wirequeue.c`, kept apart from the macOS backend that
 uses it so `tests/wirequeue_check.c` can drive every rule in it on a machine

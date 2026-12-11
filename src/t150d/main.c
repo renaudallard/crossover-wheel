@@ -971,11 +971,12 @@ main(int argc, char *argv[])
 				}
 				/*
 				 * Anything the outgoing session could not get
-				 * the wheel to stop is still owed, and once it
-				 * is overwritten only the session taking over
-				 * can go on trying.
+				 * the wheel to stop is still owed, and so is a
+				 * spring it could not restate; once it is
+				 * overwritten only the session taking over can
+				 * go on trying.
 				 */
-				t150_session_inherit_stops(&psess, &sess);
+				t150_session_inherit_debts(&psess, &sess);
 				sess = psess;
 				sess.verbose = verbose;
 				cfd = pfd_pend;
@@ -1078,10 +1079,11 @@ main(int argc, char *argv[])
 				 * connected. The wheel being present but
 				 * refusing is the case that matters, since a
 				 * wheel that went away is scrubbed by the
-				 * re-acquire instead.
+				 * re-acquire instead. A spring the outgoing
+				 * session owed travels the same way.
 				 */
 				t150_session_init(&fresh, &be, token);
-				t150_session_inherit_stops(&fresh, &sess);
+				t150_session_inherit_debts(&fresh, &sess);
 				sess = fresh;
 				sess.verbose = verbose;
 				sess.range_deg = range_deg;

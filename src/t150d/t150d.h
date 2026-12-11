@@ -560,11 +560,12 @@ unsigned int t150_session_tick(struct t150_session *s, uint64_t now_ms);
 void	t150_session_panic(struct t150_session *s, const char *why);
 
 /*
- * Carry the stops a displaced session could not get to the wheel over to the
- * session replacing it, so the one thing that knows the wheel may still be
- * pulling does not go with the connection that learned it.
+ * Carry the stops a displaced session could not get to the wheel, and a
+ * spring it owed, over to the session replacing it, so the one thing that
+ * knows the wheel may still be pulling does not go with the connection that
+ * learned it.
  */
-void	t150_session_inherit_stops(struct t150_session *to,
+void	t150_session_inherit_debts(struct t150_session *to,
 	    const struct t150_session *from);
 
 /*

@@ -1531,7 +1531,7 @@ test_a_finished_ramp_stops_pinning_the_timeout(void)
  * A slot that holds nothing but an inherited stop is released once that stop
  * is paid, even across a re-acquire.
  *
- * t150_session_inherit_stops hands on the debt and nothing else, so the slot
+ * t150_session_inherit_debts hands on the debt and nothing else, so the slot
  * carries no effect. session_emit releases such a slot once the stop lands,
  * and reads dirty to decide whether the game has since put something in it.
  * session_forget_wheel used to set dirty on every used slot, this one
@@ -1568,7 +1568,7 @@ test_an_inherited_stop_is_released_across_a_re_acquire(void)
 	/* A new client displaces it and inherits the debt, and the wheel has
 	 * been re-acquired in the meantime. */
 	t150_session_init(&next, &be, TOKEN);
-	t150_session_inherit_stops(&next, &sess);
+	t150_session_inherit_debts(&next, &sess);
 	sess = next;
 	sess.verbose = 0;
 	be.epoch++;
@@ -2084,7 +2084,7 @@ test_a_displaced_session_hands_over_what_it_could_not_stop(void)
 
 	t150_session_init(&next, &be, TOKEN);
 	next.epoch = be.epoch;
-	t150_session_inherit_stops(&next, &sess);
+	t150_session_inherit_debts(&next, &sess);
 	sess = next;
 
 	/* The newcomer proved its token before it was promoted, as pend_hello
@@ -3532,7 +3532,7 @@ test_a_start_on_an_inherited_slot_is_not_a_failed_write(void)
 	write_fails = 0;
 
 	t150_session_init(&next, &be, TOKEN);
-	t150_session_inherit_stops(&next, &sess);
+	t150_session_inherit_debts(&next, &sess);
 	sess = next;
 	drain_log();
 	hello(0);
@@ -4087,6 +4087,106 @@ test_a_lost_spring_is_restated_once_a_period(void)
 	expect_log("and goes when the period is up",
 	    "write 4: 40 03 64 00\n"
 	    "write 4: 40 04 01 00\n");
+}
+
+/*
+ * A client gone, the -a its safe state wrote refused after it was queued, and
+ * the next client accepted before any tick saw the refusal: main.c replaces
+ * the session, and the new one starts from the lost count that already holds
+ * it. The spring is a debt like an unpaid stop, and travels the same way.
+ */
+static void
+test_a_lost_spring_survives_a_quick_reconnect(void)
+{
+	struct t150_session next;
+	uint8_t arg[4];
+
+	reset_session();
+	sess.autocenter = 10000;
+	hello(0);
+	use_deferred_backend();
+	put_u32(arg, 0);
+	frame(T150_OP_SET_AUTOCENTER, arg, 4, 0, T150_OP_OK, T150_ERR_NONE);
+	deferred_run();
+
+	t150_session_end(&sess, "the client went");
+	deferred_refuse_at = 1;
+	deferred_run();
+	drain_log();
+
+	t150_session_init(&next, &be, TOKEN);
+	t150_session_inherit_debts(&next, &sess);
+	sess = next;
+	sess.autocenter = 10000;
+	(void)tick(10);
+	deferred_run();
+	expect_log("the new session restates the -a the old one lost",
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+
+	/*
+	 * And a reconnect with nothing refused carries nothing, looked at past
+	 * the spring's clock so a wrongly carried debt would show.
+	 */
+	t150_session_init(&next, &be, TOKEN);
+	t150_session_inherit_debts(&next, &sess);
+	sess = next;
+	sess.autocenter = 10000;
+	(void)tick(20 + T150_WATCHDOG_MS);
+	deferred_run();
+	expect_log("a clean reconnect writes nothing", "");
+
+	/*
+	 * A spring the old session owed but was holding back for its rate
+	 * limit goes across too, still on the old session's clock.
+	 */
+	be.lost++;
+	(void)tick(30 + T150_WATCHDOG_MS);
+	deferred_run();
+	expect_log("a loss past the clock says -a at once",
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+	be.lost++;
+	(void)tick(40 + T150_WATCHDOG_MS);
+	deferred_run();
+	expect_log("a second loss waits out the period", "");
+	t150_session_init(&next, &be, TOKEN);
+	t150_session_inherit_debts(&next, &sess);
+	sess = next;
+	sess.autocenter = 10000;
+	(void)tick(50 + T150_WATCHDOG_MS);
+	deferred_run();
+	expect_log("the new session keeps the old clock", "");
+	(void)tick(30 + 2 * T150_WATCHDOG_MS);
+	deferred_run();
+	expect_log("and says the spring when it is up",
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+
+	/*
+	 * A refusal landing after the next client was accepted is not in the
+	 * count the newcomer started from, so nothing is owed at the hand
+	 * over. The clock goes across all the same, so the newcomer's own
+	 * sight of the rise waits out the period rather than saying -a again
+	 * at once, which a client reconnecting in a loop would turn into a
+	 * spring on every connection.
+	 */
+	t150_session_init(&next, &be, TOKEN);
+	t150_session_inherit_debts(&next, &sess);
+	sess = next;
+	sess.autocenter = 10000;
+	be.lost++;
+	(void)tick(40 + 2 * T150_WATCHDOG_MS);
+	deferred_run();
+	expect_log("a refusal after the accept waits out the carried clock",
+	    "");
+	(void)tick(30 + 3 * T150_WATCHDOG_MS);
+	deferred_run();
+	expect_log("and goes when it is up",
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+
+	use_normal_backend();
 }
 
 /*
@@ -4889,7 +4989,7 @@ test_g923_release_paths(void)
 	write_fails = 0;
 	drain_log();
 	t150_session_init(&next, &gbe, TOKEN);
-	t150_session_inherit_stops(&next, &gsess);
+	t150_session_inherit_debts(&next, &gsess);
 	(void)t150_session_tick(&next, 30 + T150_EMIT_MS);
 	expect_log("an inherited stop is paid on a G923",
 	    "write 7: 13 00 00 00 00 00 00\n" G_SLOTS_QUIET);
@@ -5329,6 +5429,7 @@ main(void)
 	test_a_promoted_session_restates_its_settings();
 	test_a_loss_with_a_reacquire_states_once();
 	test_a_lost_spring_is_restated_once_a_period();
+	test_a_lost_spring_survives_a_quick_reconnect();
 	test_a_promoted_session_restates_a_lost_spring();
 	test_a_refused_watchdog_spring_is_restated_while_quiet();
 	test_a_client_that_never_returns_leaves_the_wheel_stopped();

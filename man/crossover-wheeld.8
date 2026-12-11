@@ -283,7 +283,11 @@ otherwise, with or without a client: the lost packet may have been any of
 them, and none of them has a record to compare or a pass to send it again.
 The gain and the range wait while a client is quiet, so the gain does not
 re-arm the watchdog over its own safe state; the spring, which arms nothing,
-does not wait. Each goes at most once every 500 milliseconds by this route.
+does not wait, and a spring still owed when one client goes is owed by the
+next, like an unpaid stop. Each goes at most once every 500 milliseconds by
+this route, and the spring's limit carries across a client reconnecting while
+the gain's and the range's start again with each client, whose hello states
+the gain anyway.
 A wheel that refuses every packet is therefore sent them about twice a second
 for as long as it refuses, with or without a client, rather than on every
 frame; under
