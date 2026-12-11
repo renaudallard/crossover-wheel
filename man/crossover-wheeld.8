@@ -121,8 +121,9 @@ game at most.
 A client's own centring spring is separate and wins while it drives: a game
 that sets one with
 .Dv T150_OP_SET_AUTOCENTER
-has that restored after a re-acquire and after a watchdog safe state it turns
-out to have outlived, and the value here is what the wheel returns to once the
+has that restored after a re-acquire, and at its next frame after a watchdog
+safe state it turns out to have outlived; while it is quiet after one the wheel
+is left at this value. This value is also what the wheel returns to once the
 game has gone.
 .It Fl g Ar ms
 Pause this long after every packet sent to the wheel. Off by default. The

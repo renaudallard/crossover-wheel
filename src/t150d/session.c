@@ -950,8 +950,13 @@ session_apply_settings(struct t150_session *s)
 	 * here, because the backend applies that on every acquire and the safe
 	 * state restores it, so saying it again would be two packets telling
 	 * the wheel what it already holds.
+	 *
+	 * Nor is a spring the watchdog has parked. The client is quiet, so the
+	 * wheel is meant to be at -a until it speaks, and session_unpark gives
+	 * the spring back then. Stating it here put it on a wheel nobody was
+	 * driving until the watchdog took it again.
 	 */
-	if (s->client_set_autocenter)
+	if (s->client_set_autocenter && !s->spring_parked)
 		(void)emit_autocenter(s, s->client_autocenter);
 
 	if (s->range_deg == 0) {

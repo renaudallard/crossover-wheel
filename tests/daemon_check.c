@@ -3819,9 +3819,10 @@ test_a_refused_spring_is_tried_again(void)
 }
 
 /*
- * A wheel replugged while the game was quiet. The re-acquire states the
- * client's spring like any other, the watchdog takes it away again, and the
- * game that returns still gets it back.
+ * A wheel replugged while the game was quiet. The re-acquire states the gain
+ * but not the spring the watchdog parked, which would put the game's spring
+ * on a wheel nobody is driving; the watchdog leaves it at -a, and the game
+ * that returns still gets its own back.
  */
 static void
 test_a_parked_spring_survives_a_replug(void)
@@ -3839,11 +3840,8 @@ test_a_parked_spring_survives_a_replug(void)
 	be.epoch++;
 	(void)tick(T150_WATCHDOG_MS + 10);
 	(void)tick(2 * T150_WATCHDOG_MS + 20);
-	expect_log("the re-acquire states the game's spring, the watchdog "
-	    "takes it again",
+	expect_log("the re-acquire states the gain but not the parked spring",
 	    "write 2: 43 80\n"
-	    "write 4: 40 03 00 00\n"
-	    "write 4: 40 04 00 00\n"
 	    "write 4: 40 03 64 00\n"
 	    "write 4: 40 04 01 00\n");
 
