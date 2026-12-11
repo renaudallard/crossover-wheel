@@ -278,7 +278,8 @@ t150_client_call(uint8_t op, const void *payload, size_t len)
 	 * A dead socket used to stay dead. t150_client_start is reachable only
 	 * from di_CreateDevice, which a game does not call again for a device
 	 * it already holds, so restarting the daemon under a running game cost
-	 * that game its force feedback until it was restarted too. The tester hit this on every comparison he ran for us.
+	 * that game its force feedback until it was restarted too. The tester
+	 * hit this on every comparison he ran for us.
 	 *
 	 * Rate limited, because reconnecting takes the wheel from whoever else
 	 * has it and a game that keeps asking must not turn that into a fight.
