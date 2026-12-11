@@ -508,17 +508,24 @@ session_touched_wheel(const struct t150_session *s)
 
 /*
  * Every packet, whatever the wheel says to the first, because on the T150 the
- * enable flag alone releases nothing. See A15.
+ * enable flag alone releases nothing. See A15. Returns 0 only when the
+ * backend took every one of them, which with a writer thread means queued.
  */
-static void
+static int
 emit_autocenter(struct t150_session *s, uint32_t force)
 {
 	struct t150_wire seq[T150_SEQ_MAX];
 	size_t i, n;
+	int r = 0;
 
 	n = s->be->wheel->autocenter(seq, T150_SEQ_MAX, force);
+	if (n == 0)
+		return -1;
 	for (i = 0; i < n; i++)
-		(void)s->be->write(s->be->priv, seq[i].buf, seq[i].len);
+		if (s->be->write(s->be->priv, seq[i].buf, seq[i].len) != 0)
+			r = -1;
+
+	return r;
 }
 
 /*
@@ -673,8 +680,15 @@ session_safe_state(struct t150_session *s, const char *why, int keep_intent)
 	 * nothing. This code sent only 0x04 and therefore never made the
 	 * wheel safe. See PROTOCOL.md and RESEARCH.md A15, which cost six
 	 * hardware sessions to learn.
+	 *
+	 * A spring the client set is parked for the watchdog, which is only
+	 * guessing that the client has gone. Unlike a slot it is parked
+	 * whether or not the stops above landed: putting a spring back
+	 * starts no force the game had left running, so there is no stop for
+	 * it to overtake.
 	 */
-	emit_autocenter(s, s->autocenter);
+	(void)emit_autocenter(s, s->autocenter);
+	s->spring_parked = keep_intent && s->client_set_autocenter;
 
 	/*
 	 * Disarming is what stops the watchdog evaluating, so it may only
@@ -779,6 +793,30 @@ session_unpark(struct t150_session *s, uint64_t now_ms)
 {
 	unsigned int n = 0;
 	size_t i;
+
+	/*
+	 * The spring the game set goes back with them. The safe state left
+	 * the wheel at -a, the connection never dropped, so the game has no
+	 * reason to say its own again: one that had turned the spring off
+	 * drove the rest of the session against -a, and one that had turned
+	 * it on lost it. It goes from here because it waits on nothing, and
+	 * it arms the watchdog as the game setting it did, so a second
+	 * silence takes it away again. Parked until the backend takes it,
+	 * because a refusal leaves no other way back: the connection holds,
+	 * so the proxy believes it said it, and the next frame tries again,
+	 * which is the cadence a failed slot write keeps too. With a writer
+	 * thread taken means queued, and a packet the wheel refuses after
+	 * that is lost like any other setting's.
+	 */
+	if (s->spring_parked) {
+		s->armed = 1;
+		if (emit_autocenter(s, s->client_autocenter) == 0) {
+			s->spring_parked = 0;
+			if (s->verbose)
+				daemon_log("the game is still here, putting "
+				    "back its centring spring\n");
+		}
+	}
 
 	for (i = 0; i < T150_SLOT_MAX; i++) {
 		struct t150_slot *sl = &s->slots[i];
@@ -914,7 +952,7 @@ session_apply_settings(struct t150_session *s)
 	 * the wheel what it already holds.
 	 */
 	if (s->client_set_autocenter)
-		emit_autocenter(s, s->client_autocenter);
+		(void)emit_autocenter(s, s->client_autocenter);
 
 	if (s->range_deg == 0) {
 		if (s->verbose)
@@ -1750,9 +1788,11 @@ t150_session_frame(struct t150_session *s, uint8_t op, const uint8_t *payload,
 	 * here wins: a stop, a reset or a stop-everything arriving now is the
 	 * game's own intent and goes down over the intent restored below.
 	 * Only for a client that has proved its token, because a process that
-	 * merely opened the port has no forces to be given back.
+	 * merely opened the port has no forces to be given back, and not for
+	 * one saying goodbye, which would be given its spring only to have the
+	 * safe state take it straight back.
 	 */
-	if (s->hello)
+	if (s->hello && op != T150_OP_BYE)
 		session_unpark(s, now_ms);
 
 	if (op == T150_OP_HELLO) {

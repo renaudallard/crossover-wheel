@@ -121,8 +121,9 @@ game at most.
 A client's own centring spring is separate and wins while it drives: a game
 that sets one with
 .Dv T150_OP_SET_AUTOCENTER
-has that restored after a re-acquire, and the value here is what the wheel
-returns to once the game has gone.
+has that restored after a re-acquire and after a watchdog safe state it turns
+out to have outlived, and the value here is what the wheel returns to once the
+game has gone.
 .It Fl g Ar ms
 Pause this long after every packet sent to the wheel. Off by default. The
 probe tools have always left 20 milliseconds between writes, on a comment
@@ -639,6 +640,20 @@ landed: every slot then owes its stop, none is kept for the recovery, and a
 client that comes back gets nothing put back. That is the older behaviour and
 the safe direction, since a stop the wheel would not take has to win over a
 restart of the same effect.
+.Pp
+A centring spring the game had set comes back at that first frame too, and
+that one whether or not the stops landed, since a spring starts no force the
+game had left running. The safe state leaves the wheel at
+.Fl a ,
+and the game has no reason to say its own again, so one that had turned the
+spring off went on driving against
+.Fl a .
+A spring the daemon cannot hand to the wheel is tried again on the next frame.
+With
+.Fl w
+that means one the writer would not queue; a packet the wheel refuses after it
+was queued is not tried again, as for every other setting.
+A client saying goodbye is not given it back.
 .Pp
 A stop the wheel will not take is owed rather than forgotten. The slot keeps
 its record, the daemon stays armed, and the stop is tried again on the

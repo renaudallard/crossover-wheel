@@ -3699,6 +3699,162 @@ test_the_watchdog_gives_the_force_back_when_the_game_returns(void)
 }
 
 /*
+ * The spring the game set is the other thing the watchdog takes: the safe
+ * state leaves the wheel at -a. The connection never dropped, so the game has
+ * no reason to say its own again, and one that had turned the spring off drove
+ * the rest of the session against -a.
+ */
+static void
+test_the_watchdog_gives_the_spring_back_when_the_game_returns(void)
+{
+	uint8_t arg[4];
+
+	reset_session();
+	sess.autocenter = 10000;
+	hello(0);
+
+	put_u32(arg, 0);
+	frame(T150_OP_SET_AUTOCENTER, arg, 4, 100, T150_OP_OK, T150_ERR_NONE);
+	drain_log();
+
+	(void)tick(100 + T150_WATCHDOG_MS);
+	expect_log("the watchdog leaves the wheel at the configured spring",
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+
+	frame(T150_OP_KEEPALIVE, NULL, 0, 700, T150_OP_OK, T150_ERR_NONE);
+	expect_log("the game that is still there gets its own back",
+	    "write 4: 40 03 00 00\n"
+	    "write 4: 40 04 00 00\n");
+
+	frame(T150_OP_KEEPALIVE, NULL, 0, 710, T150_OP_OK, T150_ERR_NONE);
+	(void)tick(710);
+	expect_log("once, not on every frame after", "");
+
+	/* A second silence takes it away again, and a second return. */
+	(void)tick(710 + T150_WATCHDOG_MS);
+	expect_log("a second silence puts the configured spring back",
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+	frame(T150_OP_KEEPALIVE, NULL, 0, 1400, T150_OP_OK, T150_ERR_NONE);
+	expect_log("and a second return undoes it again",
+	    "write 4: 40 03 00 00\n"
+	    "write 4: 40 04 00 00\n");
+}
+
+/*
+ * A game that never set a spring has none to be given back, and one that has
+ * really gone gets nothing: the wheel stays at -a.
+ */
+static void
+test_a_spring_nobody_set_is_not_put_back(void)
+{
+	uint8_t arg[4];
+
+	reset_session();
+	sess.autocenter = 10000;
+	hello(0);
+	load_and_play(0, 0);
+	(void)tick(0);
+	drain_log();
+
+	(void)tick(T150_WATCHDOG_MS);
+	drain_log();
+	frame(T150_OP_KEEPALIVE, NULL, 0, 700, T150_OP_OK, T150_ERR_NONE);
+	expect_log("a game with no spring of its own writes none", "");
+
+	/*
+	 * One that set a spring, went quiet, and then said goodbye is not
+	 * owed it: the goodbye's safe state leaves the wheel at -a and the
+	 * game's own spring is not written on the way.
+	 */
+	reset_session();
+	sess.autocenter = 10000;
+	hello(0);
+	put_u32(arg, 0);
+	frame(T150_OP_SET_AUTOCENTER, arg, 4, 0, T150_OP_OK, T150_ERR_NONE);
+	(void)tick(T150_WATCHDOG_MS);
+	drain_log();
+	frame(T150_OP_BYE, NULL, 0, 700, T150_OP_OK, T150_ERR_NONE);
+	expect_log("a goodbye after a silence writes only the -a spring",
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+	frame(T150_OP_KEEPALIVE, NULL, 0, 710, T150_OP_ERROR,
+	    T150_ERR_BAD_TOKEN);
+	(void)tick(710 + T150_WATCHDOG_MS);
+	expect_log("and nothing after it", "");
+}
+
+/*
+ * A spring the wheel refuses on the way back stays owed. The connection holds,
+ * so the proxy believes it said it and will not say it again, and the next
+ * frame is the only thing left to try.
+ */
+static void
+test_a_refused_spring_is_tried_again(void)
+{
+	uint8_t arg[4];
+
+	reset_session();
+	sess.autocenter = 10000;
+	hello(0);
+	put_u32(arg, 0);
+	frame(T150_OP_SET_AUTOCENTER, arg, 4, 0, T150_OP_OK, T150_ERR_NONE);
+	(void)tick(T150_WATCHDOG_MS);
+	drain_log();
+
+	fail_write_number(1);
+	frame(T150_OP_KEEPALIVE, NULL, 0, 700, T150_OP_OK, T150_ERR_NONE);
+	fail_write_number(0);
+	expect_log("the first packet back is refused",
+	    "write 4: 40 04 00 00\n");
+
+	frame(T150_OP_KEEPALIVE, NULL, 0, 710, T150_OP_OK, T150_ERR_NONE);
+	expect_log("and the next frame says the whole spring again",
+	    "write 4: 40 03 00 00\n"
+	    "write 4: 40 04 00 00\n");
+
+	frame(T150_OP_KEEPALIVE, NULL, 0, 720, T150_OP_OK, T150_ERR_NONE);
+	expect_log("once it is taken, no more", "");
+}
+
+/*
+ * A wheel replugged while the game was quiet. The re-acquire states the
+ * client's spring like any other, the watchdog takes it away again, and the
+ * game that returns still gets it back.
+ */
+static void
+test_a_parked_spring_survives_a_replug(void)
+{
+	uint8_t arg[4];
+
+	reset_session();
+	sess.autocenter = 10000;
+	hello(0);
+	put_u32(arg, 0);
+	frame(T150_OP_SET_AUTOCENTER, arg, 4, 0, T150_OP_OK, T150_ERR_NONE);
+	(void)tick(T150_WATCHDOG_MS);
+	drain_log();
+
+	be.epoch++;
+	(void)tick(T150_WATCHDOG_MS + 10);
+	(void)tick(2 * T150_WATCHDOG_MS + 20);
+	expect_log("the re-acquire states the game's spring, the watchdog "
+	    "takes it again",
+	    "write 2: 43 80\n"
+	    "write 4: 40 03 00 00\n"
+	    "write 4: 40 04 00 00\n"
+	    "write 4: 40 03 64 00\n"
+	    "write 4: 40 04 01 00\n");
+
+	frame(T150_OP_KEEPALIVE, NULL, 0, 3 * T150_WATCHDOG_MS, T150_OP_OK,
+	    T150_ERR_NONE);
+	expect_log("the game returning after a replug gets its spring back",
+	    "write 4: 40 03 00 00\n"
+	    "write 4: 40 04 00 00\n");
+}
+
+/*
  * And a client that does not come back gets nothing at all. This is the half
  * that matters: the watchdog exists because a wheel left holding a force pulls
  * at whoever is holding it, and no amount of recovery may put one back on a
@@ -4872,6 +5028,10 @@ main(void)
 	test_an_unencodable_effect_is_refused_at_the_door();
 	test_a_displacing_clients_settings_wait_for_the_handover();
 	test_the_watchdog_gives_the_force_back_when_the_game_returns();
+	test_the_watchdog_gives_the_spring_back_when_the_game_returns();
+	test_a_spring_nobody_set_is_not_put_back();
+	test_a_parked_spring_survives_a_replug();
+	test_a_refused_spring_is_tried_again();
 	test_a_client_that_never_returns_leaves_the_wheel_stopped();
 	test_an_effect_that_ended_is_not_put_back();
 	test_the_games_own_stop_wins_over_the_recovery();

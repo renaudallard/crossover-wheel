@@ -1082,6 +1082,9 @@ accepting and writing effect parameters and every layer reporting success. The
 recovery is deliberately narrow: only an effect the game had running, only for
 a client that speaks again, and never one whose own duration ran out while it
 was quiet. See [`docs/RESEARCH.md`](docs/RESEARCH.md) A53.
+A centring spring the game had set comes back the same way, at that first
+frame: the safe state leaves the wheel at `-a`, so a game that had turned the
+spring off used to drive the rest of the session against it.
 
 See [`crossover-wheeld(8)`](man/crossover-wheeld.8) for the endpoint file,
 the watchdog and the effect downgrades.

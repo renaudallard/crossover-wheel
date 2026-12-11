@@ -450,10 +450,15 @@ struct t150_session {
 	 * client_autocenter is what the game asked for while it drives, and is
 	 * what a re-acquired wheel is given back, because the wheel forgets it
 	 * and the client has no reason to say it twice.
+	 *
+	 * spring_parked says the watchdog put -a over a spring the client had
+	 * set, which a client that turns out to be there is given back. See
+	 * session_unpark.
 	 */
 	uint32_t		 autocenter;
 	uint32_t		 client_autocenter;
 	int			 client_set_autocenter;
+	int			 spring_parked;
 	int			 always_triple;	/* -t: re-send the set on any change */
 	int			 early_pass;	/* -E: may emit ahead of the floor */
 	uint8_t			 next_slot;	/* where the next pass resumes */
