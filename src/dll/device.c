@@ -494,6 +494,28 @@ dev_EnumObjects(IDirectInputDevice8W *self, LPDIENUMDEVICEOBJECTSCALLBACKW cb,
 }
 
 /*
+ * Tell the daemon one device property, in DirectInput's own units.
+ */
+static int
+say_prop(REFGUID prop, DWORD val)
+{
+	uint8_t arg[4];
+	uint32_t v;
+
+	if (prop == DIPROP_FFGAIN)
+		v = val;
+	else	/* DirectInput's autocenter is on or off. */
+		v = val == DIPROPAUTOCENTER_OFF ? 0 : (uint32_t)T150_DI_MAX;
+	arg[0] = (uint8_t)(v & 0xff);
+	arg[1] = (uint8_t)((v >> 8) & 0xff);
+	arg[2] = (uint8_t)((v >> 16) & 0xff);
+	arg[3] = (uint8_t)((v >> 24) & 0xff);
+
+	return t150_client_call(prop == DIPROP_FFGAIN ? T150_OP_SET_GAIN :
+	    T150_OP_SET_AUTOCENTER, arg, sizeof(arg));
+}
+
+/*
  * Say the device properties again when the daemon has been replaced.
  *
  * A restarted daemon is a fresh session: it starts at full gain and knows
@@ -507,29 +529,19 @@ void
 t150_device_replay_props(struct t150_device *d)
 {
 	unsigned int gen = t150_client_state(NULL);
-	uint8_t arg[4];
-	uint32_t v;
 
-	if (!d->props_set || d->prop_gen == gen)
+	if ((!d->gain_set && !d->autocenter_set) || d->prop_gen == gen)
 		return;
 	d->prop_gen = gen;
 
-	v = d->gain;
-	arg[0] = (uint8_t)(v & 0xff);
-	arg[1] = (uint8_t)((v >> 8) & 0xff);
-	arg[2] = (uint8_t)((v >> 16) & 0xff);
-	arg[3] = (uint8_t)((v >> 24) & 0xff);
-	(void)t150_client_call(T150_OP_SET_GAIN, arg, sizeof(arg));
+	if (d->gain_set)
+		(void)say_prop(DIPROP_FFGAIN, d->gain);
+	if (d->autocenter_set)
+		(void)say_prop(DIPROP_AUTOCENTER, d->autocenter);
 
-	v = d->autocenter == DIPROPAUTOCENTER_OFF ? 0 : (uint32_t)T150_DI_MAX;
-	arg[0] = (uint8_t)(v & 0xff);
-	arg[1] = (uint8_t)((v >> 8) & 0xff);
-	arg[2] = (uint8_t)((v >> 16) & 0xff);
-	arg[3] = (uint8_t)((v >> 24) & 0xff);
-	(void)t150_client_call(T150_OP_SET_AUTOCENTER, arg, sizeof(arg));
-
-	t150_log("the daemon is a new one, said the gain and autocenter "
-	    "again\n");
+	t150_log("the daemon is a new one, said the %s again\n",
+	    d->gain_set && d->autocenter_set ? "gain and autocenter" :
+	    d->gain_set ? "gain" : "autocenter");
 }
 
 static HRESULT WINAPI
@@ -560,29 +572,17 @@ dev_SetProperty(IDirectInputDevice8W *self, REFGUID prop, LPCDIPROPHEADER hdr)
 
 	if (hdr != NULL && hdr->dwSize >= sizeof(DIPROPDWORD)) {
 		const DIPROPDWORD *dw = (const DIPROPDWORD *)hdr;
-		uint8_t arg[4];
-		uint32_t v;
 
 		if (prop == DIPROP_FFGAIN || prop == DIPROP_AUTOCENTER) {
 			d->prop_gen = t150_client_state(NULL);
-			d->props_set = 1;
 			if (prop == DIPROP_FFGAIN) {
 				d->gain = dw->dwData;
-				v = dw->dwData;
+				d->gain_set = 1;
 			} else {
 				d->autocenter = dw->dwData;
-				/* DirectInput's autocenter is on or off. */
-				v = dw->dwData == DIPROPAUTOCENTER_OFF ? 0 :
-				    (uint32_t)T150_DI_MAX;
+				d->autocenter_set = 1;
 			}
-			arg[0] = (uint8_t)(v & 0xff);
-			arg[1] = (uint8_t)((v >> 8) & 0xff);
-			arg[2] = (uint8_t)((v >> 16) & 0xff);
-			arg[3] = (uint8_t)((v >> 24) & 0xff);
-
-			if (t150_client_call(prop == DIPROP_FFGAIN ?
-			    T150_OP_SET_GAIN : T150_OP_SET_AUTOCENTER, arg,
-			    sizeof(arg)) != 0)
+			if (say_prop(prop, dw->dwData) != 0)
 				return DIERR_INPUTLOST;
 
 			return DI_OK;

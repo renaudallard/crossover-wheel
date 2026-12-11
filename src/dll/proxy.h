@@ -100,10 +100,13 @@ struct t150_device {
 	 * fresh session that starts at full gain and knows nothing of what the
 	 * game asked for, and DirectInput gives a game no reason to set a
 	 * property twice, so the proxy is the only thing that can say it
-	 * again.
+	 * again. Each is said again only if the game set it: autocenter
+	 * defaults to on here, and saying that unasked would replace the
+	 * daemon's own spring with a full one.
 	 */
 	unsigned int		 prop_gen;
-	int			 props_set;
+	int			 gain_set;
+	int			 autocenter_set;
 	int			 pedal_swap;	/* present Y as gas, Z as brake */
 	int			 pedal_invert;	/* pedals rest at zero, not max */
 	int			 pedals_found;	/* both pedal axes are really there */
