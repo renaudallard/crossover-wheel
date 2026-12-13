@@ -725,6 +725,16 @@ binds an ephemeral port and writes two lines, the port and a per-run token:
 6a607d5fcea96d0e8c3356cc56790fe9
 .Ed
 .Pp
+With
+.Fl c
+it adds a third,
+.Ql reload ,
+which is how the menu bar application learns that this daemon takes a
+change of settings on
+.Dv SIGUSR1
+rather than needing a restart. Readers of the port and token stop at the
+second line.
+.Pp
 It is written to a temporary and renamed, so a client never reads half a
 file, and created with mode 0600. The token stops another local process
 driving the motors by guessing a port. It is not a security boundary against

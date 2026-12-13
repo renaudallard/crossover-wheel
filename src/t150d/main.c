@@ -198,10 +198,16 @@ mkpath(const char *path)
  * Publish the port and token where the DLL can read them through Wine's Z:
  * mapping. Written to a temporary and renamed, so a client never reads half
  * a file, and 0600 because anything that can read it can drive the motors.
+ *
+ * A third line, "reload", when -c gave a settings file, which is how the menu
+ * bar application learns that this daemon takes a change without a restart.
+ * Every reader of the port and token stops after the second line. Rewritten
+ * at every start, so unlike a line in the log it is about this daemon and no
+ * other, and nothing that trims a log can take it away.
  */
 static int
 write_endpoint(const char *path, unsigned short port, const char *token,
-    struct stat *st)
+    int reloads, struct stat *st)
 {
 	char tmp[PATH_MAX];
 	FILE *fp;
@@ -217,7 +223,8 @@ write_endpoint(const char *path, unsigned short port, const char *token,
 		(void)close(fd);
 		return -1;
 	}
-	if (fprintf(fp, "%u\n%s\n", port, token) < 0 || fclose(fp) != 0) {
+	if (fprintf(fp, "%u\n%s\n%s", port, token, reloads ? "reload\n" : "") <
+	    0 || fclose(fp) != 0) {
 		(void)unlink(tmp);
 		return -1;
 	}
@@ -1018,7 +1025,8 @@ main(int argc, char *argv[])
 #endif
 	if ((lfd = listen_loopback(&port)) == -1)
 		err(1, "cannot listen on loopback");
-	if (write_endpoint(endpoint, port, token, &epstat) != 0)
+	if (write_endpoint(endpoint, port, token, settings != NULL,
+	    &epstat) != 0)
 		err(1, "cannot write %s", endpoint);
 
 	t150_session_init(&sess, &be, token);

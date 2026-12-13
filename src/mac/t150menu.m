@@ -160,12 +160,6 @@ static const struct known_wheel known_wheels[] = {
  */
 @property (assign) BOOL restartOwed;
 /*
- * The login daemon said it takes its settings from the file and reads it
- * again on a signal, see noteDaemonLine. One that has not, from before this
- * release, is restarted for a setting instead.
- */
-@property (assign) BOOL daemonReloads;
-/*
  * And what the login job was running with when the first such setting was
  * picked. The plist is rewritten at the pick, so by the time the game lets
  * go it no longer says what the running job was started with, and comparing
@@ -1761,18 +1755,6 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	 * contains the words and left a game counted as connected that never
 	 * was, holding back a restart a setting owed.
 	 */
-	/*
-	 * A daemon starting says where it listens before anything else, and
-	 * then, if it was given a settings file, that it reads it again on a
-	 * signal: so the first clears what an older daemon said and the
-	 * second says the new one reloads.
-	 */
-	if ([line containsString:@"listening on 127.0.0.1"])
-		self.daemonReloads = NO;
-	else if ([line containsString:@"read again on SIGUSR1"] ||
-	    [line containsString:@"settings read again from"])
-		self.daemonReloads = YES;
-
 	if ([line containsString:@"said hello, the wheel"])
 		self.clientConnected = YES;
 	else if ([line containsString:@"client went away"]) {
@@ -2426,6 +2408,25 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
  * game lets go, for the few seconds before the restart. The settings only
  * the daemon applies wait for the restart.
  */
+/*
+ * Whether the daemon holding the endpoint takes settings on a signal: its
+ * endpoint file's third line says so. Written at every daemon start, so it is
+ * about the one running now; a daemon from before 0.4.5 writes two lines.
+ */
+- (BOOL)endpointReloads
+{
+	NSData *d = [NSData dataWithContentsOfFile:[self endpointPath]];
+	NSArray *lines;
+
+	if (d == nil)
+		return NO;
+	lines = [[[NSString alloc] initWithData:d
+	    encoding:NSUTF8StringEncoding] componentsSeparatedByCharactersInSet:
+	    [NSCharacterSet newlineCharacterSet]];
+
+	return lines.count > 2 && [lines[2] isEqualToString:@"reload"];
+}
+
 /* SIGUSR1 to the daemon: our own child directly, the login job by launchctl. */
 - (BOOL)signalReload:(BOOL)mine
 {
@@ -2571,7 +2572,7 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	 * build; the login one says so in its log.
 	 */
 	reloads = mine ? [self.daemonArgs containsObject:@"-c"] :
-	    self.daemonReloads;
+	    [self endpointReloads];
 	/* Not from a file that could not be written: it holds the old ones. */
 	if (reloads && written && [self signalReload:mine]) {
 		[self forgetOwedRestart];
