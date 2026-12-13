@@ -623,12 +623,50 @@ parse_ms(const char *s, unsigned int *out)
 	return 0;
 }
 
+/* -l: how the rev lights fill. */
+static int
+parse_style(const char *s, uint8_t *out)
+{
+	if (strcmp(s, "bar") == 0)
+		*out = T150_REVS_BAR;
+	else if (strcmp(s, "shift") == 0)
+		*out = T150_REVS_SHIFT;
+	else
+		return -1;
+
+	return 0;
+}
+
+/*
+ * What every session is given from the command line, in one place, since a
+ * session is made in three: the first, the one replacing a client, and the
+ * one waiting for a newcomer's hello.
+ */
+struct session_opts {
+	unsigned int	range_deg, autocenter, strength;
+	int		always_triple, early_pass, verbose;
+	uint8_t		leds_style;
+};
+
+static void
+configure(struct t150_session *s, const struct session_opts *o)
+{
+	s->verbose = o->verbose;
+	s->range_deg = o->range_deg;
+	s->autocenter = o->autocenter;
+	s->strength = o->strength;
+	s->leds_style = o->leds_style;
+	s->always_triple = o->always_triple;
+	s->early_pass = o->early_pass;
+}
+
 static void
 usage(void)
 {
 	fprintf(stderr,
 	    "usage: crossover-wheeld [-Entvw] [-a force] [-e endpoint]\n"
-	    "                        [-g ms] [-r degrees]\n"
+	    "                        [-g ms] [-l bar | shift] [-r degrees]\n"
+	    "                        [-s strength]\n"
 	    "\n"
 	    "  -a force     leave the wheel's own centring spring at this, 0 to\n"
 	    "               %u, on every acquire. 0 releases it and is the\n"
@@ -642,6 +680,9 @@ usage(void)
 	    "               by default, see hid_darwin.c. A safe state is up\n"
 	    "               to eighteen packets, so this delays it, and the\n"
 	    "               ceiling is what a client's round trip can absorb\n"
+	    "  -l style     how a G923's or a G29's rev lights fill: bar, the\n"
+	    "               default, from half the redline, or shift, from\n"
+	    "               the game's own first light or 85%% of the redline\n"
 	    "  -n           drive nothing, log the packets instead\n"
 	    "  -E           let an emission pass run ahead of its four\n"
 	    "               millisecond floor when the writer has no backlog.\n"
@@ -653,6 +694,8 @@ usage(void)
 	    "               the wheel, or the nearest that wheel takes. No game\n"
 	    "               can ask for this: DirectInput has no property for\n"
 	    "               it. Unset leaves the wheel's own range alone\n"
+	    "  -s strength  the overall strength, 0 to %u, which scales the\n"
+	    "               gain a game asks for. Full by default\n"
 	    "  -t           re-send an effect's three packets whenever any of\n"
 	    "               them changes, as builds before this one did. The\n"
 	    "               default sends only the packet that moved, which is\n"
@@ -663,7 +706,7 @@ usage(void)
 	    "               game is never waiting for a USB transfer. macOS\n"
 	    "               only, and how the menu bar app runs it\n",
 	    T150_DI_MAX, ENDPOINT_REL, GAP_MAX, range_lowest(),
-	    range_highest());
+	    range_highest(), T150_DI_MAX);
 	exit(2);
 }
 
@@ -680,9 +723,11 @@ main(int argc, char *argv[])
 	uint64_t pend_deadline = 0, accept_cool_ms = 0;
 	size_t have = 0, phave = 0;
 	unsigned short port;
-	unsigned int gap_ms = 0, range_deg = 0, autocenter = 0;
-	int always_triple = 0, writer = 0, early_pass = 0;
-	int ch, lfd, cfd = -1, pfd_pend = -1, verbose = 0, fake = 0;
+	struct session_opts o = { .strength = T150_DI_MAX,
+	    .leds_style = T150_REVS_BAR };
+	unsigned int gap_ms = 0;
+	int writer = 0;
+	int ch, lfd, cfd = -1, pfd_pend = -1, fake = 0;
 	int rc = 0, lock_held = 0;
 	/*
 	 * Held for as long as the wheel is, which is the whole of the single
@@ -693,10 +738,10 @@ main(int argc, char *argv[])
 	 */
 	int lockfd;
 
-	while ((ch = getopt(argc, argv, "Ea:e:g:nr:tvw")) != -1) {
+	while ((ch = getopt(argc, argv, "Ea:e:g:l:nr:s:tvw")) != -1) {
 		switch (ch) {
 		case 'a':
-			if (parse_level(optarg, &autocenter) != 0)
+			if (parse_level(optarg, &o.autocenter) != 0)
 				usage();
 			break;
 		case 'e':
@@ -707,20 +752,28 @@ main(int argc, char *argv[])
 				usage();
 			break;
 		case 'E':
-			early_pass = 1;
+			o.early_pass = 1;
+			break;
+		case 'l':
+			if (parse_style(optarg, &o.leds_style) != 0)
+				usage();
 			break;
 		case 'n':
 			fake = 1;
 			break;
 		case 'r':
-			if (parse_range(optarg, &range_deg) != 0)
+			if (parse_range(optarg, &o.range_deg) != 0)
+				usage();
+			break;
+		case 's':
+			if (parse_level(optarg, &o.strength) != 0)
 				usage();
 			break;
 		case 't':
-			always_triple = 1;
+			o.always_triple = 1;
 			break;
 		case 'v':
-			verbose = 1;
+			o.verbose = 1;
 			break;
 		case 'w':
 			writer = 1;
@@ -770,8 +823,8 @@ main(int argc, char *argv[])
 		err(1, "cannot generate a token");
 #ifdef __APPLE__
 	if (!fake) {
-		if (t150_backend_hid(&be, wheels, NWHEELS, gap_ms, verbose,
-		    writer, autocenter) != 0)
+		if (t150_backend_hid(&be, wheels, NWHEELS, gap_ms, o.verbose,
+		    writer, o.autocenter) != 0)
 			errx(1, "cannot open the wheel backend");
 	} else if (t150_backend_fake(&be, wheels[0], stdout) != 0) {
 		errx(1, "cannot open the logging backend");
@@ -792,11 +845,7 @@ main(int argc, char *argv[])
 		err(1, "cannot write %s", endpoint);
 
 	t150_session_init(&sess, &be, token);
-	sess.verbose = verbose;
-	sess.range_deg = range_deg;
-	sess.autocenter = autocenter;
-	sess.always_triple = always_triple;
-	sess.early_pass = early_pass;
+	configure(&sess, &o);
 
 	/*
 	 * Every signal that would otherwise kill the process outright, so the
@@ -942,7 +991,7 @@ main(int argc, char *argv[])
 			}
 
 			if (hi > 0) {
-				if (verbose)
+				if (o.verbose)
 					daemon_log("a new client "
 					    "proved the token, displacing the "
 					    "old one\n");
@@ -978,7 +1027,6 @@ main(int argc, char *argv[])
 				 */
 				t150_session_inherit_debts(&psess, &sess);
 				sess = psess;
-				sess.verbose = verbose;
 				cfd = pfd_pend;
 				/* Carry anything it sent after the HELLO. */
 				memcpy(rx, prx, phave);
@@ -1041,7 +1089,7 @@ main(int argc, char *argv[])
 					break;
 				default:
 					accept_cool_ms = now_ms() + ACCEPT_COOL_MS;
-					if (verbose)
+					if (o.verbose)
 						warn("accept");
 					break;
 				}
@@ -1085,15 +1133,11 @@ main(int argc, char *argv[])
 				t150_session_init(&fresh, &be, token);
 				t150_session_inherit_debts(&fresh, &sess);
 				sess = fresh;
-				sess.verbose = verbose;
-				sess.range_deg = range_deg;
-				sess.autocenter = autocenter;
-				sess.always_triple = always_triple;
-				sess.early_pass = early_pass;
+				configure(&sess, &o);
 				sess.peer_port = peer_port;
 				cfd = nfd2;
 				have = 0;
-				if (verbose)
+				if (o.verbose)
 					daemon_log("client "
 					    "connected from port %u\n", peer_port);
 			} else {
@@ -1107,7 +1151,7 @@ main(int argc, char *argv[])
 				 * feedback for the whole session.
 				 */
 				if (pfd_pend != -1) {
-					if (verbose)
+					if (o.verbose)
 						daemon_log("port %u "
 						    "had not said hello, it "
 						    "gives way to port %u\n",
@@ -1119,13 +1163,9 @@ main(int argc, char *argv[])
 				pend_deadline = now_ms() + PEND_MS;
 				t150_session_init(&psess, &be, token);
 				psess.pending = 1;
-				psess.verbose = verbose;
-				psess.range_deg = range_deg;
-				psess.autocenter = autocenter;
-				psess.always_triple = always_triple;
-				psess.early_pass = early_pass;
+				configure(&psess, &o);
 				psess.peer_port = peer_port;
-				if (verbose)
+				if (o.verbose)
 					daemon_log("second client "
 					    "from port %u, waiting for the "
 					    "first to go\n", peer_port);

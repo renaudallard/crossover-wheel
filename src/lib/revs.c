@@ -134,20 +134,25 @@ t150_revs_from_ac(const uint8_t *physics, size_t plen, const uint8_t *statics,
 
 /*
  * The first light at the first rpm, one more at each equal step after it, and
- * every light at the redline. A game that named no first light has the lights
- * start at half the redline, which is a choice made here: Assetto Corsa
- * publishes no such number, and half keeps an idling engine dark while
- * leaving the climb to the redline something to watch.
+ * every light at the redline. Where the first light is depends on the style.
+ * Both starting points a game does not give are choices made here, not
+ * anything a game or Logitech publishes: half the redline keeps an idling
+ * engine dark while leaving the climb to the redline something to watch, and
+ * T150_REVS_SHIFT_START is near enough the top to read as shift lights.
  */
 unsigned int
-t150_revs_lit(const struct t150_revs *r, unsigned int n)
+t150_revs_lit(const struct t150_revs *r, unsigned int n,
+    enum t150_revs_style style)
 {
 	uint32_t first = r->first;
 
 	if (n == 0 || r->redline == 0)
 		return 0;
-	if (first == 0 || first >= r->redline)
+	if (style != T150_REVS_SHIFT)
 		first = r->redline / 2;
+	else if (first == 0 || first >= r->redline)
+		first = (uint32_t)((uint64_t)r->redline *
+		    T150_REVS_SHIFT_START / 100);
 	if (r->rpm >= r->redline)
 		return n;
 	if (r->rpm < first)

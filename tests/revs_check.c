@@ -160,10 +160,10 @@ test_ac(void)
 
 static void
 lit(const char *what, uint32_t rpm, uint32_t first, uint32_t red,
-    unsigned int n, unsigned int want)
+    unsigned int n, enum t150_revs_style style, unsigned int want)
 {
 	struct t150_revs r = { rpm, first, red };
-	unsigned int got = t150_revs_lit(&r, n);
+	unsigned int got = t150_revs_lit(&r, n, style);
 
 	if (got != want) {
 		fprintf(stderr, "FAIL %s: %u lit, wanted %u\n", what, got,
@@ -172,32 +172,50 @@ lit(const char *what, uint32_t rpm, uint32_t first, uint32_t red,
 	}
 }
 
+#define BAR	T150_REVS_BAR
+#define SHIFT	T150_REVS_SHIFT
+
 static void
 test_lit(void)
 {
-	/* The first light at the game's first, all five at the redline. */
-	lit("below the first light", 6999, 7000, 8000, 5, 0);
-	lit("at the first light", 7000, 7000, 8000, 5, 1);
-	lit("a quarter of the way", 7250, 7000, 8000, 5, 2);
-	lit("half way", 7500, 7000, 8000, 5, 3);
-	lit("three quarters", 7750, 7000, 8000, 5, 4);
-	lit("just short of the redline", 7999, 7000, 8000, 5, 4);
-	lit("at the redline", 8000, 7000, 8000, 5, 5);
-	lit("past the redline", 9000, 7000, 8000, 5, 5);
+	/* Shift lights: the first at the game's first, all five at the redline. */
+	lit("below the first light", 6999, 7000, 8000, 5, SHIFT, 0);
+	lit("at the first light", 7000, 7000, 8000, 5, SHIFT, 1);
+	lit("a quarter of the way", 7250, 7000, 8000, 5, SHIFT, 2);
+	lit("half way", 7500, 7000, 8000, 5, SHIFT, 3);
+	lit("three quarters", 7750, 7000, 8000, 5, SHIFT, 4);
+	lit("just short of the redline", 7999, 7000, 8000, 5, SHIFT, 4);
+	lit("at the redline", 8000, 7000, 8000, 5, SHIFT, 5);
+	lit("past the redline", 9000, 7000, 8000, 5, SHIFT, 5);
 
-	/* No first light named: the bar starts at half the redline. */
-	lit("an idle with no first light", 900, 0, 8000, 5, 0);
-	lit("half the redline", 4000, 0, 8000, 5, 1);
-	lit("a first at the redline is no first", 4000, 8000, 8000, 5, 1);
-	lit("a first past the redline is no first", 4000, 9000, 8000, 5, 1);
+	/* Shift lights with no first light named: 85% of the redline. */
+	lit("short of 85%", 6799, 0, 8000, 5, SHIFT, 0);
+	lit("at 85%", 6800, 0, 8000, 5, SHIFT, 1);
+	lit("a quarter past 85%", 7100, 0, 8000, 5, SHIFT, 2);
+	lit("a first at the redline is no first", 6800, 8000, 8000, 5, SHIFT,
+	    1);
+	lit("a first past the redline is no first", 6800, 9000, 8000, 5,
+	    SHIFT, 1);
 
-	lit("no engine", 5000, 0, 0, 5, 0);
-	lit("no lights", 5000, 0, 8000, 0, 0);
-	lit("one light comes on at the first", 7000, 7000, 8000, 1, 1);
-	lit("one light below the first", 6000, 7000, 8000, 1, 0);
+	/* A bar: half the redline, whatever the game says. */
+	lit("an idle in a bar", 900, 0, 8000, 5, BAR, 0);
+	lit("half the redline", 4000, 0, 8000, 5, BAR, 1);
+	lit("a bar ignores the game's first light", 4000, 7000, 8000, 5, BAR,
+	    1);
+	lit("three quarters of a bar", 7000, 7000, 8000, 5, BAR, 4);
+	lit("a bar at the redline", 8000, 7000, 8000, 5, BAR, 5);
+
+	lit("no engine", 5000, 0, 0, 5, BAR, 0);
+	lit("no engine, shift", 5000, 0, 0, 5, SHIFT, 0);
+	lit("no lights", 5000, 0, 8000, 0, BAR, 0);
+	lit("one light comes on at the first", 7000, 7000, 8000, 1, SHIFT,
+	    1);
+	lit("one light below the first", 6000, 7000, 8000, 1, SHIFT, 0);
 
 	/* Anything the wire can carry, with no overflow and no division by 0. */
-	lit("the widest values", UINT32_MAX - 1, 0, UINT32_MAX, 5, 4);
+	lit("the widest values", UINT32_MAX - 1, 0, UINT32_MAX, 5, BAR, 4);
+	lit("the widest values, shift", UINT32_MAX - 1, 0, UINT32_MAX, 5,
+	    SHIFT, 4);
 }
 
 /* Every value through every rule, for a crash or a count above n. */
@@ -217,7 +235,8 @@ test_lit_never_exceeds(void)
 	for (n = 0; n <= 8; n++) {
 		struct t150_revs r = { v[a], v[b], v[c] };
 
-		if (t150_revs_lit(&r, n) > n) {
+		if (t150_revs_lit(&r, n, BAR) > n ||
+		    t150_revs_lit(&r, n, SHIFT) > n) {
 			fail("more lights than the wheel has");
 			return;
 		}

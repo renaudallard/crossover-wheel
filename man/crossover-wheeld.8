@@ -11,7 +11,9 @@
 .Op Fl e Ar endpoint
 .Op Fl g Ar ms
 .Op Fl E
+.Op Fl l Cm bar | shift
 .Op Fl r Ar degrees
+.Op Fl s Ar strength
 .Op Fl t
 .Op Fl w
 .Sh DESCRIPTION
@@ -157,6 +159,15 @@ watchdog rather than this is what makes it safe.
 It composes with the emitter rather than replacing it: the emitter bounds how
 often a pass runs and this bounds how long one takes, so a large gap lengthens
 a pass and therefore the interval between watchdog evaluations.
+.It Fl l Cm bar | shift
+How a G923's or a G29's rev lights fill, see
+.Sx REV LIGHTS .
+.Cm bar ,
+the default, runs from half the redline to the redline whatever the game
+says.
+.Cm shift
+starts at the game's own first shift light, or at 85% of the redline for a
+game that names none, so the strip stays dark until a shift is near.
 .It Fl n
 Drive nothing. Print every packet that would have gone to the wheel instead,
 in the form
@@ -231,6 +242,18 @@ one that arrives and is unwelcome.
 .Xr t150ctl 1
 sets the same thing by hand, which is the way to try a number before putting
 it in a startup line.
+.It Fl s Ar strength
+The overall strength, 0 to 10000, full by default. It scales the device gain
+a game asks for, so a game that sets its own strength keeps it in proportion:
+at 5000 a game's full gain is half, and its half a quarter. A T150 is sent the
+product as its gain; a G923 or a G29, whose gain the daemon applies, has every
+force it renders scaled by it. The daemon does not scale the centring spring
+of
+.Fl a ;
+whether a T150's own gain also weakens its spring has not been measured. Under
+.Fl v
+a strength below full is logged whenever the daemon states the gain to a wheel
+for a client, on its hello and after a re-acquire.
 .It Fl t
 Re-send all three of an effect's packets whenever any one of them changes,
 which is what builds before this one did. The default sends only the packet
@@ -579,7 +602,9 @@ for
 so the strength a driver feels is the one the game's settings ask for. A game
 that wants less says so and
 .Xr t150ctl 1
-overrides it by hand.
+overrides it by hand. Whatever gain is stated,
+.Fl s
+scales it: full is full times the strength.
 .Pp
 After that it is the gain the client last asked for that is restored, not full
 scale, whenever the wheel is re-acquired while the client is connected, and
@@ -616,10 +641,12 @@ proxy reads the engine's revs where a game leaves them and sends them as
 .Dv T150_OP_REVS :
 the revs, the revs at which the first light comes on, and the redline.
 .Nm
-lights the first at the first, one more at each quarter of the way to the
-redline, and all five at it. A game that names no first light, which Assetto
-Corsa does not, has the strip start at half the redline. A redline of zero is
-dark.
+lights the first where the strip starts, one more at each quarter of the way
+to the redline, and all five at it. Where it starts is
+.Fl l :
+half the redline for a bar, the default, and for shift lights the game's own
+first light, or 85% of the redline for a game that names none, which Assetto
+Corsa does not. A redline of zero is dark.
 .Pp
 The strip is written only when the number lit changes, and again after the
 wheel has been re-acquired or has refused a write of it, since what it shows
@@ -808,7 +835,8 @@ The port and token, removed on exit.
 The login agent the application writes when
 .Em Start at login
 is switched on. It names this daemon inside the application's own bundle,
-carries the rotation and the spring on its command line, has
+carries the rotation, the spring, and the strength and rev lights when they
+are not the defaults, on its command line, has
 .Li KeepAlive
 so a daemon that dies is replaced, and sends both output streams to the log
 below. One written before the rename, as

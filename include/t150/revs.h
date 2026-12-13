@@ -64,7 +64,21 @@ int	t150_revs_from_ac(const uint8_t *physics, size_t plen,
 	    const uint8_t *statics, size_t slen, struct t150_revs *out,
 	    int32_t *packet);
 
+/*
+ * How the strip fills. A bar runs from half the redline to the redline,
+ * whatever the game says. Shift lights start at the game's own first light,
+ * or at T150_REVS_SHIFT_START of the redline for a game that names none, so
+ * the strip stays dark until a shift is near.
+ */
+enum t150_revs_style {
+	T150_REVS_BAR = 0,
+	T150_REVS_SHIFT
+};
+
+#define T150_REVS_SHIFT_START	85u	/* percent of the redline */
+
 /* How many of n lights the revs light, filling from the first. */
-unsigned int t150_revs_lit(const struct t150_revs *r, unsigned int n);
+unsigned int t150_revs_lit(const struct t150_revs *r, unsigned int n,
+	    enum t150_revs_style style);
 
 #endif /* T150_REVS_H */

@@ -3838,11 +3838,13 @@ force.
   and moved its redline, and is not read from shared memory here: its
   Escape is.
 - **What the daemon makes of them, chosen without hardware.** The first
-  LED at the first light, one more at each quarter of the way to the
-  redline and all five at it, with no flashing. With no first light, which
-  is every Assetto Corsa reading, the strip starts at half the redline,
-  which keeps an idling engine dark; that number is a choice, not anything
-  a game or Logitech publishes.
+  LED where the strip starts, one more at each quarter of the way to the
+  redline and all five at it, with no flashing. Where it starts is `-l`: a
+  bar, the default, from half the redline whatever the game says, which
+  keeps an idling engine dark; shift lights from the game's own first
+  light, or from 85% of the redline with no first light, which is every
+  Assetto Corsa reading. Both numbers are choices, not anything a game or
+  Logitech publishes.
 - **How the proxy reads them, chosen without hardware.** On a thread of
   its own, started only for a G923 or a G29, every 20 ms, preferring an
   Escape seen in the last half second, and taking the shared memory as

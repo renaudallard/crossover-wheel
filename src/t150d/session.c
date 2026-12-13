@@ -112,6 +112,20 @@ apply_gain(int32_t v, uint32_t gain)
 	return (int32_t)(((int64_t)v * (int32_t)gain) / T150_DI_MAX);
 }
 
+/*
+ * The gain the wheel is given: the game's, scaled by -s. Both are 0 to
+ * 10000, so the product fits in 32 bits, and a game's gain above full is
+ * taken as full, as it is everywhere else here.
+ */
+static uint32_t
+wheel_gain(const struct t150_session *s, uint32_t gain)
+{
+	if (gain > (uint32_t)T150_DI_MAX)
+		gain = (uint32_t)T150_DI_MAX;
+
+	return gain * s->strength / (uint32_t)T150_DI_MAX;
+}
+
 static void
 scale_effect(struct t150_effect *ef)
 {
@@ -265,8 +279,8 @@ mix_pass(struct t150_session *s)
 	size_t i, n, w;
 
 	n = mix_inputs(s, ef, fx);
-	w = t150_mix_pass(&s->mix, fx, n, s->gain, s->clock_ms, out,
-	    T150_MIX_SLOTS);
+	w = t150_mix_pass(&s->mix, fx, n, wheel_gain(s, s->gain), s->clock_ms,
+	    out, T150_MIX_SLOTS);
 	s->next_mix_ms = s->clock_ms + T150_MIX_PERIOD_MS;
 
 	/*
@@ -481,6 +495,7 @@ t150_session_init(struct t150_session *s, struct t150_backend *be,
 	s->leds_lost = atomic_load(&be->leds_lost);
 	s->wheel = be->wheel;
 	s->gain = T150_DI_MAX;
+	s->strength = T150_DI_MAX;
 	/* Nothing rendered yet, so nothing that will change. */
 	s->mix_due_ms = UINT64_MAX;
 	if (token != NULL) {
@@ -997,6 +1012,9 @@ t150_session_inherit_debts(struct t150_session *to,
  * honest starting point: it means do not attenuate, and it leaves the
  * strength where the game's own settings put it.
  *
+ * What the wheel is given is that gain scaled by -s, the person's own
+ * strength, see wheel_gain: full by default, which leaves it as it is.
+ *
  * It is the gain the client last asked for that goes back, not the literal
  * full scale this used to send. The proxy sends DIPROP_FFGAIN when the game
  * sets it and again only after a reconnect or an error answered to it, so
@@ -1039,16 +1057,22 @@ session_apply_settings(struct t150_session *s)
 		s->mix_owed = 1;
 		if (s->verbose)
 			daemon_log("device gain set to %u of %u: "
-			    "applied by the daemon\n", s->gain,
+			    "applied by the daemon\n", wheel_gain(s, s->gain),
 			    (unsigned)T150_DI_MAX);
-	} else if ((n = s->be->wheel->gain(seq, T150_SEQ_MAX, s->gain)) > 0) {
+	} else if ((n = s->be->wheel->gain(seq, T150_SEQ_MAX,
+	    wheel_gain(s, s->gain))) > 0) {
 		int r = emit_seq(s, seq, n);
 
 		if (s->verbose)
 			daemon_log("device gain set to %u of %u: "
-			    "%s\n", s->gain, (unsigned)T150_DI_MAX,
+			    "%s\n", wheel_gain(s, s->gain),
+			    (unsigned)T150_DI_MAX,
 			    r == 0 ? "sent" : "the write failed");
 	}
+	/* Said when it is not full, since it is not the game's doing. */
+	if (s->verbose && s->strength < (uint32_t)T150_DI_MAX)
+		daemon_log("the game's gain of %u is scaled to a strength of "
+		    "%u, see -s\n", s->gain, s->strength);
 	/*
 	 * The centring spring goes back too, but only when the client chose
 	 * one: it set it once and has no reason to say it again, and a wheel
@@ -1633,8 +1657,8 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 
 	switch (op) {
 	case T150_OP_SET_GAIN:
-		if (wh->gain != NULL &&
-		    emit_seq(s, seq, wh->gain(seq, T150_SEQ_MAX, v)) != 0) {
+		if (wh->gain != NULL && emit_seq(s, seq, wh->gain(seq,
+		    T150_SEQ_MAX, wheel_gain(s, v))) != 0) {
 			reply_err(rep, T150_ERR_DEVICE_IO);
 			return;
 		}
@@ -1799,7 +1823,8 @@ do_revs(struct t150_session *s, const uint8_t *payload, size_t len,
 		    "rev lights\n");
 	s->leds_said |= LEDS_SAID_REVS;
 
-	leds_set(s, t150_revs_lit(&r, wh->leds_count));
+	leds_set(s, t150_revs_lit(&r, wh->leds_count,
+	    (enum t150_revs_style)s->leds_style));
 }
 
 static void

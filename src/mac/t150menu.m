@@ -485,6 +485,20 @@ static const struct known_wheel known_wheels[] = {
 	ac.submenu = [self buildAutocentreMenu];
 	[m addItem:ac];
 
+	/*
+	 * And two the daemon keeps rather than the wheel, which Logitech's
+	 * software has: the overall strength, and how the rev lights fill.
+	 */
+	NSMenuItem *st = [[NSMenuItem alloc] initWithTitle:@"Strength"
+	    action:NULL keyEquivalent:@""];
+	st.submenu = [self buildStrengthMenu];
+	[m addItem:st];
+
+	NSMenuItem *rl = [[NSMenuItem alloc] initWithTitle:@"Rev lights"
+	    action:NULL keyEquivalent:@""];
+	rl.submenu = [self buildRevLightsMenu];
+	[m addItem:rl];
+
 	[m addItem:[NSMenuItem separatorItem]];
 
 	self.proxyItem = [[NSMenuItem alloc] initWithTitle:@""
@@ -1020,6 +1034,107 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 }
 
 /*
+ * The overall strength, which scales whatever the game asks for, in the
+ * daemon's 0 to 10000. Not below 30%: the point is to take the edge off a
+ * strong wheel, and a game's own setting goes lower if wanted. Nothing stored
+ * is full, as is 0, which is never stored.
+ */
+static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
+    3000 };
+
+- (int)storedStrength
+{
+	NSInteger v = [[NSUserDefaults standardUserDefaults]
+	    integerForKey:@"strength"];
+
+	return v > 0 && v <= 10000 ? (int)v : 10000;
+}
+
+/* 0 a bar, 1 shift lights, as the daemon's -l. */
+- (int)storedRevLights
+{
+	return [[NSUserDefaults standardUserDefaults]
+	    integerForKey:@"revLights"] == 1 ? 1 : 0;
+}
+
+- (NSMenu *)buildStrengthMenu
+{
+	NSMenu *sub = [[NSMenu alloc] init];
+	unsigned i;
+
+	for (i = 0; i < sizeof(strengths) / sizeof(strengths[0]); i++) {
+		NSString *title = [NSString stringWithFormat:@"%d%%%@",
+		    strengths[i] / 100, i == 0 ? @", as the game sets it" : @""];
+		NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:title
+		    action:@selector(pickStrength:) keyEquivalent:@""];
+
+		it.target = self;
+		it.tag = strengths[i];
+		it.state = [self storedStrength] == strengths[i] ?
+		    NSControlStateValueOn : NSControlStateValueOff;
+		[sub addItem:it];
+	}
+
+	NSMenuItem *note = [[NSMenuItem alloc] initWithTitle:
+	    @"Of the strength the game asks for" action:NULL
+	    keyEquivalent:@""];
+	note.enabled = NO;
+	[sub addItem:[NSMenuItem separatorItem]];
+	[sub addItem:note];
+
+	return sub;
+}
+
+- (NSMenu *)buildRevLightsMenu
+{
+	NSMenu *sub = [[NSMenu alloc] init];
+	static NSString * const names[] = { @"Bar, from half the redline",
+	    @"Shift lights, near the redline" };
+	unsigned i;
+
+	for (i = 0; i < 2; i++) {
+		NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:names[i]
+		    action:@selector(pickRevLights:) keyEquivalent:@""];
+
+		it.target = self;
+		it.tag = (NSInteger)i;
+		it.state = [self storedRevLights] == (int)i ?
+		    NSControlStateValueOn : NSControlStateValueOff;
+		[sub addItem:it];
+	}
+
+	NSMenuItem *note = [[NSMenuItem alloc] initWithTitle:
+	    @"On a G923 or a G29" action:NULL keyEquivalent:@""];
+	note.enabled = NO;
+	[sub addItem:[NSMenuItem separatorItem]];
+	[sub addItem:note];
+
+	return sub;
+}
+
+/*
+ * Neither is the wheel's to keep, so there is no t150ctl to run: the daemon
+ * applies both, and takes them when it is restarted.
+ */
+- (void)pickStrength:(NSMenuItem *)sender
+{
+	[[NSUserDefaults standardUserDefaults] setInteger:sender.tag
+	    forKey:@"strength"];
+	[self daemonSettingsChanged];
+	[self tick:sender.menu tag:sender.tag];
+	[self refresh];
+}
+
+- (void)pickRevLights:(NSMenuItem *)sender
+{
+	[[NSUserDefaults standardUserDefaults] setInteger:sender.tag
+	    forKey:@"revLights"];
+	[self daemonSettingsChanged];
+	[self tick:sender.menu tag:sender.tag];
+	[self refresh];
+}
+
+/*
  * t150ctl, from this bundle, so what runs matches what shipped, told which
  * wheel by its ids: the one firstWheel finds, which is the one the rows were
  * offered for. Left to its own search it would also take the first it finds,
@@ -1160,6 +1275,15 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 	if (spring > 0)
 		[args addObjectsFromArray:@[ @"-a",
 		    [NSString stringWithFormat:@"%d", spring] ]];
+	/*
+	 * Only when not the default, so a login item written before these
+	 * existed still matches and is not restarted for nothing.
+	 */
+	if ([self storedStrength] < 10000)
+		[args addObjectsFromArray:@[ @"-s", [NSString
+		    stringWithFormat:@"%d", [self storedStrength]] ]];
+	if ([self storedRevLights] == 1)
+		[args addObjectsFromArray:@[ @"-l", @"shift" ]];
 
 	return args;
 }

@@ -5351,10 +5351,10 @@ test_g923_rev_lights(void)
 	g_hello(0);
 
 	revs_on(&gsess, 7500, 7000, 8000, 1);
-	expect_log("half way to the redline lights three",
-	    "write 7: f8 12 07 00 00 00 00\n");
+	expect_log("7500 of 8000 lights four in a bar from half the redline",
+	    "write 7: f8 12 0f 00 00 00 00\n");
 	revs_on(&gsess, 7600, 7000, 8000, 2);
-	expect_log("revs that light the same three write nothing", "");
+	expect_log("revs that light the same four write nothing", "");
 	revs_on(&gsess, 8100, 7000, 8000, 3);
 	expect_log("past the redline lights all five",
 	    "write 7: f8 12 1f 00 00 00 00\n");
@@ -5506,7 +5506,7 @@ test_g923_rev_lights_after_a_replug_and_a_loss(void)
 	drain_log();
 	revs_on(&gsess, 7500, 7000, 8000, 3);
 	expect_log("a replugged wheel is told its lights again",
-	    "write 7: f8 12 07 00 00 00 00\n");
+	    "write 7: f8 12 0f 00 00 00 00\n");
 
 	atomic_fetch_add(&gbe.lost, 1);
 	(void)t150_session_tick(&gsess, 4);
@@ -5521,7 +5521,7 @@ test_g923_rev_lights_after_a_replug_and_a_loss(void)
 	expect_log("and not written again at once", "");
 	revs_on(&gsess, 7500, 7000, 8000, 6 + T150_LEDS_RETRY_MS);
 	expect_log("but once the wait is over",
-	    "write 7: f8 12 07 00 00 00 00\n");
+	    "write 7: f8 12 0f 00 00 00 00\n");
 }
 
 /*
@@ -5580,7 +5580,7 @@ test_g923_refused_rev_lights(void)
 	(void)t150_session_tick(&gsess, 2 + T150_LEDS_RETRY_MS);
 	revs_on(&gsess, 7500, 7000, 8000, 3 + T150_LEDS_RETRY_MS);
 	expect_log("an overtaken off is not written",
-	    "write 7: f8 12 07 00 00 00 00\n");
+	    "write 7: f8 12 0f 00 00 00 00\n");
 
 	/* A shutdown inside the wait still turns the strip off. */
 	g_reset();
@@ -5661,6 +5661,62 @@ test_g923_owed_dark_strip(void)
 	(void)t150_session_tick(&fresh, 5 + 2 * T150_LEDS_RETRY_MS);
 	if (!log_contains("write 7: f8 12 00 00 00 00 00\n"))
 		fail("a second refused off was never repaid");
+}
+
+/*
+ * Shift lights start at the game's own first light, or near the top when it
+ * names none, and the bar ignores the game's.
+ */
+static void
+test_g923_rev_light_styles(void)
+{
+	g_reset();
+	g_hello(0);
+	gsess.leds_style = T150_REVS_SHIFT;
+	revs_on(&gsess, 7500, 7000, 8000, 1);
+	expect_log("shift lights from the game's first: three",
+	    "write 7: f8 12 07 00 00 00 00\n");
+	revs_on(&gsess, 6000, 0, 8000, 2);
+	expect_log("shift lights with no first are dark at 75%",
+	    "write 7: f8 12 00 00 00 00 00\n");
+	revs_on(&gsess, 6800, 0, 8000, 3);
+	expect_log("and light one at 85%",
+	    "write 7: f8 12 01 00 00 00 00\n");
+}
+
+/*
+ * -s scales whatever gain the game asked for: the T150 is sent the product,
+ * and the G923's mixer renders at it.
+ */
+static void
+test_strength_scales_the_gain(void)
+{
+	struct t150_effect ef;
+	uint8_t p[4];
+
+	reset_session();
+	sess.strength = 5000;
+	frame(T150_OP_HELLO, (const uint8_t *)TOKEN, T150_TOKEN_LEN, 0,
+	    T150_OP_OK, T150_ERR_NONE);
+	expect_log("half strength sends a T150 half its gain",
+	    "write 2: 42 04\n"
+	    "write 2: 43 40\n");
+	put_u32(p, 5000);
+	frame(T150_OP_SET_GAIN, p, 4, 1, T150_OP_OK, T150_ERR_NONE);
+	expect_log("and a quarter for a game's half",
+	    "write 2: 43 20\n");
+	t150_session_end(&sess, "the client went");
+	drain_log();
+
+	/* 5000 at half strength on a G923 is 0x80 + 32. */
+	g_reset();
+	gsess.strength = 5000;
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	g_upload(&ef, 1);
+	g_start(0, 10);
+	expect_log("half strength halves a G923's constant",
+	    "write 7: 11 00 a0 00 00 00 00\n");
 }
 
 /* A T150 has no lights: the revs are taken and nothing is written. */
@@ -5811,6 +5867,8 @@ main(void)
 	test_g923_refused_rev_lights();
 	test_g923_owed_dark_strip();
 	test_t150_takes_revs_and_writes_nothing();
+	test_g923_rev_light_styles();
+	test_strength_scales_the_gain();
 	test_g29_is_driven_like_a_g923();
 	test_g29_is_told_by_its_release();
 	test_a_range_outside_the_bounds_is_refused();

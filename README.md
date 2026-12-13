@@ -312,6 +312,22 @@ is also what the wheel returns to whenever a game lets go, rather than being
 released outright: that used to undo the setting on the first game that
 exited, so it survived one game at most.
 
+**Two more settings are the daemon's own** rather than the wheel's, the ones
+Logitech's software has besides those two:
+
+- **Strength** scales the strength the game asks for, from 100%, which
+  leaves it as the game sets it, down to 30%. A game with its own strength
+  setting keeps it in proportion. The daemon does not scale the centring
+  spring; whether a T150's own gain also weakens its spring has not been
+  measured.
+- **Rev lights**, on a G923 or a G29: *Bar* fills the strip from half the
+  redline to the redline, and *Shift lights* keeps it dark until the game's
+  own first shift light, or 85% of the redline for a game that names none.
+  Which games light them is under [Scope](#scope).
+
+Neither is sent to the wheel by hand, so changing one during a game takes
+effect the next time the daemon is restarted.
+
 **Made a new bottle since?** *Install into a bottle…* in that menu puts the
 proxy into it, and that is the only thing the application ever installs. The
 list is re-read every time it opens, so a bottle made five minutes ago is in
@@ -795,7 +811,8 @@ discovering it was not wanted. Give each one its own `-e` to run two on
 purpose.
 
 `crossover-wheel.app` starts and stops the same daemon from the menu bar, with
-`-v -w` and whatever the Rotation and Centring spring rows are set to, and
+`-v -w` and whatever the Rotation, Centring spring, Strength and Rev lights
+rows are set to, and
 shows what it knows as an icon. The two halves of that come from different
 places: whether the wheel is there it finds out itself, by the same IOKit
 lookup `t150boot` uses, on its own timer; whether a program has it is read
@@ -855,7 +872,8 @@ whatever the wheel powered up with or whatever the last process left behind.
 Full means do not attenuate, which is also DirectInput's own default, so the
 strength ends up where the game's settings put it. A game that wants less
 says so with `DIPROP_FFGAIN`, and on a T150 `t150ctl gain` still overrides it
-by hand.
+by hand. The menu's *Strength*, the daemon's `-s`, scales whatever the game
+asks for, full included.
 Once a game has asked, that is the value put back whenever the wheel is
 re-acquired: the proxy sends `DIPROP_FFGAIN` when the game sets it and again
 only after it has had to reconnect or was answered an error, so restoring full
@@ -1323,7 +1341,8 @@ No G29 has been near this either: PROBES.md has its first session too
 
 Both have five rev lights, which DirectInput has no call for, so the proxy
 reads the engine's revs where a game leaves them and the daemon lights the
-strip from the first shift light to the redline. Two places are read: the
+strip as they climb to the redline, as a bar or as shift lights (the menu's
+*Rev lights*). Two places are read: the
 `Escape` a game sends on the wheel's device for Logitech's driver, which
 another project measured Assetto Corsa EVO sending on another Logitech wheel,
 and the shared memory Assetto Corsa and Competizione publish. A game that

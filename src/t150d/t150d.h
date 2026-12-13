@@ -493,6 +493,15 @@ struct t150_session {
 	 */
 	uint32_t		 gain;
 	/*
+	 * And -s, the person's own strength over it, in the same 0 to 10000:
+	 * what the wheel is given is the game's gain scaled by this, so a
+	 * game that sets its own strength keeps it in proportion. Full by
+	 * default, which leaves the game's gain as it is.
+	 */
+	uint32_t		 strength;
+	/* -l, how the rev lights fill: a bar or shift lights. */
+	uint8_t			 leds_style;
+	/*
 	 * The centring spring, in the same 0 to 10000.
 	 *
 	 * These are two different questions and so they are two fields.
