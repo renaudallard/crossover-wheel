@@ -64,6 +64,23 @@
 static volatile sig_atomic_t quit;
 /* SIGUSR1: read -c's settings file again. */
 static volatile sig_atomic_t reload;
+/*
+ * A pipe each signal handler writes a byte into, which the loop polls, so a
+ * signal wakes it at once. Without it a signal taken by the writer thread, or
+ * one landing between the loop's look at the flags and its poll, waited for
+ * the next wake, which can be the watchdog's half second.
+ */
+static int wake[2] = { -1, -1 };
+
+static void
+wake_loop(void)
+{
+	int e = errno;
+
+	if (wake[1] != -1)
+		(void)write(wake[1], "", 1);
+	errno = e;
+}
 
 /*
  * The wheels this daemon drives, in order of preference: the backend takes
@@ -114,6 +131,7 @@ on_signal(int sig)
 {
 	(void)sig;
 	quit = 1;
+	wake_loop();
 }
 
 static void
@@ -121,6 +139,7 @@ on_reload(int sig)
 {
 	(void)sig;
 	reload = 1;
+	wake_loop();
 }
 
 static uint64_t
@@ -863,7 +882,7 @@ main(int argc, char *argv[])
 	struct stat epstat;
 	struct t150_backend be;
 	struct t150_session sess, psess, fresh;
-	struct pollfd pfd[3];
+	struct pollfd pfd[4];
 	const char *epopt = NULL, *home, *settings = NULL;
 	uint8_t rx[RXBUF], prx[RXBUF];
 	uint64_t pend_deadline = 0, accept_cool_ms = 0;
@@ -941,6 +960,18 @@ main(int argc, char *argv[])
 	}
 	if (optind != argc)
 		usage();
+
+	/*
+	 * The wake pipe, before any handler that writes into it. Both ends
+	 * do not block: a handler must never wait, and a full pipe already
+	 * says what one more byte would.
+	 */
+	if (pipe(wake) == -1 ||
+	    fcntl(wake[0], F_SETFL, O_NONBLOCK) == -1 ||
+	    fcntl(wake[1], F_SETFL, O_NONBLOCK) == -1 ||
+	    fcntl(wake[0], F_SETFD, FD_CLOEXEC) == -1 ||
+	    fcntl(wake[1], F_SETFD, FD_CLOEXEC) == -1)
+		err(1, "cannot make the wake pipe");
 
 	/*
 	 * First of all, before the backend's first acquire, since a reload
@@ -1095,8 +1126,12 @@ main(int argc, char *argv[])
 			be.tick(be.priv, now_ms());
 
 		wait_ms = t150_session_tick(&sess, now_ms());
-		int nfd = 0, n, ilisten, iclient = -1, ipend = -1;
+		int nfd = 0, n, ilisten, iclient = -1, ipend = -1, iwake;
 
+		iwake = nfd;
+		pfd[nfd].fd = wake[0];
+		pfd[nfd].events = POLLIN;
+		nfd++;
 		ilisten = -1;
 		if (now_ms() >= accept_cool_ms) {
 			ilisten = nfd;
@@ -1146,6 +1181,15 @@ main(int argc, char *argv[])
 			warn("poll");
 			rc = 1;
 			break;
+		}
+
+		/* Emptied; the flags it woke us for are read at the top. */
+		if (n > 0 && (pfd[iwake].revents & POLLIN)) {
+			char drain[64];
+
+			while (read(wake[0], drain, sizeof(drain)) > 0)
+				;
+			continue;
 		}
 
 		/* A newcomer that never proves the token does not linger. */
