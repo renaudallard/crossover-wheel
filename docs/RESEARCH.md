@@ -3851,8 +3851,12 @@ force.
   its own, started only for a G923 or a G29, every 20 ms, preferring an
   Escape seen in the last half second, and taking the shared memory as
   stale once its packet counter has not moved for half a second, which a
-  paused game also does. It says the revs to the daemon when they change
-  and once a second regardless, so a wheel that lost them gets them back.
+  paused game also does. It says the revs to the daemon when they have
+  moved by a 256th of the redline, no more often than every 40 ms, and once
+  a second regardless, so a wheel that lost them gets them back. The revs
+  share the game's connection and its lock, and a strip of five has no use
+  for every rpm; a bar's lights come on at whole eighths of the redline,
+  which are steps, so none comes on late.
 
 > mescon `docs/DINPUT_ESCAPE.md:20` (RS50 in AC EVO, 2026-08-11), `:58-83`
 > (the escape, its rate, the dash checks, sent with no SDK loaded, and

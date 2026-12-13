@@ -39,6 +39,16 @@
 #define FRESH_MS	500
 /* Said again this often unchanged, so a wheel that lost them gets them. */
 #define RESEND_MS	1000
+/*
+ * And no more often than this when they move, in steps of a REVS_STEPS-th
+ * of the redline. The revs share the game's connection and its lock, so
+ * every one said is a round trip a game call may wait behind, and a strip
+ * of five lights has no use for each rpm. A bar's lights come on at whole
+ * eighths of the redline, which are steps too, so none comes on late; shift
+ * lights may, by up to one step.
+ */
+#define SEND_MS		40
+#define REVS_STEPS	256u
 /* A shared memory block not there is looked for this often. */
 #define OPEN_MS		1000
 /* And one that stopped moving is let go after this, for the next session. */
@@ -251,6 +261,24 @@ ac_revs(struct ac_shm *a, ULONGLONG now, struct t150_revs *out)
 	return 0;
 }
 
+/* Which step of its redline an engine is at, 0 for no engine. */
+static uint64_t
+revs_step(const struct t150_revs *r)
+{
+	if (r->redline == 0)
+		return 0;
+
+	return (uint64_t)r->rpm * REVS_STEPS / r->redline;
+}
+
+/* Whether the revs have moved enough to be worth saying. */
+static int
+revs_moved(const struct t150_revs *a, const struct t150_revs *b)
+{
+	return a->first != b->first || a->redline != b->redline ||
+	    revs_step(a) != revs_step(b);
+}
+
 static DWORD WINAPI
 leds_main(LPVOID arg)
 {
@@ -285,9 +313,17 @@ leds_main(LPVOID arg)
 		}
 		ever = 1;
 
-		if (gen == last_gen && memcmp(&r, &last, sizeof(r)) == 0 &&
-		    now - last_ms < RESEND_MS)
-			continue;
+		/*
+		 * The same connection: said when they have moved a step and
+		 * SEND_MS has passed, or once a second regardless. A new one
+		 * is told at once.
+		 */
+		if (gen == last_gen) {
+			if (now - last_ms < SEND_MS)
+				continue;
+			if (!revs_moved(&r, &last) && now - last_ms < RESEND_MS)
+				continue;
+		}
 
 		if (t150_proto_pack_revs(payload, sizeof(payload), &r) == 0)
 			continue;

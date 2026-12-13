@@ -373,9 +373,10 @@ test_assetto_corsa(void)
 	if (nsent != n + 1 || last()->rpm != 6000 || last()->redline != 8000 ||
 	    last()->first != 0)
 		fail("Assetto Corsa's revs were not said once it moved");
+	/* Two wakes from here on: no more often than every 40 ms. */
 	put_u32(phys, 9);
 	put_u32(phys + 20, 7000);
-	run(1);
+	run(2);
 	if (last()->rpm != 7000)
 		fail("Assetto Corsa's revs were not followed");
 
@@ -384,19 +385,19 @@ test_assetto_corsa(void)
 	 * revs at all, rather than whatever was in the buffer.
 	 */
 	stat_[2] = 0;
-	run(1);
+	run(2);
 	if (last()->redline != 0)
 		fail("a block that no longer reads still gave revs");
 	stat_[2] = '.';
 	put_u32(phys, 99);
-	run(1);
+	run(2);
 	if (last()->rpm != 7000)
 		fail("a block that reads again was not followed");
 
 	/* An escape wins while it is fresh, and the blocks after it. */
 	put_u32(phys, 10);
 	escape(3000, 2000, 4000);
-	run(1);
+	run(2);
 	if (last()->rpm != 3000 || last()->redline != 4000)
 		fail("a fresh escape did not win over the shared memory");
 	for (i = 0; i < 30; i++) {
@@ -476,12 +477,20 @@ test_connection(void)
 	if (nsent != n + 1)
 		fail("a reconnected daemon was not told the revs at once");
 
-	/* Revs moving every wake are said every wake, no more often. */
+	/*
+	 * Revs moving a step every wake are said every other wake, 40 ms, and
+	 * revs creeping by one rpm a wake once a step, a 256th of the redline.
+	 */
 	n = nsent;
-	for (int i = 0; i < 500; i++)
-		hold((float)(3000 + i), 2000, 9000, 1);
-	if (nsent - n != 500)
-		fail("revs moving every wake were not said every wake");
+	for (int i = 0; i < 200; i++)
+		hold((float)(3000 + 100 * i), 2000, 30000, 1);
+	if (nsent - n < 95 || nsent - n > 101)
+		fail("revs moving fast were not said every 40 ms");
+	n = nsent;
+	for (int i = 0; i < 512; i++)
+		hold((float)(4000 + i), 2000, 9000, 1);
+	if (nsent - n < 12 || nsent - n > 17)
+		fail("revs creeping by one rpm were not said once a step");
 }
 
 int
