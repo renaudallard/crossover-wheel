@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "t150/encode.h"
+#include "t150/revs.h"
 #include "t150/t150.h"
 #include "t150d.h"
 
@@ -477,6 +478,7 @@ t150_session_init(struct t150_session *s, struct t150_backend *be,
 	 */
 	s->epoch = atomic_load(&be->epoch);
 	s->lost = atomic_load(&be->lost);
+	s->leds_lost = atomic_load(&be->leds_lost);
 	s->wheel = be->wheel;
 	s->gain = T150_DI_MAX;
 	/* Nothing rendered yet, so nothing that will change. */
@@ -530,6 +532,63 @@ emit_autocenter(struct t150_session *s, uint32_t force)
 			r = -1;
 
 	return r;
+}
+
+/* What leds_said has told the log. */
+#define LEDS_SAID_REVS		0x01	/* the game is sending its revs */
+#define LEDS_SAID_NONE		0x02	/* and this wheel has no lights */
+#define LEDS_SAID_REFUSED	0x04	/* a write of them was refused */
+
+/*
+ * Light the first lit of the wheel's rev lights, unless it is known to show
+ * that already: a game says its revs fifty times a second and the strip
+ * changes far less often. Written with the backend's own write rather than
+ * emit, because a light is not a force and must not arm the watchdog over a
+ * wheel that holds none.
+ *
+ * A refusal leaves the wheel's state unknown, so the next REVS is written
+ * whatever it says, but not before T150_LEDS_RETRY_MS: a wheel that refuses
+ * its lights would otherwise be asked at the rate of the revs. An off for a
+ * session that lit any is owed until it lands, and the tick asks again,
+ * because once the client has gone no revs will come to do it.
+ */
+static void
+leds_set(struct t150_session *s, unsigned int lit)
+{
+	const struct t150_wheel *wh = s->be->wheel;
+	struct t150_wire seq[T150_SEQ_MAX];
+	size_t i, n;
+	int r = 0;
+
+	if (wh->leds == NULL || (s->leds_known && s->leds_lit == lit))
+		return;
+
+	/* A strip to light is what is owed now, not the off before it. */
+	if (lit != 0) {
+		s->leds_used = s->leds_lit_here = 1;
+		s->leds_off_owed = 0;
+	} else if (s->leds_used)
+		s->leds_off_owed = 1;
+	if (s->clock_ms < s->leds_retry_ms)
+		return;
+	n = wh->leds(seq, T150_SEQ_MAX, lit);
+	if (n == 0)
+		r = -1;
+	for (i = 0; i < n && r == 0; i++)
+		if (s->be->write(s->be->priv, seq[i].buf, seq[i].len) != 0)
+			r = -1;
+
+	if (r == 0) {
+		s->leds_lit = (uint8_t)lit;
+		s->leds_known = 1;
+		s->leds_off_owed = 0;
+		return;
+	}
+	s->leds_known = 0;
+	s->leds_retry_ms = s->clock_ms + T150_LEDS_RETRY_MS;
+	if (s->verbose && !(s->leds_said & LEDS_SAID_REFUSED))
+		daemon_log("the wheel refused its rev lights\n");
+	s->leds_said |= LEDS_SAID_REFUSED;
 }
 
 /*
@@ -695,6 +754,15 @@ session_safe_state(struct t150_session *s, const char *why, int keep_intent)
 	s->spring_parked = keep_intent && s->client_set_autocenter;
 
 	/*
+	 * And the rev lights off, for a session that lit any: a game that has
+	 * gone leaves no engine, and the strip would otherwise hold its last
+	 * revs until somebody else lit it. A client the watchdog was wrong
+	 * about says its revs again within a second and gets them back.
+	 */
+	if (s->leds_used)
+		leds_set(s, 0);
+
+	/*
 	 * Disarming is what stops the watchdog evaluating, so it may only
 	 * happen once the wheel is actually safe. While a stop is still owed
 	 * the wheel may be holding a force, and staying armed is what brings
@@ -753,6 +821,11 @@ t150_session_end(struct t150_session *s, const char *why)
 void
 t150_session_shutdown(struct t150_session *s, const char *why)
 {
+	/*
+	 * The rev lights' off is not held back by an earlier refusal here:
+	 * nothing ticks after this, so it is the last write there will be.
+	 */
+	s->leds_retry_ms = 0;
 	session_release(s, why, 1);
 }
 
@@ -899,6 +972,19 @@ t150_session_inherit_debts(struct t150_session *to,
 	    from->lost != atomic_load(&from->be->lost))
 		to->settings_lost |= LOST_SPRING;
 	to->next_spring_ms = from->next_spring_ms;
+
+	/*
+	 * And a dark strip: an off that did not land, or one the writer may
+	 * have refused after taking it, which only the outgoing session's
+	 * count can say. The newcomer then owes the off itself, and its own
+	 * safe state turns the strip off as well.
+	 */
+	if (from->leds_off_owed || (from->leds_used &&
+	    from->leds_lost != atomic_load(&from->be->leds_lost))) {
+		to->leds_used = 1;
+		to->leds_off_owed = 1;
+	}
+	to->leds_retry_ms = from->leds_retry_ms;
 }
 
 /*
@@ -1677,6 +1763,45 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 	reply_ok(rep);
 }
 
+/*
+ * The engine's revs, for the rev lights. Answered OK on a wheel with none as
+ * well: the wheel can change under a connection, and a proxy told no would
+ * stop saying its revs to the one that has them. A write that fails is not
+ * the game's error either, since nothing the game does depends on a light,
+ * and leds_set leaves the next REVS to try again.
+ */
+static void
+do_revs(struct t150_session *s, const uint8_t *payload, size_t len,
+    struct t150_reply *rep)
+{
+	const struct t150_wheel *wh = s->be->wheel;
+	struct t150_revs r;
+
+	if (t150_proto_unpack_revs(payload, len, &r) != 0) {
+		reply_err(rep, T150_ERR_BAD_FRAME);
+		return;
+	}
+	reply_ok(rep);
+
+	/*
+	 * Said once for the session, so a report shows whether the game says
+	 * its revs at all: this is the only evidence of it the daemon has.
+	 */
+	if (wh->leds == NULL) {
+		if (s->verbose && !(s->leds_said & LEDS_SAID_NONE))
+			daemon_log("the game is sending its revs, and this "
+			    "wheel has no rev lights\n");
+		s->leds_said |= LEDS_SAID_NONE;
+		return;
+	}
+	if (s->verbose && !(s->leds_said & LEDS_SAID_REVS))
+		daemon_log("the game is sending its revs, lighting the "
+		    "rev lights\n");
+	s->leds_said |= LEDS_SAID_REVS;
+
+	leds_set(s, t150_revs_lit(&r, wh->leds_count));
+}
+
 static void
 do_reset(struct t150_session *s, struct t150_reply *rep)
 {
@@ -1855,7 +1980,13 @@ t150_session_frame(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		return 0;
 	}
 
-	if (op != T150_OP_KEEPALIVE && op != T150_OP_BYE) {
+	/*
+	 * Nor the revs, which any process in the bottle can read and say: a
+	 * launcher holding the wheel while the game publishes them must not
+	 * keep the game from taking it. See T150_OP_REVS.
+	 */
+	if (op != T150_OP_KEEPALIVE && op != T150_OP_BYE &&
+	    op != T150_OP_REVS) {
 		s->used = 1;
 		s->last_use_ms = now_ms;
 	}
@@ -1891,6 +2022,9 @@ t150_session_frame(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		break;
 	case T150_OP_KEEPALIVE:
 		reply_ok(rep);
+		break;
+	case T150_OP_REVS:
+		do_revs(s, payload, len, rep);
 		break;
 	default:
 		reply_err(rep, T150_ERR_UNSUPPORTED);
@@ -2009,6 +2143,9 @@ session_forget_wheel(struct t150_session *s)
 		if (s->hello || stops_owed(s))
 			s->mix_owed = 1;
 	}
+
+	/* What a wheel that has been away shows is not known. */
+	s->leds_known = 0;
 
 	for (i = 0; i < T150_SLOT_MAX; i++) {
 		memset(s->slots[i].sent, 0, sizeof(s->slots[i].sent));
@@ -2378,6 +2515,31 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	}
 
 	/*
+	 * A lights packet the backend dropped, which is only that: what the
+	 * strip shows is no longer known, and nothing else is touched. A
+	 * client that has lit the strip itself puts it right with its revs,
+	 * which an off owed and written on its behalf does not count as. Any
+	 * other session owes an off: with no client the off may be what was
+	 * lost, and a client that has lit nothing may be seeing the refusal
+	 * of the off the session before it sent on the way out, which lands
+	 * after the handover that would have carried it.
+	 */
+	if (s->leds_lost != atomic_load(&s->be->leds_lost)) {
+		s->leds_lost = atomic_load(&s->be->leds_lost);
+		s->leds_known = 0;
+		s->leds_retry_ms = now_ms + T150_LEDS_RETRY_MS;
+		if (!(s->hello && s->leds_lit_here)) {
+			s->leds_used = 1;
+			s->leds_off_owed = 1;
+		}
+		if (s->verbose && !(s->leds_said & LEDS_SAID_REFUSED))
+			daemon_log("the wheel refused its rev lights\n");
+		s->leds_said |= LEDS_SAID_REFUSED;
+	}
+	if (s->leds_off_owed)
+		leds_set(s, 0);
+
+	/*
 	 * What a displacing client's hello could not say yet: it proved its
 	 * token before the incumbent had been made safe, so its settings
 	 * waited for the caller to do that.
@@ -2579,6 +2741,10 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	    s->next_emit_ms > now_ms &&
 	    next > (unsigned int)(s->next_emit_ms - now_ms))
 		next = (unsigned int)(s->next_emit_ms - now_ms);
+	/* An owed off is tried again when its wait is over. */
+	if (s->leds_off_owed && s->leds_retry_ms > now_ms &&
+	    next > (unsigned int)(s->leds_retry_ms - now_ms))
+		next = (unsigned int)(s->leds_retry_ms - now_ms);
 	/*
 	 * The mixer's next change, but never before its period is up, and not
 	 * at all after a failed pass.

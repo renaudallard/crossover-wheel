@@ -3800,3 +3800,58 @@ from new-lg4ff and the G29's firmware; no G29 has been near any of it.
 > IOHIDFamily `IOHIDDeviceKeys.h` (`kIOHIDVersionNumberKey`); CrossOver
 > 26.3.0's winebus `bus_iohid.c:286` and `bus_xbox360.c:546-547`; SDL
 > 2.30.12 `SDL_iokitjoystick.c:475`.
+
+**G16. The rev lights: what lights them, and where the revs come from.**
+Both classic wheels take G7's `f8 12 MM`, and new-lg4ff names the five bits
+`RPM1` to `RPM5` from bit 0 up and fills its own level meter on them as 1,
+3, 7, 15 and 31, so the strip fills from bit 0. Read from code; no G923 or
+G29 has been near this. The hard part is the revs, because DirectInput has
+no call for a wheel's lights and so no game can say them the way it says a
+force.
+
+- **An Escape, measured in one game.** mescon's dinput8 proxy logged
+  Assetto Corsa EVO calling `IDirectInputDevice8::Escape` on an RS50 at 187
+  calls a second, command 0, twenty bytes: the block's size (20), a type
+  (always 1), then three floats, the engine's revs, the revs where the
+  dash's first shift light comes on and the redline, the last two checked
+  against the in-game dash. The game sends it with Logitech's SDK not loaded
+  at all, so it is the game's own call rather than anything the SDK makes.
+  On Windows DirectInput hands it to Logitech's force feedback driver; Wine
+  answers `DI_OK` and drops it. It reaches this project's proxy on every
+  call, since the proxy wraps the wheel's device. That EVO sends it to a
+  G923 or a G29 as it does to an RS50, and that any other title sends it,
+  is not measured anywhere; what Assetto Corsa and Competizione send is not
+  known either.
+- **Shared memory, for Assetto Corsa and Competizione.** Both publish
+  `Local\acpmf_physics` and `Local\acpmf_static`. `rpms` is the sixth field
+  of the first, at offset 20, after `packetId`, which counts physics steps.
+  `maxRpm` is at offset 412 of the second, behind two `wchar_t[15]`, two
+  ints, five `wchar_t[33]` and an int and two floats, packed to four, and is
+  where it is only if the game wrote 16-bit characters: so the block is
+  read only when it opens with two printable UTF-16 units, its version
+  string. `src/lib/revs.c` declares both structs and the compiler checks
+  the two offsets. The field order agrees in mescon's decoder and in the MIT
+  licensed mdjarv/assettocorsasharedmemory. That Competizione keeps the same
+  names and offsets is mescon's statement, not checked here against Kunos's
+  documentation for it. Neither names a first light. EVO renamed its blocks
+  and moved its redline, and is not read from shared memory here: its
+  Escape is.
+- **What the daemon makes of them, chosen without hardware.** The first
+  LED at the first light, one more at each quarter of the way to the
+  redline and all five at it, with no flashing. With no first light, which
+  is every Assetto Corsa reading, the strip starts at half the redline,
+  which keeps an idling engine dark; that number is a choice, not anything
+  a game or Logitech publishes.
+
+> mescon `docs/DINPUT_ESCAPE.md:20` (RS50 in AC EVO, 2026-08-11), `:58-83`
+> (the escape, its rate, the dash checks, sent with no SDK loaded, and
+> Wine's `DI_OK`), `:86-102` (Logitech's driver as its Windows destination),
+> `:397-415` (command 5, the range, on a G923 Xbox edition);
+> `tools/dinput8-escape-proxy.cpp:1510-1530` (the decode, command 0 and 20
+> bytes). mescon `crates/logi-tf-relay/src/assettocorsa.rs:84-92` (the
+> shared names for Competizione), `:95-108` and `:144` (the names and offsets),
+> `:168-176` (the UTF-16 guard), `:102` (EVO's renamed block). mdjarv
+> `Physics.cs:28-38` and `StaticInfo.cs:20-48` (the field order, `Pack = 4`
+> and `CharSet.Unicode`). new-lg4ff `hid-lg4ff.c:2044-2062`
+> (`lg4ff_set_leds`), `:936-960` (the level meter's fill), `:2143` (the
+> `RPM` names).

@@ -113,4 +113,6 @@ const struct t150_wheel t150_wheel_t150 = {
 	.input		= t150_input,
 	.gain		= t150_gain,
 	.range		= t150_range,
+	.leds_count	= 0,		/* it has no rev lights */
+	.leds		= NULL,
 };

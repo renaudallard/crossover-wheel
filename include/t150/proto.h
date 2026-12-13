@@ -29,6 +29,7 @@
 #include <stdint.h>
 
 #include "t150/effect.h"
+#include "t150/revs.h"
 
 #define T150_PROTO_MAGIC	0x54313530u	/* "T150" */
 #define T150_PROTO_VERSION	1u
@@ -55,6 +56,7 @@
  *   RESET            0
  *   KEEPALIVE        0
  *   STOP_ALL         0
+ *   REVS            12   uint32 rpm, first light rpm, redline
  *   OK               0
  *   ERROR            2   uint16 t150_proto_err
  *
@@ -82,6 +84,7 @@ enum t150_proto_op {
 	T150_OP_RESET,		/* stop everything, release every slot */
 	T150_OP_KEEPALIVE,	/* feeds the watchdog, see below */
 	T150_OP_STOP_ALL,	/* stop everything, keep every slot loaded */
+	T150_OP_REVS,		/* struct t150_revs, for the rev lights */
 
 	/* daemon to client */
 	T150_OP_OK = 128,
@@ -116,6 +119,23 @@ enum t150_proto_op {
  */
 #define T150_PROTO_EFFECT_LEN	59u
 
+/*
+ * REVS is the engine's revs as the game gave them, for a wheel with rev
+ * lights, sent by the proxy on a thread of its own and never on the game's.
+ * The daemon decides what they light, and answers OK on a wheel with no
+ * lights as well, since the wheel may change under a connection. It is not
+ * use of the wheel in the T150_IN_USE_MS sense: the shared memory it may come
+ * from is readable by any process in the bottle, and a launcher holding the
+ * wheel while the game publishes its revs must not turn the game away. A
+ * daemon older than this op answers T150_ERR_UNSUPPORTED, and the proxy then
+ * says no more of it on that connection.
+ *
+ *    0  rpm       u32
+ *    4  first     u32
+ *    8  redline   u32
+ */
+#define T150_PROTO_REVS_LEN	12u
+
 enum t150_proto_err {
 	T150_ERR_NONE = 0,
 	T150_ERR_BAD_FRAME,	/* also a value outside what the wheel takes */
@@ -140,8 +160,8 @@ enum t150_proto_err {
 };
 
 /*
- * How recently a client must have sent something other than a keepalive for
- * the wheel to count as in use. A HELLO arriving while it is in use is
+ * How recently a client must have sent something other than a keepalive, a
+ * goodbye or its revs for the wheel to count as in use. A HELLO arriving while it is in use is
  * answered T150_ERR_DEVICE_SEIZED rather than displacing the client.
  *
  * Displacing is for a game that crashed and was restarted, and a dead game
@@ -205,5 +225,9 @@ size_t	t150_proto_pack_effect(uint8_t *buf, size_t buflen,
 	    const struct t150_effect *ef);
 int	t150_proto_unpack_effect(const uint8_t *buf, size_t buflen,
 	    struct t150_effect *ef);
+size_t	t150_proto_pack_revs(uint8_t *buf, size_t buflen,
+	    const struct t150_revs *r);
+int	t150_proto_unpack_revs(const uint8_t *buf, size_t buflen,
+	    struct t150_revs *r);
 
 #endif /* T150_PROTO_H */

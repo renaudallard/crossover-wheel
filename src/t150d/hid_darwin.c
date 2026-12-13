@@ -1088,10 +1088,17 @@ writer_main(void *arg)
 				 *
 				 * Nobody consumes this. The session keeps its
 				 * own copy and reconciles, exactly as it does
-				 * with the epoch beside it.
+				 * with the epoch beside it. The rev lights are
+				 * counted apart, since a light is not a force.
 				 */
-				if (h->be != NULL)
-					h->be->lost++;
+				if (h->be != NULL) {
+					if (h->wheel->leds != NULL &&
+					    t150_classic_is_leds(p.buf,
+					    p.len))
+						h->be->leds_lost++;
+					else
+						h->be->lost++;
+				}
 			} else {
 				/*
 				 * A write that worked makes the next failure
@@ -1516,6 +1523,7 @@ t150_backend_hid(struct t150_backend *be,
 	h->be = be;
 	be->epoch = 0;
 	be->lost = 0;
+	be->leds_lost = 0;
 
 	h->mgr = IOHIDManagerCreate(kCFAllocatorDefault, kIOHIDOptionsTypeNone);
 	if (h->mgr == NULL) {

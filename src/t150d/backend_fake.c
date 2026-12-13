@@ -70,6 +70,7 @@ t150_backend_fake(struct t150_backend *be, const struct t150_wheel *wheel,
 	/* Nothing here ever re-acquires anything, so neither of these moves. */
 	be->epoch = 0;
 	be->lost = 0;
+	be->leds_lost = 0;
 
 	return 0;
 }

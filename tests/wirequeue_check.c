@@ -812,6 +812,43 @@ test_classic_settings_never_merge(void)
 	    (long)t150_wq_depth(&q), 1);
 }
 
+/*
+ * The rev lights change with the revs, and nothing else addresses them, so
+ * the newest state takes the place of one waiting wherever it stands, and a
+ * strip that changes faster than the wheel takes writes cannot fill the queue
+ * the forces need. They merge with nothing but themselves: a range waits on
+ * its own, as above.
+ */
+static void
+test_classic_rev_lights_merge(void)
+{
+	struct t150_wirequeue q;
+	unsigned int i;
+
+	classic(&q);
+	PUSH(&q, 0xf8, 0x12, 0x01, 0, 0, 0, 0);
+	PUSH(&q, 0x1c, 0x00, 0xa0, 0, 0, 0, 0);
+	PUSH(&q, 0xf8, 0x81, 0x84, 0x03, 0, 0, 0);
+	PUSH(&q, 0xf8, 0x12, 0x07, 0, 0, 0, 0);
+	PUSH(&q, 0xf8, 0x12, 0x1f, 0, 0, 0, 0);
+	check_int("three states of the lights wait as one",
+	    (long)t150_wq_depth(&q), 3);
+	check_next("in the first state's place, with the newest", &q,
+	    "f8 12 1f 00 00 00 00");
+	check_next("then the force", &q, "1c 00 a0 00 00 00 00");
+	check_next("then the range, untouched", &q, "f8 81 84 03 00 00 00");
+	check_next("and nothing else", &q, "");
+
+	/* A wheel that takes nothing while the revs climb and fall. */
+	classic(&q);
+	for (i = 0; i < 4 * T150_WQ_MAX; i++)
+		PUSH(&q, 0xf8, 0x12, (uint8_t)((1u << (i % 6)) - 1u), 0, 0, 0,
+		    0);
+	check_int("a strip changing for ever is one packet",
+	    (long)t150_wq_depth(&q), 1);
+	check_int("and nothing was refused", (long)q.dropped, 0);
+}
+
 int
 main(void)
 {
@@ -841,6 +878,7 @@ main(void)
 	test_classic_merge_stops_at_the_slots_own_commands();
 	test_classic_other_slots_do_not_block_a_merge();
 	test_classic_settings_never_merge();
+	test_classic_rev_lights_merge();
 
 	if (failures != 0) {
 		fprintf(stderr, "wirequeue_check: %d failure(s)\n", failures);

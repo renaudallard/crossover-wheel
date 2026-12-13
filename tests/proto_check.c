@@ -335,12 +335,47 @@ test_effects(void)
 		fail("pack accepted a short effect buffer");
 }
 
+/* The revs, three little endian words in the order the header documents. */
+static void
+test_revs(void)
+{
+	static const uint8_t want[] = {
+		0x10, 0x27, 0x00, 0x00,	/* 10000 rpm */
+		0x58, 0x1b, 0x00, 0x00,	/* first light 7000 */
+		0x40, 0x1f, 0x00, 0x00	/* redline 8000 */
+	};
+	struct t150_revs r = { 10000, 7000, 8000 }, back;
+	uint8_t buf[T150_PROTO_REVS_LEN], longer[T150_PROTO_REVS_LEN + 1];
+	size_t n;
+
+	if (T150_OP_REVS != 13)
+		fail("REVS moved: it is a wire number");
+
+	n = t150_proto_pack_revs(buf, sizeof(buf), &r);
+	check_bytes("revs layout", buf, n, want, sizeof(want));
+	if (t150_proto_pack_revs(buf, sizeof(buf) - 1, &r) != 0)
+		fail("revs packed into too small a buffer");
+
+	memset(&back, 0, sizeof(back));
+	if (t150_proto_unpack_revs(want, sizeof(want), &back) != 0 ||
+	    back.rpm != r.rpm || back.first != r.first ||
+	    back.redline != r.redline)
+		fail("revs did not round trip");
+	if (t150_proto_unpack_revs(want, sizeof(want) - 1, &back) == 0)
+		fail("a short revs frame was taken");
+	memcpy(longer, want, sizeof(want));
+	longer[sizeof(want)] = 0;
+	if (t150_proto_unpack_revs(longer, sizeof(longer), &back) == 0)
+		fail("a long revs frame was taken");
+}
+
 int
 main(void)
 {
 	test_header();
 	test_effect_layout();
 	test_effects();
+	test_revs();
 
 	if (failures != 0) {
 		fprintf(stderr, "proto_check: %d failure(s)\n", failures);

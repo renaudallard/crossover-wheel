@@ -71,6 +71,14 @@ struct t150_backend {
 	 */
 	atomic_uint	 lost;
 	/*
+	 * The same count for the rev lights alone, which a refusal moves in
+	 * place of lost. A light is not a force: counted in lost, a strip the
+	 * wheel refused had the session re-teach every slot, replay every
+	 * start and answer the game's next upload with an error, while the
+	 * revs asked for it again fifty times a second.
+	 */
+	atomic_uint	 leds_lost;
+	/*
 	 * Called from the daemon's loop whether or not anything is being
 	 * written, so a backend that has lost its device can look for it
 	 * again on its own clock. Without it the only thing that ever
@@ -311,6 +319,14 @@ struct t150_wheel {
 	/* The rotation range, already checked against the two bounds above. */
 	size_t		(*range)(struct t150_wire *out, size_t max,
 			    unsigned int degrees);
+	/*
+	 * The rev lights: how many there are, and the packets that light the
+	 * first lit of them and leave the rest dark. NULL and 0 for a wheel
+	 * with none. RESEARCH.md G16.
+	 */
+	unsigned int	 leds_count;
+	size_t		(*leds)(struct t150_wire *out, size_t max,
+			    unsigned int lit);
 };
 
 /* The daemon's name, which it signs every line it logs with. */
@@ -325,12 +341,37 @@ extern const struct t150_wheel t150_wheel_t150;
 extern const struct t150_wheel t150_wheel_g923;
 extern const struct t150_wheel t150_wheel_g29;
 
-/* The classic Logitech wheels' scrub, centring spring and range. */
+/* The classic Logitech wheels' scrub, centring spring, range and lights. */
 size_t	t150_classic_scrub(struct t150_wire *out, size_t max);
 size_t	t150_classic_autocenter(struct t150_wire *out, size_t max,
 	    uint32_t force);
 size_t	t150_classic_range(struct t150_wire *out, size_t max,
 	    unsigned int degrees);
+size_t	t150_classic_leds(struct t150_wire *out, size_t max, unsigned int lit);
+
+/* The classic wheels' rev lights, five of them. */
+#define T150_CLASSIC_LEDS	5u
+
+/*
+ * Their command, an extended one. The write queue merges it and the writer
+ * counts its refusals apart, so both have to know it when they see it.
+ */
+#define T150_CLASSIC_EXT	0xf8u
+#define T150_CLASSIC_EXT_LEDS	0x12u
+
+static inline int
+t150_classic_is_leds(const uint8_t *buf, size_t len)
+{
+	return len >= 2 && buf[0] == T150_CLASSIC_EXT &&
+	    buf[1] == T150_CLASSIC_EXT_LEDS;
+}
+
+/*
+ * After the wheel refuses its rev lights, how long before they are written
+ * again, so a wheel that refuses them all is not asked at the rate of the
+ * revs.
+ */
+#define T150_LEDS_RETRY_MS	1000u
 
 struct t150_slot {
 	uint8_t			used;
@@ -512,12 +553,33 @@ struct t150_session {
 	 */
 	uint8_t			 bad_slot_said;
 	/*
-	 * When the client last sent something other than a keepalive, which
-	 * is what decides whether a newcomer may take the wheel from it. See
+	 * When the client last sent something other than a keepalive, a
+	 * goodbye or its revs, which is what decides whether a newcomer may take the wheel from it. See
 	 * T150_IN_USE_MS.
 	 */
 	uint8_t			 used;
 	uint64_t		 last_use_ms;
+	/*
+	 * The rev lights: how many the wheel was last told to show, whether
+	 * that is still what it shows, whether this session ever lit one, and
+	 * what the log has said about them. Like a slot's sent[], leds_known
+	 * describes the wheel, so a re-acquire or a dropped lights packet
+	 * clears it and the next REVS is written whatever it says. leds_used
+	 * is what the safe state turns them off for: a session that never lit
+	 * one owes the wheel nothing. An off that has not landed is owed, and
+	 * the tick tries it again, since no client is left to send revs; a
+	 * refusal holds every write of them back until leds_retry_ms.
+	 * leds_lost is the backend's count of refused lights, as lost is of
+	 * everything else.
+	 */
+	uint8_t			 leds_lit;
+	uint8_t			 leds_known;
+	uint8_t			 leds_used;
+	uint8_t			 leds_lit_here;	/* this client lit the strip */
+	uint8_t			 leds_said;
+	uint8_t			 leds_off_owed;
+	unsigned int		 leds_lost;
+	uint64_t		 leds_retry_ms;
 	unsigned		 peer_port;	/* which connection this is, for the log */
 	char			 token[T150_TOKEN_LEN + 1];
 };
@@ -561,7 +623,7 @@ void	t150_session_panic(struct t150_session *s, const char *why);
 
 /*
  * Carry the stops a displaced session could not get to the wheel, and a
- * spring it owed, over to the session replacing it, so the one thing that
+ * spring and a dark strip it owed, over to the session replacing it, so the one thing that
  * knows the wheel may still be pulling does not go with the connection that
  * learned it.
  */
@@ -570,7 +632,8 @@ void	t150_session_inherit_debts(struct t150_session *to,
 
 /*
  * Whether a client is using the wheel: it has proved its token and sent
- * something other than a keepalive within T150_IN_USE_MS.
+ * something other than a keepalive, a goodbye or its revs within
+ * T150_IN_USE_MS.
  */
 int	t150_session_in_use(const struct t150_session *s, uint64_t now_ms);
 

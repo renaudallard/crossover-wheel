@@ -13,59 +13,10 @@
 
 #include "t150/proto.h"
 
+#include "le.h"
+
 #define PARAM_SLOTS	6
 #define PARAM_OFF	35
-
-static void
-put_u16(uint8_t *b, uint16_t v)
-{
-	b[0] = (uint8_t)(v & 0xff);
-	b[1] = (uint8_t)(v >> 8);
-}
-
-static void
-put_u32(uint8_t *b, uint32_t v)
-{
-	b[0] = (uint8_t)(v & 0xff);
-	b[1] = (uint8_t)((v >> 8) & 0xff);
-	b[2] = (uint8_t)((v >> 16) & 0xff);
-	b[3] = (uint8_t)((v >> 24) & 0xff);
-}
-
-static uint16_t
-get_u16(const uint8_t *b)
-{
-	return (uint16_t)(b[0] | ((uint16_t)b[1] << 8));
-}
-
-static uint32_t
-get_u32(const uint8_t *b)
-{
-	return (uint32_t)b[0] | ((uint32_t)b[1] << 8) |
-	    ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
-}
-
-/*
- * Signed values travel as two's complement. Going out is well defined by
- * conversion, but coming back is not until C23, so do it by hand rather than
- * trusting a cast on a value above INT32_MAX.
- */
-static void
-put_i32(uint8_t *b, int32_t v)
-{
-	put_u32(b, (uint32_t)v);
-}
-
-static int32_t
-get_i32(const uint8_t *b)
-{
-	uint32_t v = get_u32(b);
-
-	if (v <= (uint32_t)INT32_MAX)
-		return (int32_t)v;
-
-	return (int32_t)(v - (uint32_t)INT32_MAX - 1) + INT32_MIN;
-}
 
 size_t
 t150_proto_pack_hdr(uint8_t *buf, size_t buflen, const struct t150_proto_hdr *hdr)
@@ -230,6 +181,32 @@ t150_proto_unpack_effect(const uint8_t *buf, size_t buflen, struct t150_effect *
 		 * T150_ERR_UNSUPPORTED, which a game can survive. */
 		break;
 	}
+
+	return 0;
+}
+
+size_t
+t150_proto_pack_revs(uint8_t *buf, size_t buflen, const struct t150_revs *r)
+{
+	if (buflen < T150_PROTO_REVS_LEN)
+		return 0;
+
+	put_u32(buf, r->rpm);
+	put_u32(buf + 4, r->first);
+	put_u32(buf + 8, r->redline);
+
+	return T150_PROTO_REVS_LEN;
+}
+
+int
+t150_proto_unpack_revs(const uint8_t *buf, size_t buflen, struct t150_revs *r)
+{
+	if (buflen != T150_PROTO_REVS_LEN)
+		return -1;
+
+	r->rpm = get_u32(buf);
+	r->first = get_u32(buf + 4);
+	r->redline = get_u32(buf + 8);
 
 	return 0;
 }

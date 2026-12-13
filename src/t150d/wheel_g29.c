@@ -61,4 +61,6 @@ const struct t150_wheel t150_wheel_g29 = {
 	.input		= NULL,
 	.gain		= NULL,
 	.range		= t150_classic_range,
+	.leds_count	= T150_CLASSIC_LEDS,
+	.leds		= t150_classic_leds,
 };

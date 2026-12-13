@@ -5322,6 +5322,358 @@ test_a_parked_slot_is_taught_only_when_the_game_returns(void)
 	    "write 4: 41 00 41 01\n");
 }
 
+/* ------------------------------------------------------------------ */
+/*
+ * The rev lights. The proxy says the revs and the daemon lights the strip:
+ * the first light at the game's first, one more each quarter of the way, all
+ * five at the redline, and only when that changes. RESEARCH.md G16.
+ */
+
+static void
+revs_on(struct t150_session *s, uint32_t rpm, uint32_t first, uint32_t red,
+    uint64_t now)
+{
+	uint8_t p[T150_PROTO_REVS_LEN];
+
+	put_u32(p, rpm);
+	put_u32(p + 4, first);
+	put_u32(p + 8, red);
+	frame_on(s, T150_OP_REVS, p, sizeof(p), now, T150_OP_OK,
+	    T150_ERR_NONE);
+}
+
+static void
+test_g923_rev_lights(void)
+{
+	uint8_t shortp[T150_PROTO_REVS_LEN - 1];
+
+	g_reset();
+	g_hello(0);
+
+	revs_on(&gsess, 7500, 7000, 8000, 1);
+	expect_log("half way to the redline lights three",
+	    "write 7: f8 12 07 00 00 00 00\n");
+	revs_on(&gsess, 7600, 7000, 8000, 2);
+	expect_log("revs that light the same three write nothing", "");
+	revs_on(&gsess, 8100, 7000, 8000, 3);
+	expect_log("past the redline lights all five",
+	    "write 7: f8 12 1f 00 00 00 00\n");
+	revs_on(&gsess, 3000, 0, 8000, 4);
+	expect_log("an idle with no first light is dark",
+	    "write 7: f8 12 00 00 00 00 00\n");
+
+	memset(shortp, 0, sizeof(shortp));
+	g_frame(T150_OP_REVS, shortp, sizeof(shortp), 5, T150_OP_ERROR,
+	    T150_ERR_BAD_FRAME);
+	expect_log("a short REVS writes nothing", "");
+
+	if (t150_session_in_use(&gsess, 5))
+		fail("the revs counted as using the wheel");
+
+	/*
+	 * A light is not a force: once the watchdog has left the wheel safe,
+	 * with nothing playing, revs light the strip and arm nothing.
+	 */
+	(void)t150_session_tick(&gsess, 5 + T150_WATCHDOG_MS);
+	drain_log();
+	if (gsess.armed)
+		fail("the watchdog left a wheel with no force armed");
+	revs_on(&gsess, 8000, 7000, 8000, 6 + T150_WATCHDOG_MS);
+	expect_log("revs after the watchdog light the strip",
+	    "write 7: f8 12 1f 00 00 00 00\n");
+	if (gsess.armed)
+		fail("the revs armed the watchdog");
+}
+
+/*
+ * A launcher holding the wheel says the revs the game publishes, and must not
+ * turn the game away for it. The revs feed the watchdog like any frame, so
+ * the holder is not made safe while they flow.
+ */
+static void
+test_revs_are_not_use(void)
+{
+	struct t150_session newcomer;
+	uint8_t p[T150_PROTO_REVS_LEN];
+	struct t150_reply rep;
+
+	g_reset();
+	g_hello(0);
+	revs_on(&gsess, 7500, 7000, 8000, 10);
+	drain_log();
+	if (t150_session_in_use(&gsess, 10))
+		fail("a holder that only said revs was in use");
+
+	/* With a force on, revs that keep coming keep the watchdog fed. */
+	{
+		struct t150_effect ef;
+		uint64_t t;
+
+		constant(&ef, 0, 5000);
+		g_upload(&ef, 20);
+		g_start(0, 20);
+		drain_log();
+		for (t = 20; t < 20 + 3 * T150_WATCHDOG_MS; t += 100) {
+			revs_on(&gsess, 7500, 7000, 8000, t);
+			(void)t150_session_tick(&gsess, t);
+		}
+		if (log_contains("f5 00"))
+			fail("revs flowing let the watchdog fire");
+	}
+
+	/* The same frame on a session that never said hello is refused. */
+	t150_session_init(&newcomer, &gbe, TOKEN);
+	memset(p, 0, sizeof(p));
+	memset(&rep, 0, sizeof(rep));
+	(void)t150_session_frame(&newcomer, T150_OP_REVS, p, sizeof(p), 11,
+	    &rep);
+	if (rep.op != T150_OP_ERROR || rep.payload[0] != T150_ERR_BAD_TOKEN)
+		fail("revs before hello were taken");
+	expect_log("revs before hello write nothing", "");
+}
+
+static void
+test_g923_rev_lights_go_dark_when_safe(void)
+{
+	struct t150_effect ef;
+
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	g_upload(&ef, 0);
+	g_start(0, 0);
+	revs_on(&gsess, 8000, 7000, 8000, 0);
+	drain_log();
+
+	/* The watchdog takes the force off, the spring, and the lights last. */
+	(void)t150_session_tick(&gsess, T150_WATCHDOG_MS);
+	expect_log("the watchdog darkens the strip",
+	    "write 7: 13 00 00 00 00 00 00\n"
+	    "write 7: f5 00 00 00 00 00 00\n"
+	    "write 7: f8 12 00 00 00 00 00\n");
+
+	/* The game was there after all, and its next revs light it again. */
+	revs_on(&gsess, 8000, 7000, 8000, T150_WATCHDOG_MS + 10);
+	(void)t150_session_tick(&gsess, T150_WATCHDOG_MS + 10);
+	if (!log_contains("write 7: f8 12 1f 00 00 00 00\n"))
+		fail("the strip did not come back with the revs");
+
+	/* A client that goes for good leaves it dark. */
+	t150_session_end(&gsess, "the client went");
+	if (!log_contains("write 7: f8 12 00 00 00 00 00\n"))
+		fail("a client going left its lights on");
+}
+
+/* A session that never lit a light owes the strip nothing. */
+static void
+test_g923_dark_session_writes_no_lights(void)
+{
+	g_reset();
+	g_hello(0);
+	revs_on(&gsess, 0, 0, 0, 1);
+	expect_log("a first dark REVS says so once",
+	    "write 7: f8 12 00 00 00 00 00\n");
+	revs_on(&gsess, 0, 0, 0, 2);
+	expect_log("and only once", "");
+	/*
+	 * Replugged, so what the strip shows is not known, which is when a
+	 * safe state that did not ask whether anything was ever lit would
+	 * write it.
+	 */
+	gbe.epoch++;
+	(void)t150_session_tick(&gsess, 3);
+	drain_log();
+	t150_session_end(&gsess, "the client went");
+	if (log_contains("f8 12"))
+		fail("a session that lit nothing turned the lights off");
+}
+
+/*
+ * What the wheel shows is not known after a re-acquire or a dropped lights
+ * packet, so the next revs are written even when they light what was lit
+ * before. Any other dropped packet leaves the strip alone.
+ */
+static void
+test_g923_rev_lights_after_a_replug_and_a_loss(void)
+{
+	g_reset();
+	g_hello(0);
+	revs_on(&gsess, 7500, 7000, 8000, 1);
+	drain_log();
+
+	gbe.epoch++;
+	(void)t150_session_tick(&gsess, 2);
+	drain_log();
+	revs_on(&gsess, 7500, 7000, 8000, 3);
+	expect_log("a replugged wheel is told its lights again",
+	    "write 7: f8 12 07 00 00 00 00\n");
+
+	atomic_fetch_add(&gbe.lost, 1);
+	(void)t150_session_tick(&gsess, 4);
+	drain_log();
+	revs_on(&gsess, 7500, 7000, 8000, 5);
+	expect_log("a dropped force packet leaves the strip alone", "");
+
+	atomic_fetch_add(&gbe.leds_lost, 1);
+	(void)t150_session_tick(&gsess, 6);
+	expect_log("a dropped lights packet is only noted", "");
+	revs_on(&gsess, 7500, 7000, 8000, 7);
+	expect_log("and not written again at once", "");
+	revs_on(&gsess, 7500, 7000, 8000, 6 + T150_LEDS_RETRY_MS);
+	expect_log("but once the wait is over",
+	    "write 7: f8 12 07 00 00 00 00\n");
+}
+
+/*
+ * A refused strip is not the game's error, and is not asked for again at the
+ * rate of the revs.
+ */
+static void
+test_g923_refused_rev_lights(void)
+{
+	struct t150_effect ef;
+	uint64_t t = 10;
+
+	g_reset();
+	g_hello(0);
+	write_fails = 1;
+	revs_on(&gsess, 8000, 7000, 8000, t);
+	write_fails = 0;
+	drain_log();
+	revs_on(&gsess, 8000, 7000, 8000, t + 20);
+	expect_log("a refused strip waits before it is written again", "");
+	revs_on(&gsess, 8000, 7000, 8000, t + T150_LEDS_RETRY_MS);
+	expect_log("and is written once the wait is over",
+	    "write 7: f8 12 1f 00 00 00 00\n");
+
+	/*
+	 * Refused by the writer after it was taken, as with -w: the game's
+	 * next upload is answered OK, and nothing is taught again.
+	 */
+	atomic_fetch_add(&gbe.leds_lost, 1);
+	t += T150_LEDS_RETRY_MS + 10;
+	(void)t150_session_tick(&gsess, t);
+	expect_log("a lights packet the writer refused touches no force", "");
+	if (gsess.io_err || gsess.replay_starts)
+		fail("a refused lights packet was taken for a lost force");
+	constant(&ef, 0, 5000);
+	g_upload(&ef, t + 1);
+
+	/*
+	 * An off refused and then overtaken by revs that light the strip is
+	 * not written when the wait is over: the strip is lit instead.
+	 */
+	g_reset();
+	g_hello(0);
+	revs_on(&gsess, 8000, 7000, 8000, 1);
+	write_fails = 1;
+	revs_on(&gsess, 3000, 0, 8000, 2);
+	write_fails = 0;
+	revs_on(&gsess, 7500, 7000, 8000, 3);
+	drain_log();
+	/* Still talking, so the watchdog stays out of it. */
+	for (t = 100; t < 2 + T150_LEDS_RETRY_MS; t += 100) {
+		g_frame(T150_OP_KEEPALIVE, NULL, 0, t, T150_OP_OK,
+		    T150_ERR_NONE);
+		(void)t150_session_tick(&gsess, t);
+	}
+	(void)t150_session_tick(&gsess, 2 + T150_LEDS_RETRY_MS);
+	revs_on(&gsess, 7500, 7000, 8000, 3 + T150_LEDS_RETRY_MS);
+	expect_log("an overtaken off is not written",
+	    "write 7: f8 12 07 00 00 00 00\n");
+
+	/* A shutdown inside the wait still turns the strip off. */
+	g_reset();
+	g_hello(0);
+	revs_on(&gsess, 8000, 7000, 8000, 1);
+	write_fails = 1;
+	revs_on(&gsess, 3000, 0, 8000, 2);
+	write_fails = 0;
+	drain_log();
+	t150_session_shutdown(&gsess, "the daemon is leaving");
+	if (!log_contains("write 7: f8 12 00 00 00 00 00\n"))
+		fail("a shutdown inside the wait left the strip lit");
+}
+
+/*
+ * The off a gone client's safe state owes is tried again by the tick, since
+ * no revs will come to do it, and goes with the session to the next client.
+ */
+static void
+test_g923_owed_dark_strip(void)
+{
+	struct t150_session fresh;
+
+	g_reset();
+	g_hello(0);
+	revs_on(&gsess, 8000, 7000, 8000, 1);
+	drain_log();
+
+	write_fails = 1;
+	t150_session_end(&gsess, "the client went");
+	write_fails = 0;
+	drain_log();
+	(void)t150_session_tick(&gsess, 2);
+	expect_log("an owed off waits", "");
+	if (t150_session_tick(&gsess, 3) > T150_LEDS_RETRY_MS)
+		fail("the tick did not wake for an owed off");
+	(void)t150_session_tick(&gsess, 1 + T150_LEDS_RETRY_MS);
+	expect_log("an owed off is written once the wait is over",
+	    "write 7: f8 12 00 00 00 00 00\n");
+	(void)t150_session_tick(&gsess, 2 + 3 * T150_LEDS_RETRY_MS);
+	expect_log("and only once", "");
+
+	/* Refused again, then a client arrives before the tick sees it. */
+	g_reset();
+	g_hello(0);
+	revs_on(&gsess, 8000, 7000, 8000, 1);
+	t150_session_end(&gsess, "the client went");
+	atomic_fetch_add(&gbe.leds_lost, 1);
+	drain_log();
+	t150_session_init(&fresh, &gbe, TOKEN);
+	t150_session_inherit_debts(&fresh, &gsess);
+	if (!fresh.leds_off_owed || !fresh.leds_used)
+		fail("a refused off was not handed to the next client");
+
+	/*
+	 * The refusal lands after the handover, the usual order with a
+	 * writer: the newcomer, which has lit nothing, owes the off itself.
+	 */
+	g_reset();
+	g_hello(0);
+	revs_on(&gsess, 8000, 7000, 8000, 1);
+	t150_session_end(&gsess, "the client went");
+	t150_session_init(&fresh, &gbe, TOKEN);
+	t150_session_inherit_debts(&fresh, &gsess);
+	frame_on(&fresh, T150_OP_HELLO, (const uint8_t *)TOKEN,
+	    T150_TOKEN_LEN, 2, T150_OP_OK, T150_ERR_NONE);
+	atomic_fetch_add(&gbe.leds_lost, 1);
+	(void)t150_session_tick(&fresh, 3);
+	drain_log();
+	(void)t150_session_tick(&fresh, 3 + T150_LEDS_RETRY_MS);
+	if (!log_contains("write 7: f8 12 00 00 00 00 00\n"))
+		fail("an off refused after the handover was never repaid");
+
+	/* Refused again: still owed, since this client lit nothing. */
+	atomic_fetch_add(&gbe.leds_lost, 1);
+	(void)t150_session_tick(&fresh, 4 + T150_LEDS_RETRY_MS);
+	drain_log();
+	(void)t150_session_tick(&fresh, 5 + 2 * T150_LEDS_RETRY_MS);
+	if (!log_contains("write 7: f8 12 00 00 00 00 00\n"))
+		fail("a second refused off was never repaid");
+}
+
+/* A T150 has no lights: the revs are taken and nothing is written. */
+static void
+test_t150_takes_revs_and_writes_nothing(void)
+{
+	reset_session();
+	hello(0);
+	revs_on(&sess, 8000, 7000, 8000, 1);
+	expect_log("a T150 is sent no lights", "");
+	t150_session_end(&sess, "the client went");
+	drain_log();
+}
 
 int
 main(void)
@@ -5451,6 +5803,14 @@ main(void)
 	test_g923_is_given_the_nearest_range_it_takes();
 	test_t150_is_given_the_nearest_range_it_takes();
 	test_g923_failed_pass();
+	test_g923_rev_lights();
+	test_revs_are_not_use();
+	test_g923_rev_lights_go_dark_when_safe();
+	test_g923_dark_session_writes_no_lights();
+	test_g923_rev_lights_after_a_replug_and_a_loss();
+	test_g923_refused_rev_lights();
+	test_g923_owed_dark_strip();
+	test_t150_takes_revs_and_writes_nothing();
 	test_g29_is_driven_like_a_g923();
 	test_g29_is_told_by_its_release();
 	test_a_range_outside_the_bounds_is_refused();

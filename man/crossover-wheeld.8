@@ -1,4 +1,4 @@
-.Dd December 10, 2026
+.Dd December 13, 2026
 .Dt CROSSOVER-WHEELD 8
 .Os
 .Sh NAME
@@ -76,7 +76,8 @@ two seconds, or that sends anything other than a token, is dropped without the
 current client noticing: anything on the machine can reach loopback, and
 displacing on the connection alone would let any local process end a game's
 force feedback at will. Nor does a newcomer with the token take the wheel from
-a client that has sent anything but keepalives in the last two seconds: a
+a client that has sent anything but keepalives and revs in the last two
+seconds: a
 launcher, CrossOver's game controller panel or SDL reading the wheel's name
 creates the wheel's device and proves the token as a game does, and each used
 to take the wheel from a game in the middle of a race. It is answered with an
@@ -338,7 +339,10 @@ before it, a force of the same kind takes the place of the one before it, and
 a load takes the place of a stop only behind another stop. The wheel is never
 handed a new kind of effect over one it is still rendering, and a slot waits
 as two commands at most, so a force hovering around nothing, which the daemon
-stops and loads again on every crossing, cannot fill the queue.
+stops and loads again on every crossing, cannot fill the queue. The rev lights
+take the place of the rev lights waiting wherever they stand, since nothing
+else addresses them, so a strip that changes faster than the wheel takes
+writes is one packet waiting.
 .Pp
 Under
 .Fl v
@@ -606,6 +610,39 @@ re-acquire it also replaced whatever
 .Fl r
 had asked for. Nothing sends this today, and the port is open to any local
 process.
+.Sh REV LIGHTS
+A G923 and a G29 have five rev lights, which DirectInput has no call for. The
+proxy reads the engine's revs where a game leaves them and sends them as
+.Dv T150_OP_REVS :
+the revs, the revs at which the first light comes on, and the redline.
+.Nm
+lights the first at the first, one more at each quarter of the way to the
+redline, and all five at it. A game that names no first light, which Assetto
+Corsa does not, has the strip start at half the redline. A redline of zero is
+dark.
+.Pp
+The strip is written only when the number lit changes, and again after the
+wheel has been re-acquired or has refused a write of it, since what it shows
+is then not known. A refusal holds every write of it back for a second, so a
+wheel that will not take its lights is not asked at the rate of the revs, and
+with
+.Fl w
+a refused lights packet is counted apart from the others: it is not taken for
+a lost force, and the game is not answered an error for it. Every safe state
+turns it off for a session that lit it, an off the wheel refuses is tried
+again once a second, and one still owed goes to the next client's session,
+so a game that has gone does not leave its last revs on the wheel, and a
+client the watchdog was wrong about lights it again with its next revs, which
+the proxy says at least once a second. A light is not a force, so it neither
+arms the watchdog nor counts as using the wheel: the revs may come from a
+launcher that holds the wheel while the game publishes them, and that must not
+keep the game from taking the wheel.
+.Pp
+A T150 has no rev lights, and its revs are answered and written nowhere. Under
+.Fl v
+the first revs of a session are logged, with whether this wheel has lights,
+and so is the first write of them the wheel refuses. Nothing has run on a
+G923 or a G29: RESEARCH.md G16 has what is known.
 .Sh THE ENDPOINT FILE
 .Nm
 binds an ephemeral port and writes two lines, the port and a per-run token:

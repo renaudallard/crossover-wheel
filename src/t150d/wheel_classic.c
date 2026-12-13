@@ -1,8 +1,9 @@
 /*
  * wheel_classic.c - the commands outside the effect path for a Logitech
  * wheel that speaks the classic protocol, as the G923's PlayStation edition
- * and the G29 do: the scrub, the centring spring and the range, which
- * new-lg4ff sends both the same way (RESEARCH.md G8, G15).
+ * and the G29 do: the scrub, the centring spring, the range and the rev
+ * lights, which new-lg4ff sends both the same way (RESEARCH.md G7, G8, G15,
+ * G16).
  *
  * The packets are the classic Logitech commands RESEARCH.md G8 reads out of
  * new-lg4ff. The code is this project's own, and so are the scales: how a
@@ -31,8 +32,9 @@
 #define SPRING_CLIP_MAX		255u
 
 /* The extended command that sets the rotation range. */
-#define OP_EXT			0xf8u
+#define OP_EXT			T150_CLASSIC_EXT
 #define OP_EXT_RANGE		0x81u
+#define OP_EXT_LEDS		T150_CLASSIC_EXT_LEDS
 
 static size_t
 cmd(struct t150_wire *w, const uint8_t b[CMD_LEN])
@@ -109,6 +111,26 @@ t150_classic_range(struct t150_wire *out, size_t max, unsigned int degrees)
 	b[1] = OP_EXT_RANGE;
 	b[2] = (uint8_t)(degrees & 0xff);
 	b[3] = (uint8_t)(degrees >> 8);
+
+	return cmd(&out[0], b);
+}
+
+/*
+ * The rev lights, one bit each in the third byte, the first light in bit 0
+ * and the strip filling upwards from it.
+ */
+size_t
+t150_classic_leds(struct t150_wire *out, size_t max, unsigned int lit)
+{
+	uint8_t b[CMD_LEN];
+
+	if (max < 1 || lit > T150_CLASSIC_LEDS)
+		return 0;
+
+	memset(b, 0, sizeof(b));
+	b[0] = OP_EXT;
+	b[1] = OP_EXT_LEDS;
+	b[2] = (uint8_t)((1u << lit) - 1u);
 
 	return cmd(&out[0], b);
 }

@@ -76,7 +76,7 @@ MAC_OBJS += $(MACOBJ)/bootswitch.o
 endif
 
 # The portable half: no I/O, no platform calls, tested everywhere.
-LIB_NAMES = encode proto
+LIB_NAMES = encode proto revs
 LIB_OBJS  = $(addprefix $(LIBOBJ)/,$(addsuffix .o,$(LIB_NAMES)))
 
 # The daemon, minus main, so the tests can drive the session directly. The
@@ -92,7 +92,7 @@ DAEMON_LIB_OBJS  = $(addprefix $(DAEMONOBJ)/,$(addsuffix .o,$(DAEMON_LIB_NAMES))
 DAEMON_BIN	 = $(BIN)/crossover-wheeld
 
 TEST_NAMES = header_check encode_check proto_check daemon_check socket_check \
-             usage_check wirequeue_check mixer_check
+             usage_check wirequeue_check mixer_check revs_check
 TEST_BINS  = $(addprefix $(BIN)/,$(TEST_NAMES))
 
 # The in-bottle proxy. A PE, so it is cross compiled, and only when the
@@ -120,7 +120,8 @@ SHARED_HDRS = $(wildcard include/t150/*.h)
 
 # Everything the proxy is built from, named once. The rule below and the
 # version stamped into it are the same list and have to stay the same list.
-DLL_DEPS   = $(DLL_SRCS) src/dll/proxy.h src/dll/dinput8.def $(SHARED_HDRS)
+DLL_DEPS   = $(DLL_SRCS) src/dll/proxy.h src/dll/dinput8.def src/lib/le.h \
+	     $(SHARED_HDRS)
 
 # The proxy logs this at wrap time, so a log always says which build is in
 # the bottle.
@@ -219,7 +220,8 @@ $(DLL_BIN): $(DLL_DEPS) | $(BIN)
 
 # The proxy's own test, which links the sources it checks and loads the DLL
 # it was built alongside. Only runnable on Windows, so CI runs it there.
-$(DLL_CHECK_BIN): tests/dll_check.c $(DLL_SRCS) src/dll/proxy.h $(SHARED_HDRS) \
+$(DLL_CHECK_BIN): tests/dll_check.c $(DLL_SRCS) src/dll/proxy.h src/lib/le.h \
+    $(SHARED_HDRS) \
     | $(BIN)
 	$(DLL_CC) $(DLL_CPPFLAGS) $(DLL_CFLAGS) -o $@ tests/dll_check.c \
 	    src/dll/device.c src/dll/effect.c src/dll/client.c \

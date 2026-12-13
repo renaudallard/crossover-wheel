@@ -465,6 +465,7 @@ in-bottle bus driver was considered and rejected.
 | `include/t150/*.h` shared contracts | written, compiled and tested on Linux |
 | `src/lib/encode.c` wire encoders | written, golden-vector tested on Linux |
 | `src/lib/proto.c` DLL to daemon protocol | written, round-trip tested on Linux |
+| `src/lib/revs.c` an engine's revs, and the rev lights they light | written and tested on Linux; nothing has run on a G923 or a G29 |
 | `crossover-wheeld` protocol, slots, downgrades, watchdog | written and tested on Linux |
 | `src/t150d/wirequeue.c` the writer's coalescing queue | written and tested on Linux; the threading around it is macOS only |
 | `src/t150d/wheel_*.c` the wheel descriptors | written and tested on Linux: the T150's, the G923's and the G29's, the last two sharing the classic Logitech commands in `wheel_classic.c` |
@@ -976,7 +977,10 @@ newest waiting for that slot, a repeated stop is dropped, a stop takes the
 place of the force before it, a force of the same kind takes the place of the
 one before it, and a load takes the place of a stop only behind another stop,
 so the wheel is never handed a new kind of effect over one it still renders
-and a slot waits as two commands at most. `-v` prints the merged and refused
+and a slot waits as two commands at most. Its rev lights take the place of the
+rev lights waiting, since nothing else addresses them, so a strip changing
+faster than the wheel takes writes is one packet waiting. `-v` prints the
+merged and refused
 counts on
 the way out, and after coalescing a refusal means the wheel stopped taking
 writes altogether. The first refusal is said when it happens too, because a log

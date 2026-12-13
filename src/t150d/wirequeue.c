@@ -150,6 +150,15 @@ t150_wq_classic(struct t150_wirequeue *q, int classic)
 	q->classic = classic != 0;
 }
 
+/*
+ * The rev lights, an extended command. Nothing else addresses them, so a
+ * newer state takes the place of one still waiting, wherever it stands: the
+ * strip is not a force, and its order against the forces means nothing. Left
+ * to append, a strip that changes faster than a slow wheel takes writes would
+ * fill the queue that the forces need. RESEARCH.md G16.
+ */
+#define classic_leds	t150_classic_is_leds
+
 /* The operations of a classic slot command, in its low nibble. */
 #define CLASSIC_LOAD	0x01u
 #define CLASSIC_STOP	0x03u
@@ -197,6 +206,8 @@ classic_slots(const uint8_t *buf, size_t len)
  *   held before that stop is not in the queue, since a stop takes the place
  *   of a force waiting before it.
  *
+ * - The rev lights take the place of the rev lights, see classic_leds.
+ *
  * Anything else is appended, as is a command for several slots, and one
  * waiting for several slots is merged into only by a stop that it already
  * makes. The constant slot near no force is what this is for: the mixer
@@ -212,6 +223,19 @@ classic_merge(struct t150_wirequeue *q, const uint8_t *buf, size_t len)
 	unsigned int slots = classic_slots(buf, len), i;
 	struct t150_wire *w = NULL, *w2 = NULL;
 	uint8_t op = buf[0] & 0x0fu, wop;
+
+	if (classic_leds(buf, len)) {
+		for (i = q->head; i != q->tail; ) {
+			struct t150_wire *c = &q->ring[--i % T150_WQ_MAX];
+
+			if (c->len == len && classic_leds(c->buf, c->len)) {
+				memcpy(c->buf, buf, len);
+				q->merged++;
+				return 1;
+			}
+		}
+		return 0;
+	}
 
 	if (slots == 0 || (slots & (slots - 1)) != 0)
 		return 0;
