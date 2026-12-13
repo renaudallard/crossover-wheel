@@ -314,8 +314,8 @@ also what the wheel returns to whenever a game lets go, rather than being
 released outright: that used to undo the setting on the first game that
 exited, so it survived one game at most.
 
-**Two more settings are the daemon's own** rather than the wheel's, the ones
-Logitech's software has besides those two:
+**More settings the vendors' software has** besides those two, all but
+Pedals applied by the daemon rather than kept by the wheel:
 
 - **Strength** scales the strength the game asks for, from 100%, which
   leaves it as the game sets it, down to 30%. A game with its own strength
@@ -327,6 +327,9 @@ Logitech's software has besides those two:
   damper, each from 100% down to off. Friction and inertia go with the
   damper, which is what both wheels render for them. Like Strength, they
   scale what the game asks for.
+- **Pedals** swaps or inverts the two pedals for a game that assumes the
+  common layout and cannot rebind them; most games are better left at *As
+  the wheel reports them*. See the proxy's environment below.
 - **Rev lights**, on a G923 or a G29: *Bar* fills the strip from half the
   redline to the redline, and *Shift lights* keeps it dark until the game's
   own first shift light, or 85% of the redline for a game that names none.
@@ -334,9 +337,10 @@ Logitech's software has besides those two:
   second, until the revs drop.
   Which games light them is under [Scope](#scope).
 
-Neither is sent to the wheel by hand, so changing one during a game takes
-effect a few seconds after the game lets go of the wheel, when the daemon is
-restarted with it.
+The daemon's ones are not sent to the wheel by hand, so changing one during a
+game takes effect a few seconds after the game lets go of the wheel, when the
+daemon is restarted with it. Pedals needs no restart and takes effect from
+the next game started.
 
 **Made a new bottle since?** *Install into a bottle…* in that menu puts the
 proxy into it, and that is the only thing the application ever installs. The
@@ -1288,6 +1292,14 @@ underneath such a game re-crosses what it got right. Set `swap` for the
 labels, `invert` for the rest position or `full` for both, in a game that
 assumes the convention and cannot rebind. The proxy logs its version and
 these settings when it wraps the wheel.
+
+The menu's *Pedals* row sets the same four for every bottle at once: it keeps
+the word in a file named `pedals` beside the daemon's endpoint, where each
+bottle's proxy finds it the way it finds the endpoint, so nothing is written
+into a bottle. A bottle whose own settings name `T150_PEDALS` keeps that one.
+It is read when a game creates the wheel, so it takes effect from the next
+game started. A bottle's proxy from before the row ignores it until
+*Update the install in* has brought that bottle up to date.
 
 **Check the install without a game:**
 

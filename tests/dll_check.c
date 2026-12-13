@@ -710,6 +710,61 @@ test_force_feedback_state(void)
 }
 
 
+/*
+ * The menu's settings beside the endpoint: the file named for the setting in
+ * the endpoint's own folder, its first line without the newline. Run against
+ * a T150_ENDPOINT in the temporary folder, which is the first place the
+ * proxy looks.
+ */
+static void
+write_file(const char *path, const char *text)
+{
+	FILE *fp = fopen(path, "w");
+
+	if (fp == NULL) {
+		fail("cannot write a scratch file");
+		return;
+	}
+	(void)fputs(text, fp);
+	(void)fclose(fp);
+}
+
+static void
+test_setting_beside_the_endpoint(void)
+{
+	char dir[MAX_PATH], ep[MAX_PATH], pedals[MAX_PATH], v[8];
+	DWORD n = GetTempPathA(sizeof(dir), dir);
+
+	if (n == 0 || n >= sizeof(dir) ||
+	    (size_t)snprintf(ep, sizeof(ep), "%st150-check-endpoint", dir) >=
+	    sizeof(ep) ||
+	    (size_t)snprintf(pedals, sizeof(pedals), "%spedals", dir) >=
+	    sizeof(pedals)) {
+		fail("no temporary folder for the settings check");
+		return;
+	}
+	write_file(ep, "1\n");
+	(void)SetEnvironmentVariableA("T150_ENDPOINT", ep);
+
+	(void)DeleteFileA(pedals);
+	if (t150_client_setting("pedals", v, sizeof(v)) == 0)
+		fail("a setting with no file was read");
+
+	write_file(pedals, "swap\r\n");
+	if (t150_client_setting("pedals", v, sizeof(v)) != 0 ||
+	    strcmp(v, "swap") != 0)
+		fail("the pedals beside the endpoint were not read");
+
+	write_file(pedals, "invertedandmore\n");
+	if (t150_client_setting("pedals", v, sizeof(v)) == 0 &&
+	    strlen(v) >= sizeof(v))
+		fail("a long setting overran its buffer");
+
+	(void)DeleteFileA(pedals);
+	(void)DeleteFileA(ep);
+	(void)SetEnvironmentVariableA("T150_ENDPOINT", NULL);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -722,6 +777,7 @@ main(int argc, char *argv[])
 	test_wheel_match();
 	test_stable_instance();
 	test_force_feedback_state();
+	test_setting_beside_the_endpoint();
 
 	if (argc > 1)
 		test_load(argv[1]);

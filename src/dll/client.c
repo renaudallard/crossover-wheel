@@ -204,6 +204,44 @@ read_endpoint(unsigned short *port, char *token, size_t tokenlen)
 	return 0;
 }
 
+/*
+ * A setting the menu bar application keeps beside the endpoint, in a file of
+ * its own name holding one word: the first line, without its newline. That
+ * folder is reached the way the endpoint is, so a setting made once on the
+ * Mac reaches every bottle without anything written into one. Returns 0 and
+ * fills out, -1 when there is no such file.
+ */
+int
+t150_client_setting(const char *name, char *out, size_t outlen)
+{
+	char path[MAX_PATH], *a, *b, *sep;
+	size_t n;
+	FILE *fp;
+
+	if (outlen == 0 || endpoint_path(path, sizeof(path)) != 0)
+		return -1;
+	a = strrchr(path, '\\');
+	b = strrchr(path, '/');
+	sep = a == NULL || (b != NULL && b > a) ? b : a;
+	if (sep == NULL)
+		return -1;
+	n = (size_t)(sep + 1 - path);
+	if ((size_t)snprintf(path + n, sizeof(path) - n, "%s", name) >=
+	    sizeof(path) - n)
+		return -1;
+
+	if ((fp = fopen(path, "r")) == NULL)
+		return -1;
+	if (fgets(out, (int)outlen, fp) == NULL) {
+		(void)fclose(fp);
+		return -1;
+	}
+	(void)fclose(fp);
+	out[strcspn(out, "\r\n")] = '\0';
+
+	return 0;
+}
+
 /* Send a whole frame and read the single reply it earns. Lock held. */
 static int
 call_locked(uint8_t op, const void *payload, size_t len)

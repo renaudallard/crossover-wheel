@@ -1338,7 +1338,21 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, void **out)
 	 */
 	{
 		char v[8];
-		DWORD n = GetEnvironmentVariableA("T150_PEDALS", v, sizeof(v));
+		DWORD n;
+
+		/*
+		 * A bottle's own T150_PEDALS wins, empty included, which a
+		 * zero length does not tell from none: only the error says
+		 * the variable is not there. Without one, the menu's Pedals
+		 * row, which it keeps beside the endpoint so that one choice
+		 * reaches every bottle and needs nothing written into any of
+		 * them.
+		 */
+		SetLastError(ERROR_SUCCESS);
+		n = GetEnvironmentVariableA("T150_PEDALS", v, sizeof(v));
+		if (n == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND &&
+		    t150_client_setting("pedals", v, sizeof(v)) == 0)
+			n = (DWORD)strlen(v);
 
 		d->pedal_swap = 0;
 		d->pedal_invert = 0;

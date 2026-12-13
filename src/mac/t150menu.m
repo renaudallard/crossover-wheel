@@ -522,6 +522,11 @@ static const struct known_wheel known_wheels[] = {
 	fx.submenu = [self buildFxMenu];
 	[m addItem:fx];
 
+	NSMenuItem *pd = [[NSMenuItem alloc] initWithTitle:@"Pedals"
+	    action:NULL keyEquivalent:@""];
+	pd.submenu = [self buildPedalsMenu];
+	[m addItem:pd];
+
 	NSMenuItem *rl = [[NSMenuItem alloc] initWithTitle:@"Rev lights"
 	    action:NULL keyEquivalent:@""];
 	rl.submenu = [self buildRevLightsMenu];
@@ -1148,6 +1153,101 @@ static const int fxLevels[] = { 10000, 7500, 5000, 2500, 0 };
 	    forKey:[NSString stringWithFormat:@"fx%d", family]];
 	[self daemonSettingsChanged];
 	[self tick:sender.menu tag:sender.tag];
+	[self refresh];
+}
+
+/*
+ * The pedal corrections, for a game that assumes the common layout and cannot
+ * rebind: the proxy's T150_PEDALS words. Kept in a file beside the endpoint,
+ * where every bottle's proxy finds it, rather than in each bottle's settings:
+ * this application writes nothing into a bottle but the proxy. A bottle that
+ * sets T150_PEDALS itself keeps its own. Read when a game creates the wheel,
+ * so it takes effect at the next game.
+ */
+static NSString * const pedalWords[] = { nil, @"swap", @"invert", @"full" };
+static NSString * const pedalNames[] = { @"As the wheel reports them",
+    @"Swapped", @"Inverted", @"Swapped and inverted" };
+
+- (NSString *)pedalsPath
+{
+	return [NSHomeDirectory() stringByAppendingPathComponent:
+	    @"Library/Application Support/t150ffb/pedals"];
+}
+
+- (NSInteger)storedPedals
+{
+	NSData *d = [NSData dataWithContentsOfFile:[self pedalsPath]];
+	NSString *w;
+	NSInteger i;
+
+	if (d == nil)
+		return 0;
+	/*
+	 * Its first line, as the proxy reads it: up to the first line end and
+	 * nothing else trimmed, so a word the proxy would not take is not
+	 * shown as taken.
+	 */
+	w = [[[[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding]
+	    componentsSeparatedByCharactersInSet:
+	    [NSCharacterSet newlineCharacterSet]] firstObject];
+	for (i = 1; i < 4; i++)
+		if ([w isEqualToString:pedalWords[i]])
+			return i;
+
+	return 0;
+}
+
+- (NSMenu *)buildPedalsMenu
+{
+	NSMenu *sub = [[NSMenu alloc] init];
+	NSInteger on = [self storedPedals], i;
+
+	for (i = 0; i < 4; i++) {
+		NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:pedalNames[i]
+		    action:@selector(pickPedals:) keyEquivalent:@""];
+
+		it.target = self;
+		it.tag = i;
+		it.state = i == on ? NSControlStateValueOn :
+		    NSControlStateValueOff;
+		[sub addItem:it];
+	}
+
+	NSMenuItem *note = [[NSMenuItem alloc] initWithTitle:
+	    @"For a game that cannot rebind them; from the next game"
+	    action:NULL keyEquivalent:@""];
+	note.enabled = NO;
+	[sub addItem:[NSMenuItem separatorItem]];
+	[sub addItem:note];
+
+	return sub;
+}
+
+- (void)pickPedals:(NSMenuItem *)sender
+{
+	NSString *path = [self pedalsPath];
+	NSInteger i = sender.tag;
+	BOOL ok;
+
+	if (i <= 0 || i >= 4) {
+		(void)[[NSFileManager defaultManager] removeItemAtPath:path
+		    error:NULL];
+		ok = ![[NSFileManager defaultManager] fileExistsAtPath:path];
+	} else {
+		(void)[[NSFileManager defaultManager] createDirectoryAtPath:
+		    [NSHomeDirectory() stringByAppendingPathComponent:
+		    @"Library/Application Support/t150ffb"]
+		    withIntermediateDirectories:YES attributes:nil error:NULL];
+		ok = [[[pedalWords[i] stringByAppendingString:@"\n"]
+		    dataUsingEncoding:NSUTF8StringEncoding] writeToFile:path
+		    atomically:YES];
+	}
+	if (!ok) {
+		[self note:@"Could not save the pedal setting."];
+		return;
+	}
+	[self say:@"pedals set; a game started from now on has them\n"];
+	[self tick:sender.menu tag:i];
 	[self refresh];
 }
 

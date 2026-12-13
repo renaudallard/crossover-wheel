@@ -85,6 +85,12 @@ int	t150_client_send(uint8_t op, const void *payload, size_t len,
 void	t150_leds_escape(const DIEFFESCAPE *esc);
 void	t150_leds_start(void);
 
+/*
+ * A setting the menu bar application keeps beside the daemon's endpoint,
+ * read as one word. 0 when there is one.
+ */
+int	t150_client_setting(const char *name, char *out, size_t outlen);
+
 /* The wheels this proxy exists for, matched on the product GUID. */
 int	t150_is_wheel(const GUID *product);
 

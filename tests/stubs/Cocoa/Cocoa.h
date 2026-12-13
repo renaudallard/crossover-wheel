@@ -126,6 +126,7 @@ typedef struct {
 
 @interface NSCharacterSet : NSObject
 + (NSCharacterSet *)characterSetWithCharactersInString:(NSString *)s;
++ (NSCharacterSet *)newlineCharacterSet;
 @end
 
 @interface NSArray<__covariant T> : NSObject <NSFastEnumeration>
