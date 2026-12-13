@@ -220,9 +220,9 @@ for here is the session you are about to describe.
 
 **Updates install themselves.** With *Check for updates automatically* ticked
 in the menu, which it is unless you untick it, the application looks for a new
-release every time it starts and then once a day for as long as it runs,
-an hour later when a check could not reach the releases page, and says nothing
-unless there is one. Unticked, it never asks by itself. *Check for
+release every time it starts and then once a day for as long as it runs, and
+says nothing unless there is one. A daily check that could not reach the
+releases page is tried again within the hour. Unticked, it never asks by itself. *Check for
 updates* asks on demand either way, and does answer when there is nothing new. Installing
 one downloads the disk image, checks it against the checksum published beside
 it under that image's own name and refuses to go on without one, verifies its
