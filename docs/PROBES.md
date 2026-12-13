@@ -693,11 +693,30 @@ What each answers, and where the answer goes:
 | 3 | Does it come back at `046d:c266`, and is its descriptor the one RESEARCH.md G11 found, with no report id and a sixteen byte output report? | Two owners' dumps say it is. If this one differs, `out_report_id` and `out_report_len` in `wheel_g923.c` follow it, and step 4's commands change length or name the id. |
 | 4 | Does the classic constant force move the rim, and **which way does `0xa0` turn it**? | RESEARCH.md G10 traces `0xa0` to the side a positive DirectInput force pushes, the side Linux sends; check it against a game's own centring, and if they disagree the mixer's force byte is mirrored. If nothing moves, check step 3's descriptor before anything else. |
 
+The rev lights, once it is at `046d:c266`, which the daemon lights from a
+game's revs (RESEARCH.md G16):
+
+```sh
+./build/bin/t150ctl leds 1
+./build/bin/t150ctl leds 5
+./build/bin/t150ctl leds 0
+```
+
+| Question | If the answer is not the expected one |
+| --- | --- |
+| Does `leds 1` light one light, or a mirrored pair, at the outer ends of the strip, and does `leds 5` light the whole strip? | new-lg4ff fills from bit 0 and names it `RPM1`. If `leds 1` lights the middle instead, the strip fills the other way and `t150_classic_leds` in `wheel_classic.c` reverses the bits. If nothing lights, record that: the command is G7's, read from code and never sent here. |
+
 Then the daemon, from a shell: `./build/bin/crossover-wheeld -v`, and once that
 works `./build/bin/crossover-wheeld -v -w` as the app runs it. With the wheel
 plugged in from cold it should say it switched the wheel at `046d:c267` out of
 boot mode, then `wheel 046d:c266 open`. A game in the bottle with `T150_LOG` set
 should then log `wrapped the wheel`.
+
+With the daemon running, Assetto Corsa or Competizione on track and
+`T150_LOG` set, the proxy log should say it found Assetto Corsa's shared
+memory, `crossover-wheeld -v` should say the game is sending its revs, and the
+strip should climb with the revs. Record which games log escapes and what
+they are: that is how a game other than Assetto Corsa EVO is learnt.
 
 ## The Logitech G29: what its first session has to measure
 
@@ -733,6 +752,9 @@ and run these in order, with nothing else holding the wheel.
 | 2 | Does the two command switch work on the unnumbered report? | The daemon sends it this way (`report_switch` in `hid_darwin.c`). |
 | 3 | Does it come back at `046d:c24f`, with the firmware's descriptor: no report id and a sixteen byte output report? | `out_report_id` and `out_report_len` in `wheel_g29.c` follow what it declares. |
 | 4 | Does the constant move the rim, and which way does `0xa0` turn it? | The same question and the same consequence as the G923's step 4. |
+
+Its rev lights take the same command as the G923's, so the G923's `t150ctl
+leds` check applies to it unchanged, at `046d:c24f`.
 
 Then the daemon, as for the G923: `./build/bin/crossover-wheeld -v` should say
 it switched the wheel at `046d:c294` out of boot mode, then `wheel 046d:c24f

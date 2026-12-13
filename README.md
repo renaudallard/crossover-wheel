@@ -476,7 +476,7 @@ in-bottle bus driver was considered and rejected.
 | build, CI, docs, man pages | working |
 | `install.sh` | installs both halves, tested against a synthetic CrossOver tree; the bottle half has only been run for real by hand |
 | `crossover-wheel.app` | the menu bar item and graphical installer. **Compiled by CI, and no test presses any of it**: what it does to a bottle goes through `install.sh`, which is tested, but running and restarting the daemon, the login items, the boot switch and the self update are its own |
-| `t150ctl`, `t150boot` | working on hardware, including the rotation range, which visibly shortens and restores the wheel's travel. `t150ctl` also sets a G923 or a G29, which has never run |
+| `t150ctl`, `t150boot` | working on hardware, including the rotation range, which visibly shortens and restores the wheel's travel. `t150ctl` also sets a G923 or a G29 and lights their rev lights, which has never run |
 
 The encoders turn a normalized effect into the wheel's packets and are the
 only code that knows both DirectInput units and wheel units. They do no I/O,
@@ -746,6 +746,7 @@ there, a Logitech wheel taking 40 to 900 degrees and no gain:
 ```sh
 ./build/bin/t150ctl range 270          # three quarters of a turn lock to lock
 ./build/bin/t150ctl autocenter 0       # let go of the wheel completely
+./build/bin/t150ctl leds 5             # every rev light on a G923 or G29
 ./build/bin/t150ctl status
 ```
 
@@ -758,7 +759,9 @@ What `t150ctl` sets by hand lasts until the daemon states its own. It states
 its `-a` spring every time it takes the wheel and every time a game lets go of
 it, and its `-r` range, when it was given one, every time a game connects and
 after a replug while one is connected. Those two are what the menu's rows set,
-so they are what a game finds the wheel at.
+so they are what a game finds the wheel at. The rev lights stay as `t150ctl` left them
+until a game connects and says its revs, or the number the daemon itself last
+lit changes: it compares with what it wrote, not with what `t150ctl` did.
 
 ## Running the daemon
 

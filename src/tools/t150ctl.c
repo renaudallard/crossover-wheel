@@ -1,5 +1,6 @@
 /*
- * t150ctl - set the wheel's rotation range, gain and autocenter.
+ * t150ctl - set the wheel's rotation range, gain and autocenter, and light
+ * a Logitech wheel's rev lights.
  *
  * A T150 by default, or a Logitech G923 or G29 in native mode when no T150
  * is there, looked for in the daemon's own order. Those two speak the
@@ -84,13 +85,16 @@ usage(void)
 	    "                     on a G923 or a G29\n"
 	    "  gain N             overall force, 0 to %u, on a T150 only\n"
 	    "  autocenter N       centring spring, 0 to %u, 0 releases it\n"
+	    "  leds N             light the first N of a G923's or a G29's\n"
+	    "                     %u rev lights, 0 for none\n"
 	    "  status             what the wheel says it is\n"
 	    "\n"
 	    "  Needs no privilege and does not take the wheel from a running\n"
 	    "  game. The wheel keeps these settings until it is unplugged.\n",
 	    T150_VID, T150_PID_FIRMWARE, G923_VID, G923_PID, G29_VID, G29_PID,
 	    T150_RANGE_MIN, T150_RANGE_MAX, t150_wheel_g923.range_min,
-	    t150_wheel_g923.range_max, T150_DI_MAX, T150_DI_MAX);
+	    t150_wheel_g923.range_max, T150_DI_MAX, T150_DI_MAX,
+	    t150_wheel_g923.leds_count);
 	exit(2);
 }
 
@@ -118,6 +122,8 @@ add(struct job *j, const uint8_t *src, size_t n)
  * sends it, padded to its whole output report as the daemon pads them.
  * Returns -1 for a value the wheel does not take, or for gain, which such a
  * wheel takes none of on the wire: the daemon scales every force itself.
+ * The rev lights are what a running game's revs set through the daemon, so
+ * this is for seeing that they light at all.
  */
 static int
 build_classic(struct job *j, const struct t150_wheel *w, const char *cmd,
@@ -135,6 +141,10 @@ build_classic(struct job *j, const struct t150_wheel *w, const char *cmd,
 		if (v > T150_DI_MAX)
 			return -1;
 		n = w->autocenter(out, MAX_PKT, (uint32_t)v);
+	} else if (strcmp(cmd, "leds") == 0) {
+		if (w->leds == NULL || v > w->leds_count)
+			return -1;
+		n = w->leds(out, MAX_PKT, (unsigned int)v);
 	} else {
 		return -1;
 	}
@@ -317,7 +327,7 @@ known(int argc, char *argv[], unsigned long *v)
 		return 0;
 
 	return strcmp(argv[0], "range") == 0 || strcmp(argv[0], "gain") == 0 ||
-	    strcmp(argv[0], "autocenter") == 0;
+	    strcmp(argv[0], "autocenter") == 0 || strcmp(argv[0], "leds") == 0;
 }
 
 int
@@ -376,6 +386,10 @@ main(int argc, char *argv[])
 	}
 
 	w = t != NULL ? t->classic : NULL;
+	if (w == NULL && strcmp(argv[0], "leds") == 0) {
+		probe_devlist_close(&dl);
+		errx(1, "a T150 has no rev lights");
+	}
 	if (w == NULL) {
 		if (build(&j, argc, argv) != 0) {
 			probe_devlist_close(&dl);
@@ -389,6 +403,9 @@ main(int argc, char *argv[])
 		if (strcmp(argv[0], "range") == 0)
 			errx(1, "a %s takes %u to %u degrees", t->name,
 			    w->range_min, w->range_max);
+		if (strcmp(argv[0], "leds") == 0)
+			errx(1, "a %s has %u rev lights", t->name,
+			    w->leds_count);
 		usage();
 	}
 	if (w != NULL)
