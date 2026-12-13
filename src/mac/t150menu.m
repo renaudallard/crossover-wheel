@@ -160,6 +160,11 @@ static const struct known_wheel known_wheels[] = {
  */
 @property (assign) BOOL restartOwed;
 /*
+ * An update is being downloaded or put in place, from "Update now" until it
+ * quits this application or fails. No other update dialog is shown meanwhile.
+ */
+@property (assign) BOOL downloading;
+/*
  * And what the login job was running with when the first such setting was
  * picked. The plist is rewritten at the pick, so by the time the game lets
  * go it no longer says what the running job was started with, and comparing
@@ -3254,7 +3259,8 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	 * Nor during an install into a bottle: updating quits this
 	 * application, and install.sh is running from inside it.
 	 */
-	if (![self autoUpdate] || self.autoChecking || self.installing)
+	if (![self autoUpdate] || self.autoChecking || self.installing ||
+	    self.downloading)
 		return;
 	if (now >= last && now - last < UPDATE_DAY_SECS)
 		return;
@@ -3371,7 +3377,8 @@ version_number(NSString *v)
  * The answer to a check, on the main run loop in its default mode. Put off
  * while the menu waits for a task to finish, because NSTask's wait runs this
  * mode too and a dialog opened there stopped the daemon being restarted
- * until somebody answered it.
+ * until somebody answered it, and while an update is already being
+ * downloaded, where a second offer of the same update would stack over it.
  */
 - (void)takeUpdate:(NSString *)latest mine:(NSString *)mine
     dmg:(NSString *)dmg sums:(NSString *)sums error:(NSError *)e
@@ -3386,6 +3393,14 @@ version_number(NSString *v)
 			[weak takeUpdate:latest mine:mine dmg:dmg sums:sums
 			    error:e announce:announce];
 		}];
+		return;
+	}
+	/* After the wait above, since the note is a dialog too. */
+	if (self.downloading) {
+		if (announce)
+			[self note:@"An update is already being downloaded."];
+		else
+			self.autoChecking = NO;
 		return;
 	}
 
@@ -3516,9 +3531,17 @@ sha256_of(NSData *d)
  * is a truncated or corrupted download, which is the failure that would
  * otherwise leave a half-written application in /Applications.
  */
+/* Every way an update can fail ends here, so the next check can offer it. */
+- (void)updateFailed:(NSString *)text
+{
+	self.downloading = NO;
+	[self note:text];
+}
+
 - (void)downloadUpdate:(NSString *)dmgURL sums:(NSString *)sumsURL
     version:(NSString *)version
 {
+	self.downloading = YES;
 	NSURL *u = [NSURL URLWithString:dmgURL];
 	/*
 	 * Which line of SHA256SUMS belongs to this download. The name the
@@ -3540,7 +3563,7 @@ sha256_of(NSData *d)
 
 		if (img == nil || img.length == 0) {
 			dispatch_async(dispatch_get_main_queue(), ^{
-				[self note:e != nil ? e.localizedDescription
+				[self updateFailed:e != nil ? e.localizedDescription
 				    : @"The download was empty."];
 			});
 			return;
@@ -3596,7 +3619,7 @@ sha256_of(NSData *d)
 		 */
 		if (want == nil) {
 			dispatch_async(dispatch_get_main_queue(), ^{
-				[self note:@"That release publishes no "
+				[self updateFailed:@"That release publishes no "
 				    "checksum, so the download was not "
 				    "verified and nothing was changed. "
 				    "Download it yourself from the releases "
@@ -3608,7 +3631,7 @@ sha256_of(NSData *d)
 		if (![[sha256_of(img) lowercaseString]
 		    isEqualToString:[want lowercaseString]]) {
 			dispatch_async(dispatch_get_main_queue(), ^{
-				[self note:@"The download did not match its "
+				[self updateFailed:@"The download did not match its "
 				    "published checksum. Nothing was changed."];
 			});
 			return;
@@ -3635,13 +3658,13 @@ sha256_of(NSData *d)
 	[fm createDirectoryAtPath:tmp withIntermediateDirectories:YES
 	    attributes:nil error:NULL];
 	if (![image writeToFile:dmg atomically:YES]) {
-		[self note:@"Could not write the download to disk."];
+		[self updateFailed:@"Could not write the download to disk."];
 		return;
 	}
 
 	if ([self run:@"/usr/bin/hdiutil" args:@[ @"attach", @"-nobrowse",
 	    @"-readonly", @"-mountpoint", mnt, dmg ]] != 0) {
-		[self note:@"Could not open the downloaded disk image."];
+		[self updateFailed:@"Could not open the downloaded disk image."];
 		return;
 	}
 
@@ -3651,7 +3674,7 @@ sha256_of(NSData *d)
 	(void)[self run:@"/usr/bin/hdiutil" args:@[ @"detach", mnt, @"-quiet" ]];
 
 	if (!got) {
-		[self note:@"The disk image did not contain the application."];
+		[self updateFailed:@"The disk image did not contain the application."];
 		return;
 	}
 
@@ -3673,7 +3696,7 @@ sha256_of(NSData *d)
 	 */
 	if ([self run:@"/usr/bin/codesign" args:@[ @"--verify", @"--deep",
 	    @"--strict", staged ]] != 0) {
-		[self note:@"The downloaded application is not correctly "
+		[self updateFailed:@"The downloaded application is not correctly "
 		    "signed. Nothing was changed."];
 		return;
 	}
@@ -3682,7 +3705,7 @@ sha256_of(NSData *d)
 	NSString *want = [[NSBundle mainBundle] bundleIdentifier];
 
 	if (nb == nil || ![nb.bundleIdentifier isEqualToString:want]) {
-		[self note:[NSString stringWithFormat:@"The downloaded "
+		[self updateFailed:[NSString stringWithFormat:@"The downloaded "
 		    "application identifies itself as %@ rather than %@. "
 		    "Nothing was changed.",
 		    nb.bundleIdentifier ?: @"nothing", want]];
@@ -3696,7 +3719,7 @@ sha256_of(NSData *d)
 	    [[NSBundle mainBundle] bundlePath],
 	    [NSString stringWithFormat:@"%d", getpid()] ];
 	if (![t launchAndReturnError:NULL]) {
-		[self note:@"Could not start the updater."];
+		[self updateFailed:@"Could not start the updater."];
 		return;
 	}
 
