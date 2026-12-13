@@ -308,8 +308,9 @@ notices a replug. The menu keeps every setting in a file beside the daemon's
 endpoint, `settings`, which the daemon is started with (`-c`) and reads again
 when the menu signals it, so a change reaches the daemon at once, during a
 game too, with no restart. A daemon started at login before this release
-does not read that file; it is restarted once, a few seconds after the game
-lets go of the wheel, and the one that comes back does. The spring is
+does not read that file; it is restarted once, at the first change, at once
+with no game connected or a few seconds after the game lets go of the wheel,
+and the one that comes back does. The spring is
 also what the wheel returns to whenever a game lets go, rather than being
 released outright: that used to undo the setting on the first game that
 exited, so it survived one game at most.
