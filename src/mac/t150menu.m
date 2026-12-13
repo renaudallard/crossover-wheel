@@ -29,12 +29,23 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "mac/bootswitch.h"
 #include "t150/g29.h"
 #include "t150/g923.h"
 #include "t150/t150.h"
+
+/*
+ * The automatic update check, see autoUpdate: the defaults it keeps, the
+ * least time between two checks, and how often the timer asks whether that
+ * has passed.
+ */
+#define AUTO_UPDATE_KEY		@"checkUpdatesAutomatically"
+#define LAST_CHECK_KEY		@"lastUpdateCheck"
+#define UPDATE_DAY_SECS		(24.0 * 60.0 * 60.0)
+#define UPDATE_POLL_SECS	(60.0 * 60.0)
 
 #define AGENT_LABEL	@"it.allard.crossover-wheeld"
 
@@ -133,6 +144,13 @@ static const struct known_wheel known_wheels[] = {
 @property (strong) NSMenuItem *statusLine;
 @property (strong) NSMenuItem *runItem;
 @property (strong) NSMenuItem *loginItem;
+@property (strong) NSMenuItem *autoUpdateItem;
+/* Asks hourly whether a day has passed since the last automatic check. */
+@property (strong) NSTimer *updateTimer;
+/* An automatic check is asking, or its answer is on the screen. */
+@property (assign) BOOL autoChecking;
+/* When it started asking, for a manual check answered meanwhile. */
+@property (assign) double autoStarted;
 @property (strong) NSMenuItem *rotationItem;
 @property (strong) NSTimer *watch;
 @property (assign) BOOL clientConnected;
@@ -491,6 +509,12 @@ static const struct known_wheel known_wheels[] = {
 	u.target = self;
 	[m addItem:u];
 
+	self.autoUpdateItem = [[NSMenuItem alloc]
+	    initWithTitle:@"Check for updates automatically"
+	    action:@selector(toggleAutoUpdate:) keyEquivalent:@""];
+	self.autoUpdateItem.target = self;
+	[m addItem:self.autoUpdateItem];
+
 	NSMenuItem *q = [[NSMenuItem alloc] initWithTitle:@"Quit"
 	    action:@selector(quit:) keyEquivalent:@"q"];
 	q.target = self;
@@ -515,6 +539,15 @@ static const struct known_wheel known_wheels[] = {
 		(void)t;
 		[weak watchWheel];
 	}];
+	/*
+	 * And while a dialog is up, which is a mode of its own that a timer
+	 * scheduled as above never fires in. The daily update check can put
+	 * one up with nobody at the machine, and a wheel plugged in under it
+	 * hours later would otherwise wait at its boot id until somebody
+	 * answered. Nothing the watch does puts up a dialog of its own.
+	 */
+	[[NSRunLoop mainRunLoop] addTimer:self.watch
+	    forMode:NSRunLoopCommonModes];
 
 	/*
 	 * Waking is one of the three things that put the wheel back into boot
@@ -564,9 +597,16 @@ static const struct known_wheel known_wheels[] = {
 
 	/*
 	 * Every launch, and quietly: it says nothing at all unless there is
-	 * something newer than this.
+	 * something newer than this. Then once a day for as long as it runs,
+	 * since a menu bar item can run for weeks. See autoUpdateDue.
 	 */
-	[self lookForUpdate:NO];
+	if ([self autoUpdate])
+		[self autoLookForUpdate];
+	self.updateTimer = [NSTimer scheduledTimerWithTimeInterval:
+	    UPDATE_POLL_SECS repeats:YES block:^(NSTimer *t) {
+		(void)t;
+		[weak autoUpdateDue];
+	}];
 
 	/*
 	 * An argument list that changed between releases reaches nobody who
@@ -681,6 +721,8 @@ static const struct known_wheel known_wheels[] = {
 		    [self.staleBottles componentsJoinedByString:@", "]];
 
 	self.loginItem.state = [self loginEnabled] ? NSControlStateValueOn
+	    : NSControlStateValueOff;
+	self.autoUpdateItem.state = [self autoUpdate] ? NSControlStateValueOn
 	    : NSControlStateValueOff;
 }
 
@@ -2560,6 +2602,78 @@ static NSString * const springNames[] = { @"Off", @"Light", @"Medium",
 }
 
 /*
+ * The automatic check: at every launch, and then whenever a day has passed
+ * since the last one, never more often. On unless somebody turns it off,
+ * because that is what every release before the option did at launch. Off,
+ * nothing here asks the network anything by itself, and "Check for updates"
+ * still answers when asked.
+ *
+ * The day is measured on the wall clock and kept across launches, so a
+ * machine that sleeps is checked when it wakes and the hour comes round
+ * rather than a day of running time later. A clock set back counts as a day
+ * having passed, so one wrong date cannot stop the checks for good.
+ */
+- (BOOL)autoUpdate
+{
+	NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+
+	if ([ud objectForKey:AUTO_UPDATE_KEY] == nil)
+		return YES;
+
+	return [ud boolForKey:AUTO_UPDATE_KEY];
+}
+
+/*
+ * A check counts once it has had an answer and that answer has been dealt
+ * with: the time is written after any dialog it put up is closed. Written
+ * when it was asked, a dialog left open for a day was answered and at once
+ * shown again, because the hourly timer cannot fire while a dialog is up and
+ * fires the moment it closes; and a check made while the network was down
+ * counted as the day's. One that failed is tried again the next hour.
+ */
+- (void)autoLookForUpdate
+{
+	self.autoChecking = YES;
+	self.autoStarted = (double)time(NULL);
+	[self lookForUpdate:NO];
+}
+
+- (void)autoUpdateDue
+{
+	double now = (double)time(NULL), last = [[NSUserDefaults
+	    standardUserDefaults] doubleForKey:LAST_CHECK_KEY];
+
+	/*
+	 * Nor during an install into a bottle: updating quits this
+	 * application, and install.sh is running from inside it.
+	 */
+	if (![self autoUpdate] || self.autoChecking || self.installing)
+		return;
+	if (now >= last && now - last < UPDATE_DAY_SECS)
+		return;
+	[self autoLookForUpdate];
+}
+
+- (void)noteChecked
+{
+	[[NSUserDefaults standardUserDefaults] setDouble:(double)time(NULL)
+	    forKey:LAST_CHECK_KEY];
+}
+
+- (void)toggleAutoUpdate:(id)sender
+{
+	BOOL on = ![self autoUpdate];
+
+	(void)sender;
+	[[NSUserDefaults standardUserDefaults] setBool:on
+	    forKey:AUTO_UPDATE_KEY];
+	[self refresh];
+	/* Switched on after a long while off: the day may already be up. */
+	if (on)
+		[self autoUpdateDue];
+}
+
+/*
  * Quiet when it runs itself at launch and talkative when a person asks.
  * Telling somebody they are up to date is an answer to a question; saying it
  * unprompted every time the application starts is noise, and noise trains
@@ -2623,7 +2737,22 @@ version_number(NSString *v)
 		if ([latest hasPrefix:@"v"])
 			latest = [latest substringFromIndex:1];
 
-		dispatch_async(dispatch_get_main_queue(), ^{
+		/*
+		 * The answer is dealt with from the main run loop in its
+		 * default mode, rather than from the main queue as everything
+		 * else here is, because it may put up a dialog that nobody is
+		 * there to answer. One put up from a main queue block leaves
+		 * the main queue unserviced until it is closed, and with it the
+		 * daemon's restart and its log. And the default mode only,
+		 * which a dialog already up does not run, so this never lands
+		 * on top of another one. CFRunLoop rather than NSRunLoop,
+		 * because this runs on the session's thread and only the
+		 * former is documented as safe there, and CFRunLoopWakeUp
+		 * because a block queued this way does not wake the run loop
+		 * by itself.
+		 */
+		CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode,
+		    ^{
 			/*
 			 * A build that carries no version, or the makefile's
 			 * fallback for one, cannot be compared against
@@ -2634,13 +2763,45 @@ version_number(NSString *v)
 			 */
 			NSString *v = version_number(mine);
 
-			if (!announce && (latest.length == 0 ||
-			    v.length == 0 || [v isEqualToString:@"0"] ||
-			    [v isEqualToString:version_number(latest)]))
+			/*
+			 * Asked by hand, it answers whatever it found, and an
+			 * answer counts as the day's check, so the automatic
+			 * one does not ask the same question again straight
+			 * after.
+			 */
+			if (announce) {
+				[self showUpdate:latest mine:mine dmg:dmg
+				    sums:sums error:e];
+				if (latest.length > 0)
+					[self noteChecked];
 				return;
-			[self showUpdate:latest mine:mine dmg:dmg sums:sums
-			    error:e];
+			}
+			/*
+			 * Automatic: a failure, or an install running, is
+			 * tried again at the next hour, and the day counts
+			 * from when any dialog shown here was closed. Nothing
+			 * is shown when the option was turned off meanwhile,
+			 * or a check by hand has answered since this one
+			 * started.
+			 */
+			if (latest.length > 0 && !self.installing) {
+				double last = [[NSUserDefaults
+				    standardUserDefaults]
+				    doubleForKey:LAST_CHECK_KEY];
+				/* A time ahead of the clock was not a check. */
+				BOOL answered = last >= self.autoStarted &&
+				    last <= (double)time(NULL);
+
+				if ([self autoUpdate] && !answered &&
+				    v.length > 0 && ![v isEqualToString:@"0"] &&
+				    ![v isEqualToString:version_number(latest)])
+					[self showUpdate:latest mine:mine
+					    dmg:dmg sums:sums error:e];
+				[self noteChecked];
+			}
+			self.autoChecking = NO;
 		});
+		CFRunLoopWakeUp(CFRunLoopGetMain());
 	}] resume];
 }
 

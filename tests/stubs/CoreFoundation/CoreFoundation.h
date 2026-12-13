@@ -94,6 +94,12 @@ CFArrayRef CFArrayCreate(CFAllocatorRef, const void **, CFIndex,
 CFIndex CFDataGetLength(CFDataRef);
 const uint8_t *CFDataGetBytePtr(CFDataRef);
 CFRunLoopRef CFRunLoopGetCurrent(void);
+CFRunLoopRef CFRunLoopGetMain(void);
+void CFRunLoopWakeUp(CFRunLoopRef);
+/* As the real header has it, only where blocks are compiled. */
+#if __BLOCKS__
+void CFRunLoopPerformBlock(CFRunLoopRef, CFTypeRef, void (^)(void));
+#endif
 void CFRunLoopAddSource(CFRunLoopRef, CFRunLoopSourceRef, CFStringRef);
 void CFRunLoopStop(CFRunLoopRef);
 void CFRunLoopRemoveSource(CFRunLoopRef, CFRunLoopSourceRef, CFStringRef);

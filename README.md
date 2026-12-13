@@ -218,9 +218,12 @@ left the same empty file. Nothing else would ever shorten that file,
 so the application empties it once it passes a few megabytes: what a log is
 for here is the session you are about to describe.
 
-**Updates install themselves.** The application looks for a new release every
-time it starts, and says nothing unless there is one; *Check for updates* in
-the menu asks on demand and does answer when there is nothing new. Installing
+**Updates install themselves.** With *Check for updates automatically* ticked
+in the menu, which it is unless you untick it, the application looks for a new
+release every time it starts and then once a day for as long as it runs,
+an hour later when a check could not reach the releases page, and says nothing
+unless there is one. Unticked, it never asks by itself. *Check for
+updates* asks on demand either way, and does answer when there is nothing new. Installing
 one downloads the disk image, checks it against the checksum published beside
 it under that image's own name and refuses to go on without one, verifies its
 signature and that it identifies itself as this application,

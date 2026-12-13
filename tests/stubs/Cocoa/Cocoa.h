@@ -252,12 +252,23 @@ typedef struct {
 - (void)invalidate;
 @end
 
+typedef NSString *NSRunLoopMode;
+extern NSRunLoopMode const NSRunLoopCommonModes;
+
+@interface NSRunLoop : NSObject
++ (NSRunLoop *)mainRunLoop;
+- (void)addTimer:(NSTimer *)timer forMode:(NSRunLoopMode)mode;
+@end
+
 @interface NSUserDefaults : NSObject
 + (NSUserDefaults *)standardUserDefaults;
 - (BOOL)boolForKey:(NSString *)k;
 - (NSInteger)integerForKey:(NSString *)k;
 - (void)setBool:(BOOL)v forKey:(NSString *)k;
 - (void)setInteger:(NSInteger)v forKey:(NSString *)k;
+- (id)objectForKey:(NSString *)k;
+- (double)doubleForKey:(NSString *)k;
+- (void)setDouble:(double)v forKey:(NSString *)k;
 - (void)removeObjectForKey:(NSString *)k;
 @end
 
