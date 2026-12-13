@@ -387,6 +387,12 @@ t150_classic_is_leds(const uint8_t *buf, size_t len)
  */
 #define T150_LEDS_RETRY_MS	1000u
 
+/*
+ * With -f, how long the full strip stays on and then off while the revs are
+ * at the redline: five flashes a second, a choice made here.
+ */
+#define T150_LEDS_FLASH_MS	100u
+
 struct t150_slot {
 	uint8_t			used;
 	/*
@@ -520,6 +526,23 @@ struct t150_session {
 	uint32_t		 fx_strength[T150_FX_FAMILIES];
 	/* -l, how the rev lights fill: a bar or shift lights. */
 	uint8_t			 leds_style;
+	/*
+	 * -f, flash the full strip at the redline, and whether it is flashing
+	 * now, which half of the flash it is in and when that half ends. The
+	 * tick drives it, since the revs only come when they change.
+	 */
+	uint8_t			 leds_flash;
+	uint8_t			 flashing;
+	uint8_t			 flash_on;
+	uint64_t		 next_flash_ms;
+	/*
+	 * And how long it goes on flashing through revs below the redline,
+	 * with what it shows once it stops: an engine on its limiter dips
+	 * below the redline and back faster than a flash, and stopping on
+	 * every dip restarted the flash lit each time, so it never went dark.
+	 */
+	uint64_t		 flash_hold_ms;
+	uint8_t			 flash_rest;
 	/*
 	 * The centring spring, in the same 0 to 10000.
 	 *

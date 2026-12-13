@@ -159,7 +159,8 @@ you would rather drive at a shorter range: set both to the same number.
 The menu's Strength rows scale the strength the game asks for, from 100%
 down to 30%, and its Effect strengths rows do the same for constant force,
 vibrations, spring and damper on their own, down to off. Its Rev lights rows choose how a G923's or a G29's rev lights
-fill: a bar from half the redline, or shift lights near the redline. All of
+fill: a bar from half the redline, or shift lights near the redline, and
+whether the full strip flashes at the redline. All of
 them take effect when no game is holding the wheel: changed during a game, the
 menu restarts the daemon with them a few seconds after the game lets go.
 

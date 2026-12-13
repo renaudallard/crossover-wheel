@@ -330,6 +330,8 @@ Logitech's software has besides those two:
 - **Rev lights**, on a G923 or a G29: *Bar* fills the strip from half the
   redline to the redline, and *Shift lights* keeps it dark until the game's
   own first shift light, or 85% of the redline for a game that names none.
+  *Flash at the redline* makes the full strip flash there, five times a
+  second, until the revs drop.
   Which games light them is under [Scope](#scope).
 
 Neither is sent to the wheel by hand, so changing one during a game takes

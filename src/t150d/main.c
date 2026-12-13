@@ -679,7 +679,7 @@ struct session_opts {
 	unsigned int	range_deg, autocenter, strength;
 	unsigned int	fx[T150_FX_FAMILIES];
 	int		always_triple, early_pass, verbose;
-	uint8_t		leds_style;
+	uint8_t		leds_style, leds_flash;
 };
 
 static void
@@ -694,6 +694,7 @@ configure(struct t150_session *s, const struct session_opts *o)
 	for (i = 0; i < T150_FX_FAMILIES; i++)
 		s->fx_strength[i] = o->fx[i];
 	s->leds_style = o->leds_style;
+	s->leds_flash = o->leds_flash;
 	s->always_triple = o->always_triple;
 	s->early_pass = o->early_pass;
 }
@@ -702,7 +703,7 @@ static void
 usage(void)
 {
 	fprintf(stderr,
-	    "usage: crossover-wheeld [-Entvw] [-a force] [-e endpoint]\n"
+	    "usage: crossover-wheeld [-Efntvw] [-a force] [-e endpoint]\n"
 	    "                        [-F c,p,s,d] [-g ms] [-l bar | shift]\n"
 	    "                        [-r degrees] [-s strength]\n"
 	    "\n"
@@ -714,6 +715,8 @@ usage(void)
 	    "               this itself, a person can\n"
 	    "  -e endpoint  where to publish the port and token\n"
 	    "               (default $HOME%s)\n"
+	    "  -f           flash a G923's or a G29's rev lights at the\n"
+	    "               redline\n"
 	    "  -F c,p,s,d   the strength of each family of effect, 0 to %u\n"
 	    "               each: constant and ramp, periodic, spring, and\n"
 	    "               damper with friction and inertia. Full by default\n"
@@ -780,7 +783,7 @@ main(int argc, char *argv[])
 	 */
 	int lockfd;
 
-	while ((ch = getopt(argc, argv, "EF:a:e:g:l:nr:s:tvw")) != -1) {
+	while ((ch = getopt(argc, argv, "EF:a:e:fg:l:nr:s:tvw")) != -1) {
 		switch (ch) {
 		case 'a':
 			if (parse_level(optarg, &o.autocenter) != 0)
@@ -788,6 +791,9 @@ main(int argc, char *argv[])
 			break;
 		case 'e':
 			epopt = optarg;
+			break;
+		case 'f':
+			o.leds_flash = 1;
 			break;
 		case 'g':
 			if (parse_ms(optarg, &gap_ms) != 0)

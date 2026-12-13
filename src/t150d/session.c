@@ -810,6 +810,7 @@ session_safe_state(struct t150_session *s, const char *why, int keep_intent)
 	 * revs until somebody else lit it. A client the watchdog was wrong
 	 * about says its revs again within a second and gets them back.
 	 */
+	s->flashing = 0;
 	if (s->leds_used)
 		leds_set(s, 0);
 
@@ -1843,6 +1844,7 @@ do_revs(struct t150_session *s, const uint8_t *payload, size_t len,
 {
 	const struct t150_wheel *wh = s->be->wheel;
 	struct t150_revs r;
+	unsigned int lit;
 
 	if (t150_proto_unpack_revs(payload, len, &r) != 0) {
 		reply_err(rep, T150_ERR_BAD_FRAME);
@@ -1859,6 +1861,8 @@ do_revs(struct t150_session *s, const uint8_t *payload, size_t len,
 			daemon_log("the game is sending its revs, and this "
 			    "wheel has no rev lights\n");
 		s->leds_said |= LEDS_SAID_NONE;
+		/* A wheel swapped for one without lights has no flash. */
+		s->flashing = 0;
 		return;
 	}
 	if (s->verbose && !(s->leds_said & LEDS_SAID_REVS))
@@ -1866,8 +1870,33 @@ do_revs(struct t150_session *s, const uint8_t *payload, size_t len,
 		    "rev lights\n");
 	s->leds_said |= LEDS_SAID_REVS;
 
-	leds_set(s, t150_revs_lit(&r, wh->leds_count,
-	    (enum t150_revs_style)s->leds_style));
+	lit = t150_revs_lit(&r, wh->leds_count,
+	    (enum t150_revs_style)s->leds_style);
+
+	/*
+	 * The whole strip at the redline flashes with -f, starting lit. Revs
+	 * that keep arriving at the redline leave the flash where it is, and
+	 * so do revs that dip below it for less than two flashes, which is an
+	 * engine bouncing on its limiter; the tick ends the flash once that
+	 * hold is over, with whatever the revs light then.
+	 */
+	if (s->leds_flash && lit == wh->leds_count && lit > 0) {
+		if (!s->flashing) {
+			s->flashing = 1;
+			s->flash_on = 1;
+			s->next_flash_ms = s->clock_ms + T150_LEDS_FLASH_MS;
+		}
+		s->flash_hold_ms = s->clock_ms + 2 * T150_LEDS_FLASH_MS;
+		s->flash_rest = (uint8_t)lit;
+		leds_set(s, s->flash_on ? lit : 0);
+		return;
+	}
+	if (s->flashing && s->clock_ms < s->flash_hold_ms) {
+		s->flash_rest = (uint8_t)lit;
+		return;
+	}
+	s->flashing = 0;
+	leds_set(s, lit);
 }
 
 static void
@@ -2608,6 +2637,23 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 		leds_set(s, 0);
 
 	/*
+	 * The flash's next half, for a client still there on a wheel with
+	 * lights, or its end once the revs have been below the redline for
+	 * the whole hold.
+	 */
+	if (s->flashing && (!s->hello || s->be->wheel->leds == NULL))
+		s->flashing = 0;
+	if (s->flashing && s->flash_rest != s->be->wheel->leds_count &&
+	    now_ms >= s->flash_hold_ms) {
+		s->flashing = 0;
+		leds_set(s, s->flash_rest);
+	} else if (s->flashing && now_ms >= s->next_flash_ms) {
+		s->flash_on = !s->flash_on;
+		s->next_flash_ms = now_ms + T150_LEDS_FLASH_MS;
+		leds_set(s, s->flash_on ? s->be->wheel->leds_count : 0);
+	}
+
+	/*
 	 * What a displacing client's hello could not say yet: it proved its
 	 * token before the incumbent had been made safe, so its settings
 	 * waited for the caller to do that.
@@ -2809,6 +2855,9 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	    s->next_emit_ms > now_ms &&
 	    next > (unsigned int)(s->next_emit_ms - now_ms))
 		next = (unsigned int)(s->next_emit_ms - now_ms);
+	if (s->flashing && s->next_flash_ms > now_ms &&
+	    next > (unsigned int)(s->next_flash_ms - now_ms))
+		next = (unsigned int)(s->next_flash_ms - now_ms);
 	/* An owed off is tried again when its wait is over. */
 	if (s->leds_off_owed && s->leds_retry_ms > now_ms &&
 	    next > (unsigned int)(s->leds_retry_ms - now_ms))

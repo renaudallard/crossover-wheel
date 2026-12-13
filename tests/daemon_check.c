@@ -5786,6 +5786,95 @@ test_effect_strengths(void)
 	    "write 7: 11 00 c0 00 00 00 00\n");
 }
 
+/*
+ * -f flashes the full strip at the redline on the tick, and stops as the revs
+ * drop; without it the full strip stays full.
+ */
+static void
+test_g923_rev_lights_flash(void)
+{
+	unsigned int wait;
+
+	g_reset();
+	g_hello(0);
+	gsess.leds_flash = 1;
+	revs_on(&gsess, 8000, 0, 8000, 10);
+	expect_log("the redline lights the whole strip first",
+	    "write 7: f8 12 1f 00 00 00 00\n");
+	wait = t150_session_tick(&gsess, 11);
+	if (wait > T150_LEDS_FLASH_MS)
+		fail("a flashing strip did not keep the session waking");
+	expect_log("not off before its time", "");
+	(void)t150_session_tick(&gsess, 10 + T150_LEDS_FLASH_MS);
+	expect_log("then off", "write 7: f8 12 00 00 00 00 00\n");
+	revs_on(&gsess, 8100, 0, 8000, 10 + T150_LEDS_FLASH_MS + 5);
+	expect_log("revs still at the redline leave the flash alone", "");
+	(void)t150_session_tick(&gsess, 10 + 2 * T150_LEDS_FLASH_MS);
+	expect_log("then on again", "write 7: f8 12 1f 00 00 00 00\n");
+
+	revs_on(&gsess, 7000, 0, 8000, 10 + 2 * T150_LEDS_FLASH_MS + 5);
+	expect_log("a dip below the redline is held", "");
+	(void)t150_session_tick(&gsess, 10 + 4 * T150_LEDS_FLASH_MS);
+	expect_log("after the hold it fills again",
+	    "write 7: f8 12 0f 00 00 00 00\n");
+	(void)t150_session_tick(&gsess, 10 + 6 * T150_LEDS_FLASH_MS);
+	expect_log("and the flash has stopped", "");
+
+	/*
+	 * An engine on its limiter, bouncing across the redline every 20 ms:
+	 * the flash still goes dark.
+	 */
+	g_reset();
+	g_hello(0);
+	gsess.leds_flash = 1;
+	{
+		uint64_t t;
+
+		for (t = 10; t < 10 + 3 * T150_LEDS_FLASH_MS; t += 20) {
+			revs_on(&gsess, (t / 20) % 2 ? 8000 : 7900, 0, 8000,
+			    t);
+			(void)t150_session_tick(&gsess, t);
+		}
+	}
+	if (!log_contains("write 7: f8 12 00 00 00 00 00\n"))
+		fail("a limiter bounce kept the flash from going dark");
+
+	/* Flashing at a safe state: off, and no more flashes. */
+	revs_on(&gsess, 8000, 0, 8000, 1000);
+	drain_log();
+	t150_session_end(&gsess, "the client went");
+	expect_log("a client going stops the flash dark",
+	    "write 7: f5 00 00 00 00 00 00\n"
+	    "write 7: f8 12 00 00 00 00 00\n");
+	(void)t150_session_tick(&gsess, 1000 + 3 * T150_LEDS_FLASH_MS);
+	if (log_contains("f8 12 1f"))
+		fail("the strip flashed on after the client went");
+
+	/*
+	 * And at the watchdog, which leaves the client's hello standing: no
+	 * flash on a wheel nobody is driving.
+	 */
+	g_reset();
+	g_hello(0);
+	gsess.leds_flash = 1;
+	revs_on(&gsess, 8000, 0, 8000, 10);
+	drain_log();
+	(void)t150_session_tick(&gsess, 10 + T150_WATCHDOG_MS);
+	drain_log();
+	(void)t150_session_tick(&gsess, 10 + T150_WATCHDOG_MS +
+	    3 * T150_LEDS_FLASH_MS);
+	if (log_contains("f8 12 1f"))
+		fail("the strip flashed on after the watchdog");
+
+	/* Without -f the full strip stays full. */
+	g_reset();
+	g_hello(0);
+	revs_on(&gsess, 8000, 0, 8000, 10);
+	drain_log();
+	(void)t150_session_tick(&gsess, 10 + 3 * T150_LEDS_FLASH_MS);
+	expect_log("no flash without -f", "");
+}
+
 /* A T150 has no lights: the revs are taken and nothing is written. */
 static void
 test_t150_takes_revs_and_writes_nothing(void)
@@ -5937,6 +6026,7 @@ main(void)
 	test_g923_rev_light_styles();
 	test_strength_scales_the_gain();
 	test_effect_strengths();
+	test_g923_rev_lights_flash();
 	test_g29_is_driven_like_a_g923();
 	test_g29_is_told_by_its_release();
 	test_a_range_outside_the_bounds_is_refused();

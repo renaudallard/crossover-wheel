@@ -1204,6 +1204,17 @@ static const int fxLevels[] = { 10000, 7500, 5000, 2500, 0 };
 		[sub addItem:it];
 	}
 
+	NSMenuItem *flash = [[NSMenuItem alloc]
+	    initWithTitle:@"Flash at the redline"
+	    action:@selector(toggleRevFlash:) keyEquivalent:@""];
+
+	flash.target = self;
+	flash.state = [[NSUserDefaults standardUserDefaults]
+	    boolForKey:@"revFlash"] ? NSControlStateValueOn :
+	    NSControlStateValueOff;
+	[sub addItem:[NSMenuItem separatorItem]];
+	[sub addItem:flash];
+
 	NSMenuItem *note = [[NSMenuItem alloc] initWithTitle:
 	    @"On a G923 or a G29" action:NULL keyEquivalent:@""];
 	note.enabled = NO;
@@ -1226,12 +1237,30 @@ static const int fxLevels[] = { 10000, 7500, 5000, 2500, 0 };
 	[self refresh];
 }
 
+- (void)toggleRevFlash:(NSMenuItem *)sender
+{
+	NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+	BOOL on = ![ud boolForKey:@"revFlash"];
+
+	[ud setBool:on forKey:@"revFlash"];
+	sender.state = on ? NSControlStateValueOn : NSControlStateValueOff;
+	[self daemonSettingsChanged];
+	[self refresh];
+}
+
+/*
+ * The two style rows only. tick: would reach the flash row too, which is a
+ * toggle of its own with the tag of the first of them.
+ */
 - (void)pickRevLights:(NSMenuItem *)sender
 {
 	[[NSUserDefaults standardUserDefaults] setInteger:sender.tag
 	    forKey:@"revLights"];
 	[self daemonSettingsChanged];
-	[self tick:sender.menu tag:sender.tag];
+	for (NSMenuItem *it in sender.menu.itemArray)
+		if (it.action == @selector(pickRevLights:))
+			it.state = it.tag == sender.tag ?
+			    NSControlStateValueOn : NSControlStateValueOff;
 	[self refresh];
 }
 
@@ -1386,6 +1415,8 @@ static const int fxLevels[] = { 10000, 7500, 5000, 2500, 0 };
 		    stringWithFormat:@"%d", [self storedStrength]] ]];
 	if ([self storedRevLights] == 1)
 		[args addObjectsFromArray:@[ @"-l", @"shift" ]];
+	if ([[NSUserDefaults standardUserDefaults] boolForKey:@"revFlash"])
+		[args addObject:@"-f"];
 	if ([self storedFx:0] < 10000 || [self storedFx:1] < 10000 ||
 	    [self storedFx:2] < 10000 || [self storedFx:3] < 10000)
 		[args addObjectsFromArray:@[ @"-F", [NSString

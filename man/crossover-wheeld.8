@@ -6,7 +6,7 @@
 .Nd force feedback daemon for the Thrustmaster T150, Logitech G923 and G29
 .Sh SYNOPSIS
 .Nm
-.Op Fl nv
+.Op Fl fnv
 .Op Fl a Ar force
 .Op Fl e Ar endpoint
 .Op Fl g Ar ms
@@ -160,6 +160,14 @@ watchdog rather than this is what makes it safe.
 It composes with the emitter rather than replacing it: the emitter bounds how
 often a pass runs and this bounds how long one takes, so a large gap lengthens
 a pass and therefore the interval between watchdog evaluations.
+.It Fl f
+Flash a G923's or a G29's rev lights at the redline: the whole strip goes
+off and on every 100 milliseconds for as long as the revs are there, and
+through dips below the redline of less than 200 milliseconds, which is an
+engine on its limiter, and fills as usual again once they have stayed below
+it that long. Either style of
+.Fl l
+flashes.
 .It Fl F Ar constant , Ns Ar periodic , Ns Ar spring , Ns Ar damper
 The strength of each family of effect, 0 to 10000 each and all full by
 default, as Thrustmaster's control panel groups them: constant forces and
@@ -655,7 +663,9 @@ proxy reads the engine's revs where a game leaves them and sends them as
 the revs, the revs at which the first light comes on, and the redline.
 .Nm
 lights the first where the strip starts, one more at each quarter of the way
-to the redline, and all five at it. Where it starts is
+to the redline, and all five at it, flashing there with
+.Fl f .
+Where it starts is
 .Fl l :
 half the redline for a bar, the default, and for shift lights the game's own
 first light, or 85% of the redline for a game that names none, which Assetto
