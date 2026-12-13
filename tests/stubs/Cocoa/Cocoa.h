@@ -268,6 +268,8 @@ extern NSRunLoopMode const NSRunLoopCommonModes;
 - (void)setBool:(BOOL)v forKey:(NSString *)k;
 - (void)setInteger:(NSInteger)v forKey:(NSString *)k;
 - (id)objectForKey:(NSString *)k;
+- (NSArray *)arrayForKey:(NSString *)k;
+- (void)setObject:(id)v forKey:(NSString *)k;
 - (double)doubleForKey:(NSString *)k;
 - (void)setDouble:(double)v forKey:(NSString *)k;
 - (void)removeObjectForKey:(NSString *)k;

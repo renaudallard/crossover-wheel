@@ -49,6 +49,8 @@
 
 /* How long after a game lets go before a restart it owed is made. */
 #define OWED_RESTART_SECS	5.0
+/* And the login job's arguments it is owed against, kept across a quit. */
+#define OWED_ARGS_KEY		@"owedLoginArgs"
 
 #define AGENT_LABEL	@"it.allard.crossover-wheeld"
 
@@ -660,6 +662,7 @@ static const struct known_wheel known_wheels[] = {
 	 * already has the feature on until the plist itself is rewritten.
 	 */
 	[self migrateLoginAgent];
+	[self resumeOwedRestart];
 }
 
 /*
@@ -2435,6 +2438,30 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	self.owedTimer = nil;
 	self.restartOwed = NO;
 	self.owedLoginArgs = nil;
+	[[NSUserDefaults standardUserDefaults]
+	    removeObjectForKey:OWED_ARGS_KEY];
+}
+
+/*
+ * A login daemon's owed restart outlives this application: the plist was
+ * rewritten at the pick, so after a quit nothing else would tell that the
+ * running job is still on the old arguments, and it kept them until the next
+ * login. Our own daemon stops with us, so only the login one is kept.
+ */
+- (void)resumeOwedRestart
+{
+	NSArray *a = [[NSUserDefaults standardUserDefaults]
+	    arrayForKey:OWED_ARGS_KEY];
+
+	if (a == nil)
+		return;
+	if (![self loginEnabled]) {
+		[self forgetOwedRestart];
+		return;
+	}
+	self.restartOwed = YES;
+	self.owedLoginArgs = a;
+	[self armOwedRestart:OWED_RESTART_SECS];
 }
 
 - (void)waitFor:(NSTask *)t
@@ -2503,6 +2530,9 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 		if (!self.restartOwed)
 			self.owedLoginArgs = was;
 		self.restartOwed = YES;
+		if (self.owedLoginArgs != nil)
+			[[NSUserDefaults standardUserDefaults]
+			    setObject:self.owedLoginArgs forKey:OWED_ARGS_KEY];
 		[self say:@"the new settings reach the daemon a few seconds "
 		    "after the game lets go of the wheel\n"];
 		return;
