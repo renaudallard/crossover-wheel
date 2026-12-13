@@ -8,6 +8,7 @@
 .Nm
 .Op Fl fnv
 .Op Fl a Ar force
+.Op Fl c Ar file
 .Op Fl e Ar endpoint
 .Op Fl g Ar ms
 .Op Fl E
@@ -193,6 +194,30 @@ Drive nothing. Print every packet that would have gone to the wheel instead,
 in the form
 .Xr t150-probe 1
 prints. This is the only behaviour on anything but macOS.
+.It Fl c Ar file
+Settings kept in
+.Ar file ,
+one option to a line as it is written on the command line, of
+.Fl r ,
+.Fl a ,
+.Fl s ,
+.Fl F ,
+.Fl l
+and
+.Fl f ,
+with blank lines and lines starting with
+.Ql #
+ignored. The file is read at the start and again on
+.Dv SIGUSR1 ,
+and what it names wins over the command line while what it leaves out is
+the command line's. A reload puts the change on the wheel at once, under a
+game that is driving: the gain at the new strength and the rotation for a
+client that is talking, or at its next frame for one that has gone quiet,
+every playing effect at its family's strength, the centring spring where no
+game's own is in force, and the rev lights from the next revs. A file that does not
+parse is left out whole, with a line, and the settings stay as they were. A
+file that is not there is no settings. This is how the menu bar application
+changes them while a game drives, rather than by restarting the daemon.
 .It Fl e Ar endpoint
 Where to publish the port and token, and what the single instance lock is
 taken on: a second daemon given the same path is refused, and one given a

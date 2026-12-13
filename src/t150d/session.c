@@ -1172,6 +1172,47 @@ session_apply_settings(struct t150_session *s)
 	}
 }
 
+void
+t150_session_restate(struct t150_session *s)
+{
+	size_t i;
+
+	/*
+	 * The gain and the range for a client that is there and talking. Not
+	 * by pending, which a session that took the wheel by displacement
+	 * keeps for good, and not while the client is quiet, when the gain
+	 * would arm the watchdog over the safe state it left: then they wait,
+	 * as a dropped packet's do, for the client's next frame.
+	 */
+	if (s->hello && s->clock_ms - s->last_frame_ms < T150_WATCHDOG_MS)
+		session_apply_settings(s);
+	else if (s->hello)
+		s->settings_lost |= LOST_REST;
+	/*
+	 * -a, wherever it is what the wheel should hold: no client, a client
+	 * that set no spring of its own, or one whose spring the watchdog has
+	 * parked. Not armed: a spring is no force a game left behind.
+	 */
+	if (!s->hello || !s->client_set_autocenter || s->spring_parked)
+		(void)emit_autocenter(s, s->autocenter);
+	/*
+	 * Every playing effect at the new strengths, as session_forget_wire
+	 * marks them: the pass compares the bytes, so one whose strength did
+	 * not move costs nothing. Not a stopped slot, which do_start flushes
+	 * when it is played.
+	 */
+	for (i = 0; i < T150_SLOT_MAX; i++)
+		if (s->slots[i].used && s->slots[i].playing &&
+		    s->slots[i].ef.kind != T150_EFFECT_NONE)
+			s->slots[i].dirty = 1;
+	if (host_mixer(s) && (s->hello || stops_owed(s)))
+		s->mix_owed = 1;
+	/* The lights at the new style, from the next revs. */
+	if (!s->leds_flash)
+		s->flashing = 0;
+	s->leds_known = 0;
+}
+
 /* Constant-time enough for a token that is not a security boundary anyway. */
 static int
 token_ok(const struct t150_session *s, const uint8_t *payload, size_t len)

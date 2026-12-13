@@ -5902,6 +5902,97 @@ test_g923_rev_lights_flash(void)
 	expect_log("no flash without -f", "");
 }
 
+/*
+ * -c's reload: settings changed under a running session reach the wheel at
+ * once. The gain at the new strength for a client that is there, every
+ * playing effect at its family's new strength, and -a when no client's
+ * spring is in force.
+ */
+static void
+test_restate(void)
+{
+	struct t150_effect ef;
+
+	/* A T150 with a client: the gain and the playing constant. */
+	reset_session();
+	hello(0);
+	load_and_play(0, 1);
+	(void)tick(1 + T150_EMIT_MS);
+	drain_log();
+	sess.strength = 5000;
+	sess.fx_strength[T150_FX_CONSTANT] = 5000;
+	t150_session_restate(&sess);
+	if (!log_contains("write 2: 43 40\n"))
+		fail("a reload did not state the gain at the new strength");
+	(void)tick(1 + 2 * T150_EMIT_MS);
+	if (!log_contains("write 4: 03 0e 00 20\n"))
+		fail("a reload did not reach the playing constant");
+	t150_session_end(&sess, "the client went");
+	drain_log();
+
+	/*
+	 * A session that took the wheel by displacement keeps its pending
+	 * flag; a reload still states the gain to it.
+	 */
+	reset_session();
+	sess.pending = 1;
+	frame(T150_OP_HELLO, (const uint8_t *)TOKEN, T150_TOKEN_LEN, 0,
+	    T150_OP_OK, T150_ERR_NONE);
+	(void)tick(1);
+	drain_log();
+	sess.strength = 5000;
+	t150_session_restate(&sess);
+	if (!log_contains("write 2: 43 40\n"))
+		fail("a displacing client was not given the reload's gain");
+	t150_session_end(&sess, "the client went");
+	drain_log();
+
+	/*
+	 * A client the watchdog found quiet: the reload arms nothing, and the
+	 * gain waits for the client's next frame.
+	 */
+	reset_session();
+	hello(0);
+	load_and_play(0, 1);
+	(void)tick(1 + T150_EMIT_MS);
+	(void)tick(1 + T150_WATCHDOG_MS);
+	drain_log();
+	if (sess.armed)
+		fail("the watchdog left the wheel armed");
+	sess.clock_ms = 2 + T150_WATCHDOG_MS;
+	sess.strength = 5000;
+	t150_session_restate(&sess);
+	if (sess.armed || log_contains("43 40"))
+		fail("a reload under a quiet client armed the watchdog");
+	frame(T150_OP_KEEPALIVE, NULL, 0, 3 + T150_WATCHDOG_MS, T150_OP_OK,
+	    T150_ERR_NONE);
+	(void)tick(3 + T150_WATCHDOG_MS);
+	if (!log_contains("write 2: 43 40\n"))
+		fail("the reload's gain did not follow the client's next frame");
+	t150_session_end(&sess, "the client went");
+	drain_log();
+
+	/* No client: the wheel is given the new -a. */
+	reset_session();
+	sess.autocenter = 2500;
+	t150_session_restate(&sess);
+	if (!log_contains("write 4: 40 03 19 00\n"))
+		fail("a reload with no client did not set the new spring");
+
+	/* A G923 playing a constant: the next pass renders the new one. */
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 10000);
+	g_upload(&ef, 1);
+	g_start(0, 10);
+	drain_log();
+	gsess.fx_strength[T150_FX_CONSTANT] = 5000;
+	t150_session_restate(&gsess);
+	(void)t150_session_tick(&gsess, 10 + T150_MIX_PERIOD_MS);
+	if (!log_contains(" 00 c0 00 00 00 00\n"))
+		fail("a reload did not reach a G923's playing constant");
+}
+
 /* A T150 has no lights: the revs are taken and nothing is written. */
 static void
 test_t150_takes_revs_and_writes_nothing(void)
@@ -6054,6 +6145,7 @@ main(void)
 	test_strength_scales_the_gain();
 	test_effect_strengths();
 	test_g923_rev_lights_flash();
+	test_restate();
 	test_g29_is_driven_like_a_g923();
 	test_g29_is_told_by_its_release();
 	test_a_range_outside_the_bounds_is_refused();

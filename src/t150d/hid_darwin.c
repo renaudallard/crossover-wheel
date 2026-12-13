@@ -126,14 +126,6 @@ struct hid_be {
 	 * then.
 	 */
 	int		 swap_hold;
-	/*
-	 * What to leave the wheel's own centring spring at on every acquire.
-	 * Zero, the default, releases it, which is what a game wants: its own
-	 * forces do the centring and the firmware's spring only fights them.
-	 * A game that sends no forces at all wants the opposite, and has no
-	 * way to ask for it, so a person does. See -a.
-	 */
-	uint32_t	 autocenter;
 	unsigned int	 gap_ms;
 	int		 verbose;
 	int		 opened;
@@ -670,6 +662,7 @@ acquire(struct hid_be *h)
 	IOReturn r;
 	size_t best;
 	struct acq_writes aw = { 0, 0, kIOReturnSuccess };
+	uint32_t spring;
 	/*
 	 * Every sequence the wheel's descriptor gives is at most T150_SEQ_MAX
 	 * packets of T150_PKT_MAX bytes, and an operation handed less room
@@ -831,8 +824,8 @@ acquire(struct hid_be *h)
 	 * refused, since a force without its flag is the spring the firmware
 	 * may discard.
 	 */
-	if ((nseq = h->wheel->autocenter(seq, T150_SEQ_MAX,
-	    h->autocenter)) > 0) {
+	spring = atomic_load(&h->be->autocenter);
+	if ((nseq = h->wheel->autocenter(seq, T150_SEQ_MAX, spring)) > 0) {
 		IOReturn ar = kIOReturnSuccess;
 
 		for (i = 0; i < nseq; i++) {
@@ -845,11 +838,11 @@ acquire(struct hid_be *h)
 		}
 		if (h->verbose && ar == kIOReturnSuccess)
 			daemon_log("wheel autocentre %s: sent\n",
-			    h->autocenter == 0 ? "released" : "set");
+			    spring == 0 ? "released" : "set");
 		else if (h->verbose)
 			daemon_log("wheel autocentre %s: the "
 			    "write failed: 0x%08x\n",
-			    h->autocenter == 0 ? "released" : "set",
+			    spring == 0 ? "released" : "set",
 			    (unsigned int)ar);
 	}
 
@@ -1517,7 +1510,7 @@ t150_backend_hid(struct t150_backend *be,
 	for (i = 0; i < WHEELS_MAX; i++)
 		h->last_boot[i] = -1;
 	h->gap_ms = gap_ms;
-	h->autocenter = autocenter;
+	be->autocenter = autocenter;
 	h->verbose = verbose;
 	/* Wired before the first acquire, which bumps the epoch itself. */
 	h->be = be;

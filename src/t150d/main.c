@@ -62,6 +62,8 @@
 #define ACCEPT_COOL_MS	200
 
 static volatile sig_atomic_t quit;
+/* SIGUSR1: read -c's settings file again. */
+static volatile sig_atomic_t reload;
 
 /*
  * The wheels this daemon drives, in order of preference: the backend takes
@@ -112,6 +114,13 @@ on_signal(int sig)
 {
 	(void)sig;
 	quit = 1;
+}
+
+static void
+on_reload(int sig)
+{
+	(void)sig;
+	reload = 1;
 }
 
 static uint64_t
@@ -699,11 +708,94 @@ configure(struct t150_session *s, const struct session_opts *o)
 	s->early_pass = o->early_pass;
 }
 
+/*
+ * -c: settings kept in a file, one option to a line as on the command line,
+ * of -r, -a, -s, -F, -l and -f, with blank lines and lines starting with #
+ * left alone. Read at the start and again on SIGUSR1, which is how the menu
+ * bar application changes them while a game drives without restarting the
+ * daemon. What the file names wins over the command line, what it leaves out
+ * is the command line's, and a file that does not parse is left out whole,
+ * keeping what was in force: half a settings file is worse than the last
+ * one. A file that is not there is no settings, which is not a failure.
+ */
+#define SETTINGS_MAX	4096
+
+static int
+load_settings(const char *path, const struct session_opts *base,
+    struct session_opts *out)
+{
+	struct session_opts o = *base;
+	char line[128];
+	FILE *fp;
+	size_t total = 0;
+	int bad = 0;
+
+	if ((fp = fopen(path, "r")) == NULL) {
+		if (errno != ENOENT)
+			return -1;
+		*out = *base;
+		return 0;
+	}
+	while (!bad && fgets(line, sizeof(line), fp) != NULL) {
+		const char *arg;
+		size_t len = strlen(line);
+
+		total += len;
+		if (total > SETTINGS_MAX ||
+		    (len > 0 && line[len - 1] != '\n' && !feof(fp))) {
+			bad = 1;
+			break;
+		}
+		line[strcspn(line, "\r\n")] = '\0';
+		if (line[0] == '\0' || line[0] == '#')
+			continue;
+		if (line[0] != '-' || line[1] == '\0' ||
+		    (line[2] != '\0' && line[2] != ' ')) {
+			bad = 1;
+			break;
+		}
+		arg = line[2] == ' ' ? line + 3 : NULL;
+		switch (line[1]) {
+		case 'r':
+			bad = arg == NULL || parse_range(arg, &o.range_deg) != 0;
+			break;
+		case 'a':
+			bad = arg == NULL || parse_level(arg, &o.autocenter) != 0;
+			break;
+		case 's':
+			bad = arg == NULL || parse_level(arg, &o.strength) != 0;
+			break;
+		case 'F':
+			bad = arg == NULL || parse_fx(arg, o.fx) != 0;
+			break;
+		case 'l':
+			bad = arg == NULL || parse_style(arg, &o.leds_style) != 0;
+			break;
+		case 'f':
+			bad = arg != NULL;
+			o.leds_flash = 1;
+			break;
+		default:
+			bad = 1;
+			break;
+		}
+	}
+	if (ferror(fp))
+		bad = 1;
+	(void)fclose(fp);
+	if (bad)
+		return -1;
+	*out = o;
+
+	return 0;
+}
+
 static void
 usage(void)
 {
 	fprintf(stderr,
-	    "usage: crossover-wheeld [-Efntvw] [-a force] [-e endpoint]\n"
+	    "usage: crossover-wheeld [-Efntvw] [-a force] [-c file]\n"
+	    "                        [-e endpoint]\n"
 	    "                        [-F c,p,s,d] [-g ms] [-l bar | shift]\n"
 	    "                        [-r degrees] [-s strength]\n"
 	    "\n"
@@ -713,6 +805,9 @@ usage(void)
 	    "               the firmware's spring only fights them. For a game\n"
 	    "               that sends no forces at all, which cannot ask for\n"
 	    "               this itself, a person can\n"
+	    "  -c file      settings, one option to a line, of -r, -a, -s,\n"
+	    "               -F, -l and -f, over those on the command line,\n"
+	    "               read again on SIGUSR1 and applied at once\n"
 	    "  -e endpoint  where to publish the port and token\n"
 	    "               (default $HOME%s)\n"
 	    "  -f           flash a G923's or a G29's rev lights at the\n"
@@ -762,12 +857,12 @@ main(int argc, char *argv[])
 	struct t150_backend be;
 	struct t150_session sess, psess, fresh;
 	struct pollfd pfd[3];
-	const char *epopt = NULL, *home;
+	const char *epopt = NULL, *home, *settings = NULL;
 	uint8_t rx[RXBUF], prx[RXBUF];
 	uint64_t pend_deadline = 0, accept_cool_ms = 0;
 	size_t have = 0, phave = 0;
 	unsigned short port;
-	struct session_opts o = { .strength = T150_DI_MAX,
+	struct session_opts base, o = { .strength = T150_DI_MAX,
 	    .fx = { T150_DI_MAX, T150_DI_MAX, T150_DI_MAX, T150_DI_MAX },
 	    .leds_style = T150_REVS_BAR };
 	unsigned int gap_ms = 0;
@@ -783,11 +878,14 @@ main(int argc, char *argv[])
 	 */
 	int lockfd;
 
-	while ((ch = getopt(argc, argv, "EF:a:e:fg:l:nr:s:tvw")) != -1) {
+	while ((ch = getopt(argc, argv, "EF:a:c:e:fg:l:nr:s:tvw")) != -1) {
 		switch (ch) {
 		case 'a':
 			if (parse_level(optarg, &o.autocenter) != 0)
 				usage();
+			break;
+		case 'c':
+			settings = optarg;
 			break;
 		case 'e':
 			epopt = optarg;
@@ -836,6 +934,33 @@ main(int argc, char *argv[])
 	}
 	if (optind != argc)
 		usage();
+
+	/*
+	 * First of all, before the backend's first acquire, since a reload
+	 * the menu sends a daemon that has only just started would otherwise
+	 * meet the default action and end it with the wheel half acquired.
+	 * With sigaction, because this one comes again: signal() under a
+	 * strict -std=c11 build is the one-shot System V kind on glibc, which
+	 * put the default action back after the first and let the second
+	 * reload kill the daemon with the wheel's input open.
+	 */
+	{
+		struct sigaction sa;
+
+		memset(&sa, 0, sizeof(sa));
+		sa.sa_handler = on_reload;
+		(void)sigemptyset(&sa.sa_mask);
+		(void)sigaction(SIGUSR1, &sa, NULL);
+	}
+
+	/*
+	 * The command line is what a settings file builds on, at the start
+	 * and at every reload, so a line taken out of the file goes back to
+	 * the command line's value rather than to the last file's.
+	 */
+	base = o;
+	if (settings != NULL && load_settings(settings, &base, &o) != 0)
+		warnx("%s does not parse, using the command line", settings);
 
 	if (epopt != NULL) {
 		if ((size_t)snprintf(endpoint, sizeof(endpoint), "%s", epopt) >=
@@ -920,6 +1045,30 @@ main(int argc, char *argv[])
 
 	while (!quit) {
 		unsigned int wait_ms;
+
+		/*
+		 * Settings changed under a running game: into every session
+		 * there is and the backend's spring, then onto the wheel.
+		 */
+		if (reload) {
+			reload = 0;
+			if (settings == NULL) {
+				daemon_log("SIGUSR1 with no settings file, "
+				    "see -c\n");
+			} else if (load_settings(settings, &base, &o) != 0) {
+				daemon_log("%s does not parse, the settings "
+				    "stay as they were\n", settings);
+			} else {
+				configure(&sess, &o);
+				if (pfd_pend != -1)
+					configure(&psess, &o);
+				atomic_store(&be.autocenter, o.autocenter);
+				t150_session_restate(&sess);
+				if (o.verbose)
+					daemon_log("settings read again from "
+					    "%s\n", settings);
+			}
+		}
 
 		/*
 		 * Before the session, because a backend that has just found

@@ -79,6 +79,15 @@ struct t150_backend {
 	 */
 	atomic_uint	 leds_lost;
 	/*
+	 * What to leave the wheel's own centring spring at on every acquire,
+	 * -a, 0 to 10000. Zero, the default, releases it, which is what a game
+	 * wants: its own forces do the centring and the firmware's spring only
+	 * fights them. A game that sends no forces at all wants the opposite,
+	 * and has no way to ask for it, so a person does. Atomic because -c's
+	 * reload changes it on the daemon's thread while the writer acquires.
+	 */
+	atomic_uint	 autocenter;
+	/*
 	 * Called from the daemon's loop whether or not anything is being
 	 * written, so a backend that has lost its device can look for it
 	 * again on its own clock. Without it the only thing that ever
@@ -671,6 +680,15 @@ unsigned int t150_session_tick(struct t150_session *s, uint64_t now_ms);
  * and on the way out.
  */
 void	t150_session_panic(struct t150_session *s, const char *why);
+
+/*
+ * The settings the session was configured with have changed under it, by
+ * -c's reload: put them on the wheel now rather than at the next hello. The
+ * gain and the range for a client that is there, the spring the wheel holds
+ * when no client's own is in force, every playing effect at its family's new
+ * strength, and the rev lights at their new style.
+ */
+void	t150_session_restate(struct t150_session *s);
 
 /*
  * Carry the stops a displaced session could not get to the wheel, and a
