@@ -3360,56 +3360,82 @@ version_number(NSString *v)
 		 */
 		CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode,
 		    ^{
-			/*
-			 * A build that carries no version, or the makefile's
-			 * fallback for one, cannot be compared against
-			 * anything: it is a source build rather than an out of
-			 * date release, and offering it an update every time
-			 * it starts is noise about something that is not
-			 * wrong. Asked directly it still answers.
-			 */
-			NSString *v = version_number(mine);
-
-			/*
-			 * Asked by hand, it answers whatever it found, and an
-			 * answer counts as the day's check, so the automatic
-			 * one does not ask the same question again straight
-			 * after.
-			 */
-			if (announce) {
-				[self showUpdate:latest mine:mine dmg:dmg
-				    sums:sums error:e];
-				if (latest.length > 0)
-					[self noteChecked];
-				return;
-			}
-			/*
-			 * Automatic: a failure, or an install running, is
-			 * tried again at the next hour, and the day counts
-			 * from when any dialog shown here was closed. Nothing
-			 * is shown when the option was turned off meanwhile,
-			 * or a check by hand has answered since this one
-			 * started.
-			 */
-			if (latest.length > 0 && !self.installing) {
-				double last = [[NSUserDefaults
-				    standardUserDefaults]
-				    doubleForKey:LAST_CHECK_KEY];
-				/* A time ahead of the clock was not a check. */
-				BOOL answered = last >= self.autoStarted &&
-				    last <= (double)time(NULL);
-
-				if ([self autoUpdate] && !answered &&
-				    v.length > 0 && ![v isEqualToString:@"0"] &&
-				    ![v isEqualToString:version_number(latest)])
-					[self showUpdate:latest mine:mine
-					    dmg:dmg sums:sums error:e];
-				[self noteChecked];
-			}
-			self.autoChecking = NO;
+			[self takeUpdate:latest mine:mine dmg:dmg sums:sums
+			    error:e announce:announce];
 		});
 		CFRunLoopWakeUp(CFRunLoopGetMain());
 	}] resume];
+}
+
+/*
+ * The answer to a check, on the main run loop in its default mode. Put off
+ * while the menu waits for a task to finish, because NSTask's wait runs this
+ * mode too and a dialog opened there stopped the daemon being restarted
+ * until somebody answered it.
+ */
+- (void)takeUpdate:(NSString *)latest mine:(NSString *)mine
+    dmg:(NSString *)dmg sums:(NSString *)sums error:(NSError *)e
+    announce:(BOOL)announce
+{
+	if (self.waiting > 0) {
+		__weak __typeof__(self) weak = self;
+
+		(void)[NSTimer scheduledTimerWithTimeInterval:1.0 repeats:NO
+		    block:^(NSTimer *t) {
+			(void)t;
+			[weak takeUpdate:latest mine:mine dmg:dmg sums:sums
+			    error:e announce:announce];
+		}];
+		return;
+	}
+
+	/*
+	 * A build that carries no version, or the makefile's
+	 * fallback for one, cannot be compared against
+	 * anything: it is a source build rather than an out of
+	 * date release, and offering it an update every time
+	 * it starts is noise about something that is not
+	 * wrong. Asked directly it still answers.
+	 */
+	NSString *v = version_number(mine);
+
+	/*
+	 * Asked by hand, it answers whatever it found, and an
+	 * answer counts as the day's check, so the automatic
+	 * one does not ask the same question again straight
+	 * after.
+	 */
+	if (announce) {
+		[self showUpdate:latest mine:mine dmg:dmg
+		    sums:sums error:e];
+		if (latest.length > 0)
+			[self noteChecked];
+		return;
+	}
+	/*
+	 * Automatic: a failure, or an install running, is
+	 * tried again at the next hour, and the day counts
+	 * from when any dialog shown here was closed. Nothing
+	 * is shown when the option was turned off meanwhile,
+	 * or a check by hand has answered since this one
+	 * started.
+	 */
+	if (latest.length > 0 && !self.installing) {
+		double last = [[NSUserDefaults
+		    standardUserDefaults]
+		    doubleForKey:LAST_CHECK_KEY];
+		/* A time ahead of the clock was not a check. */
+		BOOL answered = last >= self.autoStarted &&
+		    last <= (double)time(NULL);
+
+		if ([self autoUpdate] && !answered &&
+		    v.length > 0 && ![v isEqualToString:@"0"] &&
+		    ![v isEqualToString:version_number(latest)])
+			[self showUpdate:latest mine:mine
+			    dmg:dmg sums:sums error:e];
+		[self noteChecked];
+	}
+	self.autoChecking = NO;
 }
 
 - (void)showUpdate:(NSString *)latest mine:(NSString *)mine
