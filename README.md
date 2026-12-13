@@ -322,6 +322,11 @@ Logitech's software has besides those two:
   setting keeps it in proportion. The daemon does not scale the centring
   spring; whether a T150's own gain also weakens its spring has not been
   measured.
+- **Effect strengths** sets each family of force on its own, as
+  Thrustmaster's control panel does: constant force, vibrations, spring and
+  damper, each from 100% down to off. Friction and inertia go with the
+  damper, which is what both wheels render for them. Like Strength, they
+  scale what the game asks for.
 - **Rev lights**, on a G923 or a G29: *Bar* fills the strip from half the
   redline to the redline, and *Shift lights* keeps it dark until the game's
   own first shift light, or 85% of the redline for a game that names none.
@@ -814,7 +819,8 @@ discovering it was not wanted. Give each one its own `-e` to run two on
 purpose.
 
 `crossover-wheel.app` starts and stops the same daemon from the menu bar, with
-`-v -w` and whatever the Rotation, Centring spring, Strength and Rev lights
+`-v -w` and whatever the Rotation, Centring spring, Strength, Effect strengths
+and Rev lights
 rows are set to, and
 shows what it knows as an icon. The two halves of that come from different
 places: whether the wheel is there it finds out itself, by the same IOKit

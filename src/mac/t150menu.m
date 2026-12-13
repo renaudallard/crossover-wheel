@@ -517,6 +517,11 @@ static const struct known_wheel known_wheels[] = {
 	st.submenu = [self buildStrengthMenu];
 	[m addItem:st];
 
+	NSMenuItem *fx = [[NSMenuItem alloc] initWithTitle:@"Effect strengths"
+	    action:NULL keyEquivalent:@""];
+	fx.submenu = [self buildFxMenu];
+	[m addItem:fx];
+
 	NSMenuItem *rl = [[NSMenuItem alloc] initWithTitle:@"Rev lights"
 	    action:NULL keyEquivalent:@""];
 	rl.submenu = [self buildRevLightsMenu];
@@ -1073,6 +1078,79 @@ static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
 	return v > 0 && v <= 10000 ? (int)v : 10000;
 }
 
+/*
+ * The strength of each family of effect, the daemon's -F, as Thrustmaster's
+ * control panel groups them. Each row's tag is its family times FX_TAG plus
+ * its value, so one action serves all four and a tick stays in its own
+ * submenu.
+ */
+#define FX_TAG		100000
+static NSString * const fxNames[] = { @"Constant force", @"Vibrations",
+    @"Spring", @"Damper" };
+static const int fxLevels[] = { 10000, 7500, 5000, 2500, 0 };
+
+/* Nothing stored is full; 0 is a real choice, off. */
+- (int)storedFx:(int)family
+{
+	NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+	NSString *k = [NSString stringWithFormat:@"fx%d", family];
+	NSInteger v;
+
+	if ([ud objectForKey:k] == nil)
+		return 10000;
+	v = [ud integerForKey:k];
+
+	return v >= 0 && v <= 10000 ? (int)v : 10000;
+}
+
+- (NSMenu *)buildFxMenu
+{
+	NSMenu *sub = [[NSMenu alloc] init];
+	unsigned f, i;
+
+	for (f = 0; f < 4; f++) {
+		NSMenuItem *fam = [[NSMenuItem alloc] initWithTitle:fxNames[f]
+		    action:NULL keyEquivalent:@""];
+		NSMenu *rows = [[NSMenu alloc] init];
+
+		for (i = 0; i < sizeof(fxLevels) / sizeof(fxLevels[0]); i++) {
+			NSString *t = fxLevels[i] == 0 ? @"Off" :
+			    [NSString stringWithFormat:@"%d%%",
+			    fxLevels[i] / 100];
+			NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:t
+			    action:@selector(pickFx:) keyEquivalent:@""];
+
+			it.target = self;
+			it.tag = (NSInteger)f * FX_TAG + fxLevels[i];
+			it.state = [self storedFx:(int)f] == fxLevels[i] ?
+			    NSControlStateValueOn : NSControlStateValueOff;
+			[rows addItem:it];
+		}
+		fam.submenu = rows;
+		[sub addItem:fam];
+	}
+
+	NSMenuItem *note = [[NSMenuItem alloc] initWithTitle:
+	    @"Of what the game asks for; friction goes with the damper"
+	    action:NULL keyEquivalent:@""];
+	note.enabled = NO;
+	[sub addItem:[NSMenuItem separatorItem]];
+	[sub addItem:note];
+
+	return sub;
+}
+
+- (void)pickFx:(NSMenuItem *)sender
+{
+	int family = (int)(sender.tag / FX_TAG);
+
+	[[NSUserDefaults standardUserDefaults] setInteger:sender.tag % FX_TAG
+	    forKey:[NSString stringWithFormat:@"fx%d", family]];
+	[self daemonSettingsChanged];
+	[self tick:sender.menu tag:sender.tag];
+	[self refresh];
+}
+
 /* 0 a bar, 1 shift lights, as the daemon's -l. */
 - (int)storedRevLights
 {
@@ -1308,6 +1386,11 @@ static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
 		    stringWithFormat:@"%d", [self storedStrength]] ]];
 	if ([self storedRevLights] == 1)
 		[args addObjectsFromArray:@[ @"-l", @"shift" ]];
+	if ([self storedFx:0] < 10000 || [self storedFx:1] < 10000 ||
+	    [self storedFx:2] < 10000 || [self storedFx:3] < 10000)
+		[args addObjectsFromArray:@[ @"-F", [NSString
+		    stringWithFormat:@"%d,%d,%d,%d", [self storedFx:0],
+		    [self storedFx:1], [self storedFx:2], [self storedFx:3]] ]];
 
 	return args;
 }

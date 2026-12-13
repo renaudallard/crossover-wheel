@@ -5719,6 +5719,73 @@ test_strength_scales_the_gain(void)
 	    "write 7: 11 00 a0 00 00 00 00\n");
 }
 
+/*
+ * What a T150 is sent for one upload and its flush, as a string, so two
+ * uploads can be compared without spelling out their packets.
+ */
+static void
+t150_bytes_for(struct t150_effect *ef, unsigned int fx_family,
+    uint32_t fx, char *out, size_t outlen)
+{
+	reset_session();
+	sess.fx_strength[fx_family] = fx;
+	hello(0);
+	upload_at(ef, 1);
+	(void)tick(1 + T150_EMIT_MS);
+	(void)fflush(logfp);
+	(void)snprintf(out, outlen, "%s", logbuf + consumed);
+	consumed = loglen;
+	t150_session_end(&sess, "the client went");
+	drain_log();
+}
+
+/*
+ * -F scales each family of effect by itself: a full constant at half its
+ * family's strength is sent as a half constant, and friction follows the
+ * damper's strength.
+ */
+static void
+test_effect_strengths(void)
+{
+	struct t150_effect ef;
+	char a[512], b[512];
+
+	constant(&ef, 0, 10000);
+	t150_bytes_for(&ef, T150_FX_CONSTANT, 5000, a, sizeof(a));
+	constant(&ef, 0, 5000);
+	t150_bytes_for(&ef, T150_FX_CONSTANT, T150_DI_MAX, b, sizeof(b));
+	if (a[0] == '\0' || strcmp(a, b) != 0)
+		fail("a constant at half strength is not a half constant");
+
+	/* Another family's strength leaves a constant alone. */
+	constant(&ef, 0, 10000);
+	t150_bytes_for(&ef, T150_FX_PERIODIC, 0, a, sizeof(a));
+	t150_bytes_for(&ef, T150_FX_CONSTANT, T150_DI_MAX, b, sizeof(b));
+	if (strcmp(a, b) != 0)
+		fail("the periodic strength changed a constant");
+
+	/* Friction is the damper's, at the kind the game asked for. */
+	damper(&ef, 0);
+	ef.kind = T150_EFFECT_FRICTION;
+	t150_bytes_for(&ef, T150_FX_DAMPER, 0, a, sizeof(a));
+	t150_bytes_for(&ef, T150_FX_DAMPER, T150_DI_MAX, b, sizeof(b));
+	if (strcmp(a, b) == 0)
+		fail("friction did not follow the damper's strength");
+	t150_bytes_for(&ef, T150_FX_SPRING, 0, a, sizeof(a));
+	if (strcmp(a, b) != 0)
+		fail("the spring's strength changed friction");
+
+	/* And on a G923, through the mixer: a full constant at half. */
+	g_reset();
+	gsess.fx_strength[T150_FX_CONSTANT] = 5000;
+	g_hello(0);
+	constant(&ef, 0, 10000);
+	g_upload(&ef, 1);
+	g_start(0, 10);
+	expect_log("a G923's full constant at half strength",
+	    "write 7: 11 00 c0 00 00 00 00\n");
+}
+
 /* A T150 has no lights: the revs are taken and nothing is written. */
 static void
 test_t150_takes_revs_and_writes_nothing(void)
@@ -5869,6 +5936,7 @@ main(void)
 	test_t150_takes_revs_and_writes_nothing();
 	test_g923_rev_light_styles();
 	test_strength_scales_the_gain();
+	test_effect_strengths();
 	test_g29_is_driven_like_a_g923();
 	test_g29_is_told_by_its_release();
 	test_a_range_outside_the_bounds_is_refused();

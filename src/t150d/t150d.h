@@ -329,6 +329,20 @@ struct t150_wheel {
 			    unsigned int lit);
 };
 
+/*
+ * The families of effect -F sets a strength for, as Thrustmaster's control
+ * panel groups them: a ramp is a constant, every periodic shape one, and
+ * friction and inertia go with the damper, which is what both wheels render
+ * for them.
+ */
+enum t150_fx_family {
+	T150_FX_CONSTANT = 0,
+	T150_FX_PERIODIC,
+	T150_FX_SPRING,
+	T150_FX_DAMPER,
+	T150_FX_FAMILIES
+};
+
 /* The daemon's name, which it signs every line it logs with. */
 #define T150_DAEMON_NAME	"crossover-wheeld"
 
@@ -499,6 +513,11 @@ struct t150_session {
 	 * default, which leaves the game's gain as it is.
 	 */
 	uint32_t		 strength;
+	/*
+	 * -F, a strength per family of effect, in the same 0 to 10000, folded
+	 * into each effect's own gain when it is uploaded.
+	 */
+	uint32_t		 fx_strength[T150_FX_FAMILIES];
 	/* -l, how the rev lights fill: a bar or shift lights. */
 	uint8_t			 leds_style;
 	/*

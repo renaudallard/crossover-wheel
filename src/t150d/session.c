@@ -126,6 +126,38 @@ wheel_gain(const struct t150_session *s, uint32_t gain)
 	return gain * s->strength / (uint32_t)T150_DI_MAX;
 }
 
+/* Which -F family the game's kind of effect belongs to. */
+static enum t150_fx_family
+fx_family(uint8_t kind)
+{
+	switch (kind) {
+	case T150_EFFECT_CONSTANT:
+	case T150_EFFECT_RAMP:
+		return T150_FX_CONSTANT;
+	case T150_EFFECT_SPRING:
+		return T150_FX_SPRING;
+	case T150_EFFECT_DAMPER:
+	case T150_EFFECT_FRICTION:
+	case T150_EFFECT_INERTIA:
+		return T150_FX_DAMPER;
+	default:
+		return T150_FX_PERIODIC;
+	}
+}
+
+/*
+ * An effect's own gain scaled by -F for its family, before anything folds it
+ * into the magnitudes. Both are 0 to 10000, so the product fits in 32 bits.
+ */
+static uint32_t
+fx_gain(const struct t150_session *s, uint8_t kind, uint32_t gain)
+{
+	if (gain > (uint32_t)T150_DI_MAX)
+		gain = (uint32_t)T150_DI_MAX;
+
+	return gain * s->fx_strength[fx_family(kind)] / (uint32_t)T150_DI_MAX;
+}
+
 static void
 scale_effect(struct t150_effect *ef)
 {
@@ -479,6 +511,8 @@ void
 t150_session_init(struct t150_session *s, struct t150_backend *be,
     const char *token)
 {
+	size_t i;
+
 	memset(s, 0, sizeof(*s));
 	s->be = be;
 	/*
@@ -496,6 +530,8 @@ t150_session_init(struct t150_session *s, struct t150_backend *be,
 	s->wheel = be->wheel;
 	s->gain = T150_DI_MAX;
 	s->strength = T150_DI_MAX;
+	for (i = 0; i < T150_FX_FAMILIES; i++)
+		s->fx_strength[i] = T150_DI_MAX;
 	/* Nothing rendered yet, so nothing that will change. */
 	s->mix_due_ms = UINT64_MAX;
 	if (token != NULL) {
@@ -1194,6 +1230,13 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 		return;
 	}
 
+	/*
+	 * The person's strength for this family of effect goes into the
+	 * effect's own gain, by the kind the game asked for, so everything
+	 * that reads that gain later, the T150's ramp slicer and the mixer's
+	 * ramp included, has it.
+	 */
+	ef.gain = fx_gain(s, want, ef.gain);
 	scale_effect(&ef);
 
 	/*

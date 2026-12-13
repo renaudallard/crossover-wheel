@@ -623,6 +623,39 @@ parse_ms(const char *s, unsigned int *out)
 	return 0;
 }
 
+/*
+ * -F: four strengths, constant, periodic, spring and damper, each 0 to
+ * T150_DI_MAX, separated by commas and nothing else.
+ */
+static int
+parse_fx(const char *s, unsigned int out[T150_FX_FAMILIES])
+{
+	unsigned int v[T150_FX_FAMILIES];
+	unsigned long n;
+	char *end;
+	size_t i;
+
+	for (i = 0; i < T150_FX_FAMILIES; i++) {
+		if (*s < '0' || *s > '9')
+			return -1;
+		errno = 0;
+		n = strtoul(s, &end, 10);
+		if (errno != 0 || n > T150_DI_MAX)
+			return -1;
+		v[i] = (unsigned int)n;
+		if (i + 1 < T150_FX_FAMILIES) {
+			if (*end != ',')
+				return -1;
+			s = end + 1;
+		} else if (*end != '\0') {
+			return -1;
+		}
+	}
+	memcpy(out, v, sizeof(v));
+
+	return 0;
+}
+
 /* -l: how the rev lights fill. */
 static int
 parse_style(const char *s, uint8_t *out)
@@ -644,6 +677,7 @@ parse_style(const char *s, uint8_t *out)
  */
 struct session_opts {
 	unsigned int	range_deg, autocenter, strength;
+	unsigned int	fx[T150_FX_FAMILIES];
 	int		always_triple, early_pass, verbose;
 	uint8_t		leds_style;
 };
@@ -651,10 +685,14 @@ struct session_opts {
 static void
 configure(struct t150_session *s, const struct session_opts *o)
 {
+	size_t i;
+
 	s->verbose = o->verbose;
 	s->range_deg = o->range_deg;
 	s->autocenter = o->autocenter;
 	s->strength = o->strength;
+	for (i = 0; i < T150_FX_FAMILIES; i++)
+		s->fx_strength[i] = o->fx[i];
 	s->leds_style = o->leds_style;
 	s->always_triple = o->always_triple;
 	s->early_pass = o->early_pass;
@@ -665,8 +703,8 @@ usage(void)
 {
 	fprintf(stderr,
 	    "usage: crossover-wheeld [-Entvw] [-a force] [-e endpoint]\n"
-	    "                        [-g ms] [-l bar | shift] [-r degrees]\n"
-	    "                        [-s strength]\n"
+	    "                        [-F c,p,s,d] [-g ms] [-l bar | shift]\n"
+	    "                        [-r degrees] [-s strength]\n"
 	    "\n"
 	    "  -a force     leave the wheel's own centring spring at this, 0 to\n"
 	    "               %u, on every acquire. 0 releases it and is the\n"
@@ -676,6 +714,9 @@ usage(void)
 	    "               this itself, a person can\n"
 	    "  -e endpoint  where to publish the port and token\n"
 	    "               (default $HOME%s)\n"
+	    "  -F c,p,s,d   the strength of each family of effect, 0 to %u\n"
+	    "               each: constant and ramp, periodic, spring, and\n"
+	    "               damper with friction and inertia. Full by default\n"
 	    "  -g ms        pause this long after each packet, 0 to %u. Off\n"
 	    "               by default, see hid_darwin.c. A safe state is up\n"
 	    "               to eighteen packets, so this delays it, and the\n"
@@ -705,7 +746,7 @@ usage(void)
 	    "  -w           write to the wheel from a thread of its own, so a\n"
 	    "               game is never waiting for a USB transfer. macOS\n"
 	    "               only, and how the menu bar app runs it\n",
-	    T150_DI_MAX, ENDPOINT_REL, GAP_MAX, range_lowest(),
+	    T150_DI_MAX, ENDPOINT_REL, T150_DI_MAX, GAP_MAX, range_lowest(),
 	    range_highest(), T150_DI_MAX);
 	exit(2);
 }
@@ -724,6 +765,7 @@ main(int argc, char *argv[])
 	size_t have = 0, phave = 0;
 	unsigned short port;
 	struct session_opts o = { .strength = T150_DI_MAX,
+	    .fx = { T150_DI_MAX, T150_DI_MAX, T150_DI_MAX, T150_DI_MAX },
 	    .leds_style = T150_REVS_BAR };
 	unsigned int gap_ms = 0;
 	int writer = 0;
@@ -738,7 +780,7 @@ main(int argc, char *argv[])
 	 */
 	int lockfd;
 
-	while ((ch = getopt(argc, argv, "Ea:e:g:l:nr:s:tvw")) != -1) {
+	while ((ch = getopt(argc, argv, "EF:a:e:g:l:nr:s:tvw")) != -1) {
 		switch (ch) {
 		case 'a':
 			if (parse_level(optarg, &o.autocenter) != 0)
@@ -753,6 +795,10 @@ main(int argc, char *argv[])
 			break;
 		case 'E':
 			o.early_pass = 1;
+			break;
+		case 'F':
+			if (parse_fx(optarg, o.fx) != 0)
+				usage();
 			break;
 		case 'l':
 			if (parse_style(optarg, &o.leds_style) != 0)

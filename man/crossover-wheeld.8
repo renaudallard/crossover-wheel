@@ -11,6 +11,7 @@
 .Op Fl e Ar endpoint
 .Op Fl g Ar ms
 .Op Fl E
+.Op Fl F Ar constant , Ns Ar periodic , Ns Ar spring , Ns Ar damper
 .Op Fl l Cm bar | shift
 .Op Fl r Ar degrees
 .Op Fl s Ar strength
@@ -159,6 +160,18 @@ watchdog rather than this is what makes it safe.
 It composes with the emitter rather than replacing it: the emitter bounds how
 often a pass runs and this bounds how long one takes, so a large gap lengthens
 a pass and therefore the interval between watchdog evaluations.
+.It Fl F Ar constant , Ns Ar periodic , Ns Ar spring , Ns Ar damper
+The strength of each family of effect, 0 to 10000 each and all full by
+default, as Thrustmaster's control panel groups them: constant forces and
+ramps, every periodic shape, springs, and dampers with friction and inertia,
+which both wheels render as a damper. Each is folded into the gain of every
+effect of its family as it is uploaded, by the kind the game asked for, on
+top of
+.Fl s .
+0 turns that family off. A game's own centring spring effect is a spring
+here; the wheel's own spring of
+.Fl a
+is not touched.
 .It Fl l Cm bar | shift
 How a G923's or a G29's rev lights fill, see
 .Sx REV LIGHTS .
