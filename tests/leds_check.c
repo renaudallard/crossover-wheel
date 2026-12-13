@@ -261,6 +261,11 @@ test_start(void)
 {
 	pthread_t th;
 
+	/*
+	 * Revs before any wheel with lights was wrapped are not taken: a
+	 * T150's process never starts the thread, and its escapes go by.
+	 */
+	escape(5000, 4000, 6000);
 	t150_leds_start();
 	t150_leds_start();
 	if (threads != 1 || thread_fn == NULL) {
@@ -277,6 +282,12 @@ test_start(void)
 	while (!parked)
 		pthread_cond_wait(&cv, &mtx);
 	pthread_mutex_unlock(&mtx);
+
+	run(1);
+	if (nsent != 0)
+		fail("revs from before the thread started were taken");
+	/* That wake looked for the shared memory; the next test counts. */
+	opens = 0;
 }
 
 static void

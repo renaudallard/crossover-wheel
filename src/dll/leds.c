@@ -89,7 +89,12 @@ t150_leds_escape(const DIEFFESCAPE *esc)
 {
 	struct t150_revs r;
 
-	if (esc == NULL || esc->dwSize != sizeof(*esc))
+	/*
+	 * Nothing until a wheel with lights has been wrapped and its thread
+	 * started: a T150's game sends no revs anywhere, and reading or
+	 * logging its escapes was work for nothing.
+	 */
+	if (started == 0 || esc == NULL || esc->dwSize != sizeof(*esc))
 		return;
 
 	if (t150_revs_from_escape(esc->dwCommand, esc->lpvInBuffer,

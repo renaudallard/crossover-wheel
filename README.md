@@ -1255,10 +1255,10 @@ leaves a trace:
 "T150_LOG" = "Z:\\Users\\<you>\\Library\\Application Support\\t150ffb\\proxy.log"
 ```
 
-The same log names the first sixteen `Escape` calls a game makes on the wheel
-that are not its revs, command, sizes and the start of the data, and says when
-it finds a game's revs, so a log from a game nobody has looked at yet says
-which way, if any, it would light the rev lights.
+On a G923 or a G29, the same log names the first sixteen `Escape` calls a game
+makes on the wheel that are not its revs, command, sizes and the start of the
+data, and says when it finds a game's revs, so a log from a game nobody has
+looked at yet says which way, if any, it would light the rev lights.
 
 That is the bottle's `cxbottle.conf`, which every launch reads, including
 from the CrossOver window; from a terminal, `--env` sets the same things for
