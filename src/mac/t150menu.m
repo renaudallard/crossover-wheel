@@ -27,6 +27,7 @@
 #import <CommonCrypto/CommonDigest.h>
 
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -51,6 +52,7 @@
 #define OWED_RESTART_SECS	5.0
 /* And the login job's arguments it is owed against, kept across a quit. */
 #define OWED_ARGS_KEY		@"owedLoginArgs"
+#define OWED_KEY		@"loginRestartOwed"
 
 #define AGENT_LABEL	@"it.allard.crossover-wheeld"
 
@@ -157,6 +159,12 @@ static const struct known_wheel known_wheels[] = {
  * when it is restarted, and that waits for the game to let go.
  */
 @property (assign) BOOL restartOwed;
+/*
+ * The login daemon said it takes its settings from the file and reads it
+ * again on a signal, see noteDaemonLine. One that has not, from before this
+ * release, is restarted for a setting instead.
+ */
+@property (assign) BOOL daemonReloads;
 /*
  * And what the login job was running with when the first such setting was
  * picked. The plist is rewritten at the pick, so by the time the game lets
@@ -458,6 +466,12 @@ static const struct known_wheel known_wheels[] = {
 
 - (void)applicationDidFinishLaunching:(NSNotification *)n
 {
+	/*
+	 * Before any daemon can start, ours or a login one launchd brings
+	 * back, so the settings it reads with -c are the ones in this menu.
+	 */
+	(void)[self writeSettings];
+
 	(void)n;
 
 	/* Accessory: a menu bar item with no Dock icon and no main window. */
@@ -1407,7 +1421,7 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	 * Not stored when the row was ticked for a larger number the wheel
 	 * cannot be at, which buildRotationMenu shows as the widest it takes:
 	 * the daemon gives it this for that already, and storing it would
-	 * change the daemon's arguments and restart it for nothing.
+	 * change the daemon's settings and reload it for nothing.
 	 */
 	if (!(sender.state == NSControlStateValueOn &&
 	    deg < [self storedRotation]))
@@ -1499,34 +1513,49 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
  * restarting it change anything" has an answer, which is what stops a pick
  * that changes nothing from taking the wheel away for the length of a restart.
  */
+/*
+ * Where the settings go for the daemon to read, see -c: beside its endpoint,
+ * where a proxy finds the pedal setting too.
+ */
+- (NSString *)settingsPath
+{
+	return [NSHomeDirectory() stringByAppendingPathComponent:
+	    @"Library/Application Support/t150ffb/settings"];
+}
+
+/*
+ * Every setting the daemon applies, as it reads them: one option to a line.
+ * Written whole each time, so a reload never sees half of a change.
+ */
+- (BOOL)writeSettings
+{
+	NSMutableString *t = [NSMutableString string];
+	NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+
+	[t appendFormat:@"-r %d\n-a %d\n-s %d\n-F %d,%d,%d,%d\n-l %@\n",
+	    [self storedRotation], [self storedSpring], [self storedStrength],
+	    [self storedFx:0], [self storedFx:1], [self storedFx:2],
+	    [self storedFx:3], [self storedRevLights] == 1 ? @"shift" : @"bar"];
+	if ([ud boolForKey:@"revFlash"])
+		[t appendString:@"-f\n"];
+
+	(void)[[NSFileManager defaultManager] createDirectoryAtPath:
+	    [NSHomeDirectory() stringByAppendingPathComponent:
+	    @"Library/Application Support/t150ffb"]
+	    withIntermediateDirectories:YES attributes:nil error:NULL];
+
+	return [[t dataUsingEncoding:NSUTF8StringEncoding]
+	    writeToFile:[self settingsPath] atomically:YES];
+}
+
+/*
+ * What our own daemon is run with: the settings themselves are in the file,
+ * so this list stays the same whatever is picked, and a change is a reload
+ * rather than a restart.
+ */
 - (NSArray *)daemonArguments
 {
-	NSMutableArray *args = [@[ @"-v", @"-w" ] mutableCopy];
-	int deg = [self storedRotation], spring = [self storedSpring];
-
-	[args addObjectsFromArray:@[ @"-r",
-	    [NSString stringWithFormat:@"%d", deg] ]];
-	if (spring > 0)
-		[args addObjectsFromArray:@[ @"-a",
-		    [NSString stringWithFormat:@"%d", spring] ]];
-	/*
-	 * Only when not the default, so a login item written before these
-	 * existed still matches and is not restarted for nothing.
-	 */
-	if ([self storedStrength] < 10000)
-		[args addObjectsFromArray:@[ @"-s", [NSString
-		    stringWithFormat:@"%d", [self storedStrength]] ]];
-	if ([self storedRevLights] == 1)
-		[args addObjectsFromArray:@[ @"-l", @"shift" ]];
-	if ([[NSUserDefaults standardUserDefaults] boolForKey:@"revFlash"])
-		[args addObject:@"-f"];
-	if ([self storedFx:0] < 10000 || [self storedFx:1] < 10000 ||
-	    [self storedFx:2] < 10000 || [self storedFx:3] < 10000)
-		[args addObjectsFromArray:@[ @"-F", [NSString
-		    stringWithFormat:@"%d,%d,%d,%d", [self storedFx:0],
-		    [self storedFx:1], [self storedFx:2], [self storedFx:3]] ]];
-
-	return args;
+	return @[ @"-v", @"-w", @"-c", [self settingsPath] ];
 }
 
 /*
@@ -1540,6 +1569,10 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	NSPipe *p = [NSPipe pipe];
 	NSError *err = nil;
 	NSArray *args = [self daemonArguments];
+
+	/* What it is about to read with -c. */
+	if (![self writeSettings])
+		[self say:@"could not write the settings file\n"];
 
 	t.executableURL = [NSURL fileURLWithPath:[self daemonPath]];
 	t.arguments = args;
@@ -1728,6 +1761,18 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	 * contains the words and left a game counted as connected that never
 	 * was, holding back a restart a setting owed.
 	 */
+	/*
+	 * A daemon starting says where it listens before anything else, and
+	 * then, if it was given a settings file, that it reads it again on a
+	 * signal: so the first clears what an older daemon said and the
+	 * second says the new one reloads.
+	 */
+	if ([line containsString:@"listening on 127.0.0.1"])
+		self.daemonReloads = NO;
+	else if ([line containsString:@"read again on SIGUSR1"] ||
+	    [line containsString:@"settings read again from"])
+		self.daemonReloads = YES;
+
 	if ([line containsString:@"said hello, the wheel"])
 		self.clientConnected = YES;
 	else if ([line containsString:@"client went away"]) {
@@ -2366,17 +2411,31 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
  * wheel was replugged. The menu went on showing the tick
  * against a number the wheel was no longer at.
  *
- * So the login item is rewritten, and our own daemon is restarted to pick the
- * change up. Restarting is only done while nothing is being driven: taking the
+ * So the settings file is rewritten and a daemon that reads it again is
+ * signalled, which is the whole job for one started by this release, under a
+ * game too. What follows is for a login daemon from before it, which takes
+ * its settings only from its command line: the login item is rewritten and
+ * the daemon restarted. Restarting is only done while nothing is being
+ * driven: taking the
  * wheel from a running game to tidy up a setting is worse than the daemon
  * putting its own back, so with a game connected the restart is owed and made
  * once the game lets go, see noteDaemonLine. Until then a rotation or a spring
  * stands on the wheel through t150ctl, and the daemon may put its own back:
  * the rotation after a replug with a game connected (session_apply_settings)
  * and the spring each time the watchdog finds the game stalled, and when the
- * game lets go, for the few seconds before the restart. The strength
- * and the rev lights, which only the daemon applies, wait for the restart.
+ * game lets go, for the few seconds before the restart. The settings only
+ * the daemon applies wait for the restart.
  */
+/* SIGUSR1 to the daemon: our own child directly, the login job by launchctl. */
+- (BOOL)signalReload:(BOOL)mine
+{
+	if (mine)
+		return kill(self.daemon.processIdentifier, SIGUSR1) == 0;
+
+	return [self run:@"/bin/launchctl" args:@[ @"kill", @"SIGUSR1",
+	    [self agentTarget:AGENT_LABEL] ]] == 0;
+}
+
 /*
  * The restart owed to a setting picked during a game, made OWED_RESTART_SECS
  * after the last time a game let go, and only if none has come back by then:
@@ -2440,6 +2499,7 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	self.owedLoginArgs = nil;
 	[[NSUserDefaults standardUserDefaults]
 	    removeObjectForKey:OWED_ARGS_KEY];
+	[[NSUserDefaults standardUserDefaults] removeObjectForKey:OWED_KEY];
 }
 
 /*
@@ -2450,10 +2510,10 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
  */
 - (void)resumeOwedRestart
 {
-	NSArray *a = [[NSUserDefaults standardUserDefaults]
-	    arrayForKey:OWED_ARGS_KEY];
+	NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+	NSArray *a = [ud arrayForKey:OWED_ARGS_KEY];
 
-	if (a == nil)
+	if (![ud boolForKey:OWED_KEY])
 		return;
 	if (![self loginEnabled]) {
 		[self forgetOwedRestart];
@@ -2475,7 +2535,19 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 {
 	BOOL mine = self.daemon != nil && self.daemon.isRunning;
 	BOOL elsewhere = !mine && [self daemonElsewhere];
+	BOOL reloads, written;
 	NSArray *was = nil;
+
+	written = [self writeSettings];
+	if (!written)
+		[self say:@"could not write the settings file\n"];
+	/*
+	 * A login daemon's lines are read every two seconds, so read what it
+	 * has said first: whether it reloads and whether a game is on it
+	 * decide everything below.
+	 */
+	if (elsewhere)
+		[self readAgentLog];
 
 	/*
 	 * What the login job was started with, read before the plist is
@@ -2491,6 +2563,21 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	/* Nothing is running, so the plist above was the whole job. */
 	if (!mine && !elsewhere)
 		return;
+
+	/*
+	 * A daemon that reads the file again on a signal takes the change at
+	 * once, under a game that is driving, with no restart and nothing
+	 * owed. Our own is run with the file whenever it was started by this
+	 * build; the login one says so in its log.
+	 */
+	reloads = mine ? [self.daemonArgs containsObject:@"-c"] :
+	    self.daemonReloads;
+	/* Not from a file that could not be written: it holds the old ones. */
+	if (reloads && written && [self signalReload:mine]) {
+		[self forgetOwedRestart];
+		[self say:@"the daemon took the new settings\n"];
+		return;
+	}
 
 	/*
 	 * A restart costs the wheel its input for as long as it takes: the
@@ -2513,6 +2600,14 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	}
 	if (self.restartOwed && self.owedLoginArgs != nil)
 		was = self.owedLoginArgs;
+	/*
+	 * A login daemon that does not reload is one from before this
+	 * release, whose plist was rewritten at launch and so no longer says
+	 * what it runs with: restarted whatever the plist says, once, and the
+	 * one that comes back reloads.
+	 */
+	if (elsewhere && !reloads)
+		was = nil;
 	if (elsewhere && was != nil &&
 	    [was isEqualToArray:[self loginArguments]]) {
 		[self forgetOwedRestart];
@@ -2530,9 +2625,19 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 		if (!self.restartOwed)
 			self.owedLoginArgs = was;
 		self.restartOwed = YES;
-		if (self.owedLoginArgs != nil)
-			[[NSUserDefaults standardUserDefaults]
-			    setObject:self.owedLoginArgs forKey:OWED_ARGS_KEY];
+		/*
+		 * Kept across a quit for a login daemon, with what it runs on
+		 * when that is known; one that does not reload is restarted
+		 * whatever it runs on, so nothing more is needed for it.
+		 */
+		if (elsewhere) {
+			[[NSUserDefaults standardUserDefaults] setBool:YES
+			    forKey:OWED_KEY];
+			if (self.owedLoginArgs != nil)
+				[[NSUserDefaults standardUserDefaults]
+				    setObject:self.owedLoginArgs
+				    forKey:OWED_ARGS_KEY];
+		}
 		[self say:@"the new settings reach the daemon a few seconds "
 		    "after the game lets go of the wheel\n"];
 		return;

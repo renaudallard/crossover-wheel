@@ -1042,6 +1042,15 @@ main(int argc, char *argv[])
 	    port, endpoint);
 	printf(T150_DAEMON_NAME ": backend %s\n", be.name);
 	(void)fflush(stdout);
+	/*
+	 * Said whatever -v says, because the menu bar application reads it to
+	 * learn that this daemon takes its settings without a restart: one
+	 * started without -c, or before -c existed, is restarted instead.
+	 * Rewording it breaks that.
+	 */
+	if (settings != NULL)
+		daemon_log("settings from %s, read again on SIGUSR1\n",
+		    settings);
 
 	while (!quit) {
 		unsigned int wait_ms;

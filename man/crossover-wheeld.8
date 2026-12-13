@@ -878,12 +878,21 @@ A46.
 .Bl -tag -width Ds
 .It Pa ~/Library/Application Support/t150ffb/endpoint
 The port and token, removed on exit.
+.It Pa ~/Library/Application Support/t150ffb/settings
+The settings the menu bar application keeps for the daemon, read with
+.Fl c
+at the start and again on
+.Dv SIGUSR1 ,
+which the application sends when one changes.
+.It Pa ~/Library/Application Support/t150ffb/pedals
+The menu's pedal correction, read by the proxy rather than the daemon.
 .It Pa ~/Library/LaunchAgents/it.allard.crossover-wheeld.plist
 The login agent the application writes when
 .Em Start at login
 is switched on. It names this daemon inside the application's own bundle,
-carries the rotation, the spring, and the strength and rev lights when they
-are not the defaults, on its command line, has
+names the settings file above with
+.Fl c
+on its command line, has
 .Li KeepAlive
 so a daemon that dies is replaced, and sends both output streams to the log
 below. One written before the rename, as

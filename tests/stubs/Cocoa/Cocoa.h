@@ -241,6 +241,7 @@ typedef struct {
 @property (strong) id standardError;
 @property (readonly) BOOL isRunning;
 @property (readonly) int terminationStatus;
+@property (readonly) int processIdentifier;
 @property (copy) void (^terminationHandler)(NSTask *);
 - (BOOL)launchAndReturnError:(NSError **)e;
 - (void)terminate;

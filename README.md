@@ -296,20 +296,20 @@ it took until that wheel is unplugged, so a T150 plugged in beside a G923
 it already drives waits, and the menu learns which one it took from the
 daemon's own log. Until the daemon has said, or for a daemon started by hand
 whose log the menu cannot read, it goes by the order the daemon looks in: a
-T150, then a G923, then a G29. Changing either setting with no game connected
-restarts the daemon, and the new one takes the first in that order: with a
+T150, then a G923, then a G29. A daemon started at login before 0.4.5 is
+restarted for a setting, and the new one takes the first in that order: with a
 G923 driven and a T150 beside it, the setting reaches the G923 and the daemon
-then moves to the T150.
+then moves to the T150. A daemon from 0.4.5 on takes the change without a
+restart and keeps the wheel it has.
 
 Both are written straight to the wheel and remembered, because the wheel
 forgets them when it is unplugged and the daemon is the only thing that
-notices a replug. Remembering means restarting the daemon with the new value,
-so while a program has the wheel the menu waits: the wheel has the setting at
-once, and the daemon is restarted with it a few seconds after the game lets go
-of the wheel, unless a game has come back by then. Until then it puts its own
-back if it has to: the rotation when a game connects, the spring when the game
-lets go or stalls, and either when the wheel is replugged during a game. The
-spring is
+notices a replug. The menu keeps every setting in a file beside the daemon's
+endpoint, `settings`, which the daemon is started with (`-c`) and reads again
+when the menu signals it, so a change reaches the daemon at once, during a
+game too, with no restart. A daemon started at login before this release
+does not read that file; it is restarted once, a few seconds after the game
+lets go of the wheel, and the one that comes back does. The spring is
 also what the wheel returns to whenever a game lets go, rather than being
 released outright: that used to undo the setting on the first game that
 exited, so it survived one game at most.
@@ -337,10 +337,9 @@ Pedals applied by the daemon rather than kept by the wheel:
   second, until the revs drop.
   Which games light them is under [Scope](#scope).
 
-The daemon's ones are not sent to the wheel by hand, so changing one during a
-game takes effect a few seconds after the game lets go of the wheel, when the
-daemon is restarted with it. Pedals needs no restart and takes effect from
-the next game started.
+The daemon's ones reach it at once, during a game too, as above. Pedals is
+read by the proxy when a game creates the wheel, so it takes effect from the
+next game started.
 
 **Made a new bottle since?** *Install into a bottle…* in that menu puts the
 proxy into it, and that is the only thing the application ever installs. The
@@ -825,9 +824,8 @@ discovering it was not wanted. Give each one its own `-e` to run two on
 purpose.
 
 `crossover-wheel.app` starts and stops the same daemon from the menu bar, with
-`-v -w` and whatever the Rotation, Centring spring, Strength, Effect strengths
-and Rev lights
-rows are set to, and
+`-v -w -c` and the settings file the Rotation, Centring spring, Strength,
+Effect strengths and Rev lights rows are kept in, and
 shows what it knows as an icon. The two halves of that come from different
 places: whether the wheel is there it finds out itself, by the same IOKit
 lookup `t150boot` uses, on its own timer; whether a program has it is read
