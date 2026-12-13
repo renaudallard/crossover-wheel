@@ -65,8 +65,31 @@ unsigned int t150_client_state(int *online);
  */
 int	t150_client_call(uint8_t op, const void *payload, size_t len);
 
+/*
+ * The same on the connection there is, never making one, for a thread of
+ * the proxy's own: a connection made there would be the process asking for
+ * the wheel on a schedule of its own. Returns 0 when the daemon answered OK, 1
+ * when it answered an error, -1 when there was no connection or it broke. *gen
+ * is the connection it was sent on.
+ */
+int	t150_client_send(uint8_t op, const void *payload, size_t len,
+	    unsigned int *gen);
+
+/*
+ * The rev lights. The first is handed every Escape the game sends on the
+ * wheel's device and keeps the revs it finds in one; the second starts the
+ * thread that says them, once for the process, when a wheel with lights is
+ * wrapped. It must be called after a connect, which pins the module the
+ * thread runs in. RESEARCH.md G16.
+ */
+void	t150_leds_escape(const DIEFFESCAPE *esc);
+void	t150_leds_start(void);
+
 /* The wheels this proxy exists for, matched on the product GUID. */
 int	t150_is_wheel(const GUID *product);
+
+/* And those of them with rev lights. */
+int	t150_has_leds(const GUID *product);
 
 /*
  * The instance GUID a game is given for a wheel, in place of the one

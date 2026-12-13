@@ -308,6 +308,23 @@ t150_client_call(uint8_t op, const void *payload, size_t len)
 	return r == 0 ? 0 : -1;
 }
 
+int
+t150_client_send(uint8_t op, const void *payload, size_t len,
+    unsigned int *gen)
+{
+	int r;
+
+	EnterCriticalSection(&lock);
+	*gen = generation;
+	r = sock == INVALID_SOCKET ? CALL_FAILED :
+	    call_locked(op, payload, len);
+	if (r == CALL_FAILED)
+		drop_locked();
+	LeaveCriticalSection(&lock);
+
+	return r == CALL_FAILED ? -1 : r;
+}
+
 /*
  * The keepalive runs for the life of the process, and there is nowhere to stop
  * it from. The only teardown hook a DLL has is DllMain, which holds the loader

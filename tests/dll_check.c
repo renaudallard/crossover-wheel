@@ -473,6 +473,18 @@ test_wheel_match(void)
 	g.Data1 = 0xc24f046d;
 	if (!t150_is_wheel(&g))
 		fail("a G29 in native mode was not recognised");
+
+	/* The rev lights' thread is for the two Logitech wheels only. */
+	if (!t150_has_leds(&g))
+		fail("a G29 was not given its rev lights");
+	g.Data1 = 0xc266046d;
+	if (!t150_has_leds(&g))
+		fail("a G923 was not given its rev lights");
+	g.Data1 = 0xb677044f;
+	if (t150_has_leds(&g))
+		fail("a T150 was given rev lights");
+	if (t150_has_leds(NULL))
+		fail("no product was given rev lights");
 }
 
 /*

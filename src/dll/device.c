@@ -51,6 +51,21 @@ t150_is_wheel(const GUID *product)
 }
 
 /*
+ * Whether the wheel has rev lights, which only the two Logitech wheels do.
+ * The daemon decides what lights them; this only spares a T150's game the
+ * revs it would send for nothing.
+ */
+int
+t150_has_leds(const GUID *product)
+{
+	if (product == NULL)
+		return 0;
+
+	return product->Data1 == PRODUCT_WORD(G923_VID, G923_PID) ||
+	    product->Data1 == PRODUCT_WORD(G29_VID, G29_PID);
+}
+
+/*
  * The instance GUID a game is given for the wheel, in place of the one
  * DirectInput made up.
  *
@@ -1193,9 +1208,16 @@ dev_EnumCreatedEffectObjects(IDirectInputDevice8W *self,
 	return t150_effect_enum(from_iface(self), cb, ref);
 }
 
+/*
+ * Read for the revs a Logitech SDK title sends here, and passed on as it
+ * always was: Wine answers DI_OK and drops it, and the game's answer stays
+ * Wine's. See leds.c.
+ */
 static HRESULT WINAPI
 dev_Escape(IDirectInputDevice8W *self, LPDIEFFESCAPE esc)
 {
+	t150_leds_escape(esc);
+
 	return IDirectInputDevice8_Escape(INNER(self), esc);
 }
 

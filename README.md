@@ -471,7 +471,7 @@ in-bottle bus driver was considered and rejected.
 | `src/t150d/wheel_*.c` the wheel descriptors | written and tested on Linux: the T150's, the G923's and the G29's, the last two sharing the classic Logitech commands in `wheel_classic.c` |
 | `src/t150d/mixer.c` the G923 and G29 host mixer | written and tested on Linux, and driven by the session; the daemon picks a G923 at `046d:c266` or a G29 at `046d:c24f` off the bus, with or without `-w`; nothing has run on either |
 | `crossover-wheeld` macOS HID backend | working: drives a real wheel unprivileged under a running game, survives unplug and replug, and its shutdown stops a runaway effect |
-| `t150-dinput8.dll` the in-bottle proxy | working: Assetto Corsa drives the wheel through it, and it reconnects by itself to a restarted daemon |
+| `t150-dinput8.dll` the in-bottle proxy | working: Assetto Corsa drives the wheel through it, and it reconnects by itself to a restarted daemon. What it reads for the rev lights is run on Linux against fake Windows by `leds_check`, and has never run in a bottle |
 | `probe_dinput.exe` the in-bottle probe | run on hardware in test 27: it mapped the wheel, walked all twenty one controls with a person answering, and played two effects that were felt. Also runs under Wine in CI against a wheel shaped uinput device |
 | build, CI, docs, man pages | working |
 | `install.sh` | installs both halves, tested against a synthetic CrossOver tree; the bottle half has only been run for real by hand |
@@ -1217,6 +1217,11 @@ leaves a trace:
 "T150_LOG" = "Z:\\Users\\<you>\\Library\\Application Support\\t150ffb\\proxy.log"
 ```
 
+The same log names the first sixteen `Escape` calls a game makes on the wheel
+that are not its revs, command, sizes and the start of the data, and says when
+it finds a game's revs, so a log from a game nobody has looked at yet says
+which way, if any, it would light the rev lights.
+
 That is the bottle's `cxbottle.conf`, which every launch reads, including
 from the CrossOver window; from a terminal, `--env` sets the same things for
 one run. The `SDL_JOYSTICK_HIDAPI` line is what puts the wheel in the bottle
@@ -1309,6 +1314,15 @@ its release number, switches it, and drives it at `046d:c24f`, and the proxy
 wraps it under an instance GUID of its own. The PS4 position is not handled.
 No G29 has been near this either: PROBES.md has its first session too
 (RESEARCH.md G15).
+
+Both have five rev lights, which DirectInput has no call for, so the proxy
+reads the engine's revs where a game leaves them and the daemon lights the
+strip from the first shift light to the redline. Two places are read: the
+`Escape` a game sends on the wheel's device for Logitech's driver, which
+another project measured Assetto Corsa EVO sending on another Logitech wheel,
+and the shared memory Assetto Corsa and Competizione publish. A game that
+says its revs neither way leaves the strip dark. Nothing of this has run on
+either wheel, nor in any game here (RESEARCH.md G16).
 
 In the bottle, DirectInput 8 games and SDL games both count: SDL implements
 Windows force feedback over DirectInput 8, so the same proxy serves both, as

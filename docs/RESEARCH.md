@@ -3817,11 +3817,12 @@ force.
   against the in-game dash. The game sends it with Logitech's SDK not loaded
   at all, so it is the game's own call rather than anything the SDK makes.
   On Windows DirectInput hands it to Logitech's force feedback driver; Wine
-  answers `DI_OK` and drops it. It reaches this project's proxy on every
-  call, since the proxy wraps the wheel's device. That EVO sends it to a
-  G923 or a G29 as it does to an RS50, and that any other title sends it,
-  is not measured anywhere; what Assetto Corsa and Competizione send is not
-  known either.
+  answers `DI_OK` and drops it. So it reaches this project's proxy on every
+  call, which used to pass it to Wine and nothing else, and now reads it on
+  the way. That EVO sends it to a G923 or a G29 as it does to an RS50, and
+  that any other title sends it, is not measured anywhere; what Assetto
+  Corsa and Competizione send is not known either, which is why the
+  proxy's log records the first escapes of any other shape it sees.
 - **Shared memory, for Assetto Corsa and Competizione.** Both publish
   `Local\acpmf_physics` and `Local\acpmf_static`. `rpms` is the sixth field
   of the first, at offset 20, after `packetId`, which counts physics steps.
@@ -3842,6 +3843,12 @@ force.
   is every Assetto Corsa reading, the strip starts at half the redline,
   which keeps an idling engine dark; that number is a choice, not anything
   a game or Logitech publishes.
+- **How the proxy reads them, chosen without hardware.** On a thread of
+  its own, started only for a G923 or a G29, every 20 ms, preferring an
+  Escape seen in the last half second, and taking the shared memory as
+  stale once its packet counter has not moved for half a second, which a
+  paused game also does. It says the revs to the daemon when they change
+  and once a second regardless, so a wheel that lost them gets them back.
 
 > mescon `docs/DINPUT_ESCAPE.md:20` (RS50 in AC EVO, 2026-08-11), `:58-83`
 > (the escape, its rate, the dash checks, sent with no SDK loaded, and

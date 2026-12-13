@@ -92,7 +92,7 @@ DAEMON_LIB_OBJS  = $(addprefix $(DAEMONOBJ)/,$(addsuffix .o,$(DAEMON_LIB_NAMES))
 DAEMON_BIN	 = $(BIN)/crossover-wheeld
 
 TEST_NAMES = header_check encode_check proto_check daemon_check socket_check \
-             usage_check wirequeue_check mixer_check revs_check
+             usage_check wirequeue_check mixer_check revs_check leds_check
 TEST_BINS  = $(addprefix $(BIN)/,$(TEST_NAMES))
 
 # The in-bottle proxy. A PE, so it is cross compiled, and only when the
@@ -107,7 +107,7 @@ DLL_BIN	   = $(BIN)/t150-dinput8.dll
 DLL_CHECK_BIN = $(BIN)/dll_check.exe
 DINPUT_PROBE_BIN = $(BIN)/probe_dinput.exe
 DLL_SRCS   = src/dll/main.c src/dll/device.c src/dll/effect.c \
-	     src/dll/client.c src/lib/proto.c
+	     src/dll/client.c src/dll/leds.c src/lib/proto.c src/lib/revs.c
 
 # The headers both ends of the wire protocol share. The cross build compiles
 # straight from sources to a PE, so it produces no .o for -MMD to write a .d
@@ -225,7 +225,8 @@ $(DLL_CHECK_BIN): tests/dll_check.c $(DLL_SRCS) src/dll/proxy.h src/lib/le.h \
     | $(BIN)
 	$(DLL_CC) $(DLL_CPPFLAGS) $(DLL_CFLAGS) -o $@ tests/dll_check.c \
 	    src/dll/device.c src/dll/effect.c src/dll/client.c \
-	    src/lib/proto.c -static-libgcc $(DLL_LIBS)
+	    src/dll/leds.c src/lib/proto.c src/lib/revs.c -static-libgcc \
+	    $(DLL_LIBS)
 
 # The in-bottle diagnostic. It links no project source, only the shared
 # header for the wheel's ids, because it exists to report what DirectInput
@@ -328,6 +329,20 @@ $(BIN)/wirequeue_check: tests/wirequeue_check.c $(DAEMONOBJ)/wirequeue.o \
 $(BIN)/mixer_check: tests/mixer_check.c $(DAEMONOBJ)/mixer.o $(LIB_OBJS) \
     | $(BIN)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+
+# leds_check runs the proxy's rev lights thread, which is Windows code, against
+# the fake Windows in tests/winstub. It builds a copy of the source, because a
+# file's own directory is searched first for what it includes in quotes, and
+# beside the real one that would be the real proxy.h.
+$(OBJ)/leds_host.c: src/dll/leds.c
+	@mkdir -p $(@D)
+	cp src/dll/leds.c $@
+
+$(BIN)/leds_check: tests/leds_check.c $(OBJ)/leds_host.c \
+    tests/winstub/proxy.h $(LIB_OBJS) | $(BIN)
+	$(CC) -Itests/winstub $(CPPFLAGS) $(CFLAGS) -pthread -o $@ \
+	    tests/leds_check.c $(OBJ)/leds_host.c $(LIB_OBJS) $(LDFLAGS) \
+	    -pthread
 
 $(BIN)/%_check: tests/%_check.c $(LIB_OBJS) | $(BIN)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $^ $(LDFLAGS)
