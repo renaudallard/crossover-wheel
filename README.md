@@ -304,11 +304,13 @@ then moves to the T150.
 Both are written straight to the wheel and remembered, because the wheel
 forgets them when it is unplugged and the daemon is the only thing that
 notices a replug. Remembering means restarting the daemon with the new value,
-so while a program has the wheel the menu deliberately does not: the wheel has
-the setting at once, and says so, but until the daemon is restarted it puts
-its own back: the rotation when a game connects, the spring when a game lets
-go or stalls, and either when the wheel is replugged during a game. The spring
-is also what the wheel returns to whenever a game lets go, rather than being
+so while a program has the wheel the menu waits: the wheel has the setting at
+once, and the daemon is restarted with it a few seconds after the game lets go
+of the wheel, unless a game has come back by then. Until then it puts its own
+back if it has to: the rotation when a game connects, the spring when the game
+lets go or stalls, and either when the wheel is replugged during a game. The
+spring is
+also what the wheel returns to whenever a game lets go, rather than being
 released outright: that used to undo the setting on the first game that
 exited, so it survived one game at most.
 
@@ -326,7 +328,8 @@ Logitech's software has besides those two:
   Which games light them is under [Scope](#scope).
 
 Neither is sent to the wheel by hand, so changing one during a game takes
-effect the next time the daemon is restarted.
+effect a few seconds after the game lets go of the wheel, when the daemon is
+restarted with it.
 
 **Made a new bottle since?** *Install into a bottle…* in that menu puts the
 proxy into it, and that is the only thing the application ever installs. The

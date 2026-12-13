@@ -159,8 +159,8 @@ you would rather drive at a shorter range: set both to the same number.
 The menu's Strength rows scale the strength the game asks for, from 100%
 down to 30%. Its Rev lights rows choose how a G923's or a G29's rev lights
 fill: a bar from half the redline, or shift lights near the redline. Both
-take effect when the daemon is next restarted, which the menu does at once
-when no game is holding the wheel.
+take effect when no game is holding the wheel: changed during a game, the
+menu restarts the daemon with them a few seconds after the game lets go.
 
 TWO THINGS macOS WILL DO TO YOU
 

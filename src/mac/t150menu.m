@@ -47,6 +47,9 @@
 #define UPDATE_DAY_SECS		(24.0 * 60.0 * 60.0)
 #define UPDATE_POLL_SECS	(60.0 * 60.0)
 
+/* How long after a game lets go before a restart it owed is made. */
+#define OWED_RESTART_SECS	5.0
+
 #define AGENT_LABEL	@"it.allard.crossover-wheeld"
 
 /*
@@ -147,6 +150,26 @@ static const struct known_wheel known_wheels[] = {
 @property (strong) NSMenuItem *autoUpdateItem;
 /* Asks hourly whether a day has passed since the last automatic check. */
 @property (strong) NSTimer *updateTimer;
+/*
+ * A setting changed while a game held the wheel, which the daemon takes only
+ * when it is restarted, and that waits for the game to let go.
+ */
+@property (assign) BOOL restartOwed;
+/*
+ * And what the login job was running with when the first such setting was
+ * picked. The plist is rewritten at the pick, so by the time the game lets
+ * go it no longer says what the running job was started with, and comparing
+ * against it found nothing to restart.
+ */
+@property (copy) NSArray *owedLoginArgs;
+/* When the owed restart is made: rearmed by each game that lets go. */
+@property (strong) NSTimer *owedTimer;
+/*
+ * How many waits for a task are under way. NSTask's wait runs the run loop,
+ * so a timer can fire inside one, and a restart started there would act on a
+ * daemon that is already being stopped or started.
+ */
+@property (assign) unsigned int waiting;
 /* An automatic check is asking, or its answer is on the screen. */
 @property (assign) BOOL autoChecking;
 /* When it started asking, for a manual check answered meanwhile. */
@@ -1161,7 +1184,7 @@ static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
 	t.standardError = [NSFileHandle fileHandleWithNullDevice];
 	if (![t launchAndReturnError:NULL])
 		return NO;
-	[t waitUntilExit];
+	[self waitFor:t];
 
 	return t.terminationStatus == 0;
 }
@@ -1236,6 +1259,7 @@ static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
 - (void)toggleDaemon:(id)sender
 {
 	(void)sender;
+	[self forgetOwedRestart];
 
 	if (self.daemon != nil && self.daemon.isRunning) {
 		self.daemonWanted = NO;
@@ -1248,7 +1272,7 @@ static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
 		 * loses by pressing the second one too quickly, and what they
 		 * see is a daemon that will not start for no stated reason.
 		 */
-		[self.daemon waitUntilExit];
+		[self waitFor:self.daemon];
 		return;
 	}
 	/* Asked for by hand, so it gets its restart allowance back. */
@@ -1483,8 +1507,17 @@ static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
 
 	if ([line containsString:@"said hello"])
 		self.clientConnected = YES;
-	else if ([line containsString:@"client went away"] ||
-	    [line containsString:@"safe state: shutting down"])
+	else if ([line containsString:@"client went away"]) {
+		BOOL owed = self.clientConnected && self.restartOwed;
+
+		self.clientConnected = NO;
+		/*
+		 * The game has let go, so the restart a setting owed can be
+		 * made: see owedRestartDue.
+		 */
+		if (owed)
+			[self armOwedRestart:OWED_RESTART_SECS];
+	} else if ([line containsString:@"safe state: shutting down"])
 		self.clientConnected = NO;
 
 	if ([line containsString:@"the wheel left the bus"] ||
@@ -1919,6 +1952,8 @@ static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
 	 * it again.
 	 */
 	if ([self loginEnabled]) {
+		/* The daemon it was owed to is going. */
+		[self forgetOwedRestart];
 		[self say:@"start at login turned off\n"];
 		(void)[self run:@"/bin/launchctl" args:@[ @"bootout",
 		    [self agentTarget:AGENT_LABEL] ]];
@@ -1957,6 +1992,13 @@ static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
 	}
 
 	/*
+	 * From here the daemon is handed over or started with the arguments
+	 * just written, so nothing is owed. Not before: a refusal above leaves
+	 * our own daemon running as it was, and the restart it was owed with.
+	 */
+	[self forgetOwedRestart];
+
+	/*
 	 * Hand the daemon over rather than starting a second one. The daemon
 	 * refuses to run beside another on the same endpoint, and this job
 	 * carries KeepAlive, so leaving our own child in place would have
@@ -1970,7 +2012,7 @@ static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
 	if (self.daemon != nil && self.daemon.isRunning) {
 		self.daemonWanted = NO;
 		[self.daemon terminate];
-		[self.daemon waitUntilExit];
+		[self waitFor:self.daemon];
 		handed = YES;
 	}
 
@@ -2104,13 +2146,84 @@ static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
  * So the login item is rewritten, and our own daemon is restarted to pick the
  * change up. Restarting is only done while nothing is being driven: taking the
  * wheel from a running game to tidy up a setting is worse than the daemon
- * putting its own back, so with a game connected the change stands on the
- * wheel now and is said to be temporary. Temporary is short: the daemon
- * states its rotation on every hello and after a replug with a game
- * connected (session_apply_settings), and its spring on every acquire and
- * every safe state, which is each time a game lets go and each time the
- * watchdog finds one stalled.
+ * putting its own back, so with a game connected the restart is owed and made
+ * once the game lets go, see noteDaemonLine. Until then a rotation or a spring
+ * stands on the wheel through t150ctl, and the daemon may put its own back:
+ * the rotation after a replug with a game connected (session_apply_settings)
+ * and the spring each time the watchdog finds the game stalled, and when the
+ * game lets go, for the few seconds before the restart. The strength
+ * and the rev lights, which only the daemon applies, wait for the restart.
  */
+/*
+ * The restart owed to a setting picked during a game, made OWED_RESTART_SECS
+ * after the last time a game let go, and only if none has come back by then:
+ * the proxy reconnects by itself after a dropped connection, and a game that
+ * crashed may be starting again, and a restart under either takes the
+ * wheel's input away while it runs, or leaves a game that asks for the wheel
+ * in that moment without force feedback. One timer, rearmed by every game
+ * that lets go, so the wait counts from the last of them.
+ */
+- (void)armOwedRestart:(double)secs
+{
+	__weak __typeof__(self) weak = self;
+
+	[self.owedTimer invalidate];
+	self.owedTimer = [NSTimer scheduledTimerWithTimeInterval:secs
+	    repeats:NO block:^(NSTimer *t) {
+		(void)t;
+		[weak owedRestartDue];
+	}];
+}
+
+- (void)owedRestartDue
+{
+	self.owedTimer = nil;
+	if (!self.restartOwed)
+		return;
+	/* Inside a wait for a daemon to stop or start: not now. */
+	if (self.waiting > 0) {
+		[self armOwedRestart:1.0];
+		return;
+	}
+	/*
+	 * A login daemon's lines are read on the watch timer, up to two
+	 * seconds late, so read what it has said before deciding: a game
+	 * that came back may be in it, and a game that left again rearms
+	 * the timer.
+	 */
+	if ([self daemonElsewhere])
+		[self readAgentLog];
+	if (self.clientConnected || self.owedTimer != nil)
+		return;
+	/*
+	 * A login daemon launchd is starting again is neither ours nor yet
+	 * there, and daemonSettingsChanged would find nothing to restart and
+	 * leave the debt for the next game. Asked again shortly instead.
+	 */
+	if ([self loginEnabled] && !(self.daemon != nil &&
+	    self.daemon.isRunning) && ![self daemonElsewhere]) {
+		[self armOwedRestart:2.0];
+		return;
+	}
+	[self daemonSettingsChanged];
+}
+
+/* Nothing is owed once the daemon has been started or stopped by hand. */
+- (void)forgetOwedRestart
+{
+	[self.owedTimer invalidate];
+	self.owedTimer = nil;
+	self.restartOwed = NO;
+	self.owedLoginArgs = nil;
+}
+
+- (void)waitFor:(NSTask *)t
+{
+	self.waiting++;
+	[t waitUntilExit];
+	self.waiting--;
+}
+
 - (void)daemonSettingsChanged
 {
 	BOOL mine = self.daemon != nil && self.daemon.isRunning;
@@ -2147,20 +2260,34 @@ static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
 	 * already carried the tick took the wheel away for the length of a
 	 * restart, which is the exact cost this test exists to avoid.
 	 */
-	if (mine && [[self daemonArguments] isEqualToArray:self.daemonArgs])
-		return;
-	if (elsewhere && was != nil &&
-	    [was isEqualToArray:[self loginArguments]])
-		return;
-
-	if (self.clientConnected) {
-		[self say:@"the wheel has the new setting for now; until "
-		    "the daemon is restarted it puts its own back: the "
-		    "rotation when a game connects, the spring when a game "
-		    "lets go or stalls, and either when the wheel is "
-		    "replugged during a game\n"];
+	if (mine && [[self daemonArguments] isEqualToArray:self.daemonArgs]) {
+		[self forgetOwedRestart];
 		return;
 	}
+	if (self.restartOwed && self.owedLoginArgs != nil)
+		was = self.owedLoginArgs;
+	if (elsewhere && was != nil &&
+	    [was isEqualToArray:[self loginArguments]]) {
+		[self forgetOwedRestart];
+		return;
+	}
+
+	/*
+	 * Not while a game holds the wheel. The restart is owed instead and
+	 * made when the game lets go, see noteDaemonLine: until then a
+	 * rotation or a spring is on the wheel through t150ctl, and the
+	 * strength and the rev lights wait. Without it they waited for the
+	 * next time anything restarted the daemon, which could be days.
+	 */
+	if (self.clientConnected && !(elsewhere && ![self loginEnabled])) {
+		if (!self.restartOwed)
+			self.owedLoginArgs = was;
+		self.restartOwed = YES;
+		[self say:@"the new settings reach the daemon a few seconds "
+		    "after the game lets go of the wheel\n"];
+		return;
+	}
+	[self forgetOwedRestart];
 
 	/*
 	 * A daemon launchd is running is not ours to terminate, and this used
@@ -2209,7 +2336,7 @@ static const int strengths[] = { 10000, 9000, 8000, 7000, 6000, 5000, 4000,
 
 	self.daemonWanted = NO;
 	[self.daemon terminate];
-	[self.daemon waitUntilExit];
+	[self waitFor:self.daemon];
 	[self startDaemon];
 }
 
@@ -3215,7 +3342,7 @@ sha256_of(NSData *d)
 	t.standardError = [NSFileHandle fileHandleWithNullDevice];
 	if (![t launchAndReturnError:NULL])
 		return -1;
-	[t waitUntilExit];
+	[self waitFor:t];
 
 	return t.terminationStatus;
 }
@@ -3238,7 +3365,7 @@ sha256_of(NSData *d)
 	if (self.daemon != nil && self.daemon.isRunning) {
 		self.daemonWanted = NO;
 		[self.daemon terminate];
-		[self.daemon waitUntilExit];
+		[self waitFor:self.daemon];
 	}
 }
 
@@ -3259,7 +3386,7 @@ sha256_of(NSData *d)
 	if (self.daemon != nil && self.daemon.isRunning) {
 		self.daemonWanted = NO;
 		[self.daemon terminate];
-		[self.daemon waitUntilExit];
+		[self waitFor:self.daemon];
 	}
 	[NSApp terminate:nil];
 }
