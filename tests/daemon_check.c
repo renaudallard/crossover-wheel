@@ -5775,6 +5775,25 @@ test_effect_strengths(void)
 	if (strcmp(a, b) != 0)
 		fail("the spring's strength changed friction");
 
+	/*
+	 * Applied when an effect is sent, not when it was uploaded: a strength
+	 * changed after the upload reaches the effect the wheel holds at the
+	 * next send. A constant of 10000 is 0x40 on the wire, half is 0x20.
+	 */
+	reset_session();
+	hello(0);
+	constant(&ef, 0, 10000);
+	upload_at(&ef, 1);
+	(void)tick(1 + T150_EMIT_MS);
+	drain_log();
+	sess.fx_strength[T150_FX_CONSTANT] = 5000;
+	sess.slots[0].dirty = 1;
+	(void)tick(1 + 2 * T150_EMIT_MS);
+	if (!log_contains("write 4: 03 0e 00 20\n"))
+		fail("a strength changed after the upload did not reach it");
+	t150_session_end(&sess, "the client went");
+	drain_log();
+
 	/* And on a G923, through the mixer: a full constant at half. */
 	g_reset();
 	gsess.fx_strength[T150_FX_CONSTANT] = 5000;
@@ -5784,6 +5803,14 @@ test_effect_strengths(void)
 	g_start(0, 10);
 	expect_log("a G923's full constant at half strength",
 	    "write 7: 11 00 c0 00 00 00 00\n");
+
+	/* And a strength changed after the start reaches the next pass. */
+	gsess.fx_strength[T150_FX_CONSTANT] = T150_DI_MAX;
+	gsess.mix_owed = 1;
+	(void)t150_session_tick(&gsess, 10 + T150_MIX_PERIOD_MS);
+	if (!log_contains("write 7: 1c 00 ff 00 00 00 00\n") &&
+	    !log_contains("write 7: 11 00 ff 00 00 00 00\n"))
+		fail("a G923 strength changed after the start did not reach it");
 }
 
 /*

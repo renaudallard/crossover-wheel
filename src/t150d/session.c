@@ -145,18 +145,6 @@ fx_family(uint8_t kind)
 	}
 }
 
-/*
- * An effect's own gain scaled by -F for its family, before anything folds it
- * into the magnitudes. Both are 0 to 10000, so the product fits in 32 bits.
- */
-static uint32_t
-fx_gain(const struct t150_session *s, uint8_t kind, uint32_t gain)
-{
-	if (gain > (uint32_t)T150_DI_MAX)
-		gain = (uint32_t)T150_DI_MAX;
-
-	return gain * s->fx_strength[fx_family(kind)] / (uint32_t)T150_DI_MAX;
-}
 
 static void
 scale_effect(struct t150_effect *ef)
@@ -211,6 +199,24 @@ scale_effect(struct t150_effect *ef)
 	default:
 		break;
 	}
+}
+
+/*
+ * A slot's effect as it goes to the wheel: what the game asked for, with its
+ * own gain already folded in at upload, scaled by -F for the family of the
+ * kind the game asked for. Applied here, when it is sent, rather than at the
+ * upload, so a strength changed while the daemon runs reaches an effect the
+ * wheel already holds, a spring loaded once at the start of a race included.
+ * The encoders do not read an effect's gain, so it carries the strength into
+ * scale_effect and nothing else.
+ */
+static void
+sent_effect(const struct t150_session *s, const struct t150_slot *sl,
+    struct t150_effect *ef)
+{
+	*ef = sl->ef;
+	ef->gain = s->fx_strength[fx_family(sl->source_kind)];
+	scale_effect(ef);
 }
 
 /*
@@ -270,7 +276,7 @@ mix_inputs(const struct t150_session *s, struct t150_effect *ef,
 		if (!sl->used || !sl->mix_on ||
 		    sl->ef.kind == T150_EFFECT_NONE)
 			continue;
-		ef[n] = sl->ef;
+		sent_effect(s, sl, &ef[n]);
 		/*
 		 * The slot keeps a ramp as a constant, which is what the T150's
 		 * slicer walks. The mixer renders the slide itself, so it is
@@ -278,11 +284,13 @@ mix_inputs(const struct t150_session *s, struct t150_effect *ef,
 		 * both ends the way do_upload puts it on the start.
 		 */
 		if (sl->source_kind == T150_EFFECT_RAMP) {
+			uint32_t cs = s->fx_strength[T150_FX_CONSTANT];
+
 			ef[n].kind = T150_EFFECT_RAMP;
-			ef[n].u.ramp.start = apply_gain(sl->ramp.start,
-			    sl->ef.gain);
-			ef[n].u.ramp.end = apply_gain(sl->ramp.end,
-			    sl->ef.gain);
+			ef[n].u.ramp.start = apply_gain(apply_gain(
+			    sl->ramp.start, sl->ef.gain), cs);
+			ef[n].u.ramp.end = apply_gain(apply_gain(
+			    sl->ramp.end, sl->ef.gain), cs);
 		}
 		fx[n].ef = &ef[n];
 		fx[n].started_ms = sl->started_ms;
@@ -355,6 +363,7 @@ mix_pass(struct t150_session *s)
 static int
 flush_slot(struct t150_session *s, struct t150_slot *sl)
 {
+	struct t150_effect ef;
 	struct t150_wire pkt[3];
 	size_t i, first, last;
 	int moved[3];
@@ -368,13 +377,14 @@ flush_slot(struct t150_session *s, struct t150_slot *sl)
 	if (host_mixer(s))
 		return sl->mix_on && mix_pass(s) != 0 ? -1 : 0;
 
+	sent_effect(s, sl, &ef);
 	memset(pkt, 0, sizeof(pkt));
 	pkt[0].len = (uint8_t)t150_enc_ff_first(pkt[0].buf, sizeof(pkt[0].buf),
-	    &sl->ef);
+	    &ef);
 	pkt[1].len = (uint8_t)t150_enc_ff_update(pkt[1].buf, sizeof(pkt[1].buf),
-	    &sl->ef);
+	    &ef);
 	pkt[2].len = (uint8_t)t150_enc_ff_commit(pkt[2].buf, sizeof(pkt[2].buf),
-	    &sl->ef);
+	    &ef);
 
 	for (i = 0; i < 3; i++) {
 		if (pkt[i].len == 0)
@@ -1231,13 +1241,6 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 		return;
 	}
 
-	/*
-	 * The person's strength for this family of effect goes into the
-	 * effect's own gain, by the kind the game asked for, so everything
-	 * that reads that gain later, the T150's ramp slicer and the mixer's
-	 * ramp included, has it.
-	 */
-	ef.gain = fx_gain(s, want, ef.gain);
 	scale_effect(&ef);
 
 	/*
