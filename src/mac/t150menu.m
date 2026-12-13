@@ -1719,7 +1719,13 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	unsigned int vid, pid;
 	int n = 0;
 
-	if ([line containsString:@"said hello"])
+	/*
+	 * The hello itself, "said hello, the wheel is its own now", and not
+	 * the line about a newcomer that "had not said hello", which also
+	 * contains the words and left a game counted as connected that never
+	 * was, holding back a restart a setting owed.
+	 */
+	if ([line containsString:@"said hello, the wheel"])
 		self.clientConnected = YES;
 	else if ([line containsString:@"client went away"]) {
 		BOOL owed = self.clientConnected && self.restartOwed;
