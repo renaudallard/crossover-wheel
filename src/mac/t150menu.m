@@ -3549,6 +3549,20 @@ sha256_of(NSData *d)
 /* Every way an update can fail ends here, so the next check can offer it. */
 - (void)updateFailed:(NSString *)text
 {
+	/*
+	 * Arrives from the main queue, which NSTask's wait also drains: not
+	 * inside one, where the note would hold up a daemon restart.
+	 */
+	if (self.waiting > 0) {
+		__weak __typeof__(self) weak = self;
+
+		(void)[NSTimer scheduledTimerWithTimeInterval:1.0 repeats:NO
+		    block:^(NSTimer *t) {
+			(void)t;
+			[weak updateFailed:text];
+		}];
+		return;
+	}
 	self.downloading = NO;
 	[self note:text];
 }
@@ -3661,6 +3675,21 @@ sha256_of(NSData *d)
 /* Mount the image, take the application out of it, and hand over the swap. */
 - (void)applyUpdate:(NSData *)image
 {
+	/*
+	 * Nor this, which waits for tasks of its own and quits at the end: in
+	 * the middle of a daemon restart that left the restart half done.
+	 */
+	if (self.waiting > 0) {
+		__weak __typeof__(self) weak = self;
+
+		(void)[NSTimer scheduledTimerWithTimeInterval:1.0 repeats:NO
+		    block:^(NSTimer *t) {
+			(void)t;
+			[weak applyUpdate:image];
+		}];
+		return;
+	}
+
 	NSFileManager *fm = [NSFileManager defaultManager];
 	NSString *tmp = [NSTemporaryDirectory()
 	    stringByAppendingPathComponent:@"crossover-wheel-update"];
