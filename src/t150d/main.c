@@ -77,8 +77,16 @@ wake_loop(void)
 {
 	int e = errno;
 
-	if (wake[1] != -1)
-		(void)write(wake[1], "", 1);
+	/*
+	 * Nothing to do about a failure: a full pipe already holds a wake.
+	 * Kept in a variable rather than cast to void, which does not quiet
+	 * glibc's warn_unused_result under _FORTIFY_SOURCE.
+	 */
+	if (wake[1] != -1) {
+		ssize_t n = write(wake[1], "", 1);
+
+		(void)n;
+	}
 	errno = e;
 }
 
