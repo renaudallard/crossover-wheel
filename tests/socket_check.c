@@ -21,6 +21,7 @@
 #include <netinet/in.h>
 
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -355,6 +356,79 @@ put_u32(uint8_t *b, uint32_t v)
 	b[3] = (uint8_t)((v >> 24) & 0xff);
 }
 
+/*
+ * How many lines a daemon's endpoint file holds once it has one, and its
+ * third, so the line the menu reads to know a daemon reloads is checked: none
+ * without -c, "reload" with it. The proxy stops at the second.
+ */
+static int
+endpoint_lines(const char *path, char *third, size_t thirdlen)
+{
+	uint64_t deadline = now_ms() + STARTUP_MS;
+	char line[80];
+	FILE *fp;
+	int n;
+
+	while (now_ms() < deadline) {
+		struct timespec nap = { 0, 10 * 1000 * 1000 };
+
+		if ((fp = fopen(path, "r")) != NULL) {
+			n = 0;
+			third[0] = '\0';
+			while (fgets(line, sizeof(line), fp) != NULL) {
+				if (++n == 3) {
+					line[strcspn(line, "\n")] = '\0';
+					(void)snprintf(third, thirdlen, "%s",
+					    line);
+				}
+			}
+			(void)fclose(fp);
+			if (n >= 2)
+				return n;
+		}
+		(void)nanosleep(&nap, NULL);
+	}
+
+	return -1;
+}
+
+static void
+test_reload_line(void)
+{
+	char path[64], settings[80], lock[80], third[80];
+	pid_t pid;
+	int n, status;
+
+	(void)snprintf(path, sizeof(path), ENDPOINT_DIR
+	    "/socket_check.%ld.c.endpoint", (long)getpid());
+	(void)snprintf(settings, sizeof(settings), "%s.settings", path);
+	(void)snprintf(lock, sizeof(lock), "%s.lock", path);
+	(void)unlink(path);
+
+	if ((pid = fork()) == -1) {
+		fail("cannot fork a daemon with -c");
+		return;
+	}
+	if (pid == 0) {
+		int devnull = open("/dev/null", O_WRONLY);
+
+		if (devnull != -1) {
+			(void)dup2(devnull, STDOUT_FILENO);
+			(void)dup2(devnull, STDERR_FILENO);
+		}
+		execl(DAEMON, "crossover-wheeld", "-n", "-c", settings,
+		    "-e", path, (char *)NULL);
+		_exit(127);
+	}
+	n = endpoint_lines(path, third, sizeof(third));
+	if (n != 3 || strcmp(third, "reload") != 0)
+		fail("a daemon with -c did not say it reloads in its endpoint");
+	(void)kill(pid, SIGTERM);
+	(void)waitpid(pid, &status, 0);
+	(void)unlink(path);
+	(void)unlink(lock);
+}
+
 int
 main(void)
 {
@@ -401,6 +475,17 @@ main(void)
 		fail("the daemon did not publish an endpoint");
 		goto out;
 	}
+	{
+		char third[80];
+
+		int n = endpoint_lines(endpoint, third, sizeof(third));
+
+		if (n == -1)
+			fail("the daemon's endpoint file could not be read");
+		else if (n != 2)
+			fail("a daemon without -c wrote more than two lines");
+	}
+	test_reload_line();
 	/*
 	 * The version gate, before anything else takes the client slot.
 	 *

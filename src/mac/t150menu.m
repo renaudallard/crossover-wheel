@@ -160,6 +160,12 @@ static const struct known_wheel known_wheels[] = {
  */
 @property (assign) BOOL restartOwed;
 /*
+ * And what the login daemon's log last said about it: a daemon from 0.4.5
+ * reloads and says so there but writes no third endpoint line, so the log
+ * is asked too. Cleared by the next daemon's start in the log.
+ */
+@property (assign) BOOL logSaysReloads;
+/*
  * An update is being downloaded or put in place, from "Update now" until it
  * quits this application or fails. No other update dialog is shown meanwhile.
  */
@@ -1760,6 +1766,13 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	 * contains the words and left a game counted as connected that never
 	 * was, holding back a restart a setting owed.
 	 */
+	if ([line containsString:@"listening on 127.0.0.1"])
+		self.logSaysReloads = NO;
+	else if (([line containsString:@"settings from "] &&
+	    [line containsString:@"read again on SIGUSR1"]) ||
+	    [line containsString:@"settings read again from"])
+		self.logSaysReloads = YES;
+
 	if ([line containsString:@"said hello, the wheel"])
 		self.clientConnected = YES;
 	else if ([line containsString:@"client went away"]) {
@@ -2416,7 +2429,8 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 /*
  * Whether the daemon holding the endpoint takes settings on a signal: its
  * endpoint file's third line says so. Written at every daemon start, so it is
- * about the one running now; a daemon from before 0.4.5 writes two lines.
+ * about the one running now and no trim of the log can lose it. A 0.4.5
+ * daemon reloads and writes two lines, so its log line is the fallback.
  */
 - (BOOL)endpointReloads
 {
@@ -2574,10 +2588,11 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	 * A daemon that reads the file again on a signal takes the change at
 	 * once, under a game that is driving, with no restart and nothing
 	 * owed. Our own is run with the file whenever it was started by this
-	 * build; the login one says so in its log.
+	 * build; the login one says so in its endpoint file, or, from 0.4.5,
+	 * in its log.
 	 */
 	reloads = mine ? [self.daemonArgs containsObject:@"-c"] :
-	    [self endpointReloads];
+	    ([self endpointReloads] || self.logSaysReloads);
 	/* Not from a file that could not be written: it holds the old ones. */
 	if (reloads && written && [self signalReload:mine]) {
 		[self forgetOwedRestart];

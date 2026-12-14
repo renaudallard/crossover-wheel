@@ -1082,10 +1082,11 @@ main(int argc, char *argv[])
 	printf(T150_DAEMON_NAME ": backend %s\n", be.name);
 	(void)fflush(stdout);
 	/*
-	 * Said whatever -v says, because the menu bar application reads it to
-	 * learn that this daemon takes its settings without a restart: one
-	 * started without -c, or before -c existed, is restarted instead.
-	 * Rewording it breaks that.
+	 * Said whatever -v says. The menu bar application learns that this
+	 * daemon takes its settings without a restart from the endpoint
+	 * file's third line, and from this line for a 0.4.5 daemon, which
+	 * wrote no third line: rewording it breaks a newer menu's reading of
+	 * an older daemon.
 	 */
 	if (settings != NULL)
 		daemon_log("settings from %s, read again on SIGUSR1\n",
