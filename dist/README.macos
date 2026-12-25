@@ -1,8 +1,8 @@
 crossover-wheel, macOS arm64. Needs macOS 26 or newer.
 
 Force feedback for a Thrustmaster T150 in games running under CrossOver.
-Support for the Logitech G923 PlayStation edition and the G29 is written and
-has not yet run on either wheel.
+The Logitech G923 PlayStation edition is tested and works. Support for the
+Logitech G29 is written and has not yet run on one.
 
 No kext, no system extension, no SIP or AMFI change, and no password at any
 point. Everything happens in your own account and the daemon that talks to the

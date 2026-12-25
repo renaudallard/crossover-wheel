@@ -12,9 +12,9 @@
  * Like the session it reads no clock and touches no device, so
  * tests/mixer_check.c can drive it through simulated time on any machine.
  *
- * session.c drives it for a wheel whose descriptor sets host_mixer, and
- * nothing here has been near a wheel. The wire layout is the one
- * RESEARCH.md G3 reads out of the Linux drivers. The code is this
+ * session.c drives it for a wheel whose descriptor sets host_mixer. It is
+ * tested on a G923 and works, and no G29 has been near it. The wire layout is
+ * the one RESEARCH.md G3 reads out of the Linux drivers. The code is this
  * project's own, because those drivers are GPL and this project is not.
  *
  * Copyright (c) 2026 Renaud Allard

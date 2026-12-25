@@ -3120,21 +3120,23 @@ Probes 1 to 6 are what `src/probe/` exists to answer. See
 
 ---
 
-## G. The Logitech G923 and G29, driven and never run on either
+## G. The Logitech G923 and G29, driven, and only the G923 tested
 
-The daemon drives a G923 in its PlayStation edition and a G29, and neither
-wheel has been near it: everything here is read from the Linux drivers, the
-G29's firmware or Logitech's own software, never measured on a Mac. This
-section records what those sources say, so that whoever brings up either
-wheel starts from them rather than from memory. G1 to G4 are read from the
-drivers' code, and in one place from new-lg4ff's README, which is quoted
-where it is used; G6 is what only a G923 on a Mac can answer, and it is open
-in the sense section E uses. G5's second half and G7 to G9, the Xbox mode
-switch, the rev lights, the settings and TrueForce, rest partly on a third
-party driver and a Windows plugin whose findings come from owners' hardware
-reports and Windows captures rather than from Logitech, so their "hardware
-verified" labels are their own reports. Each entry says which of its claims
-are read from code and which are reported.
+The daemon drives a G923 in its PlayStation edition and a G29. The G923 has
+since been tested and works, as reported on 2026-12-25, but no measurement
+or log of it was recorded, and no G29 has been near it: everything here is
+read from the Linux drivers, the G29's firmware or Logitech's own software,
+never measured on a Mac. This section records what those sources say, so
+that whoever brings up either wheel starts from them rather than from
+memory. G1 to G4 are read from the drivers' code, and in one place from
+new-lg4ff's README, which is quoted where it is used; G6 is what only a G923
+on a Mac can answer, and it is open in the sense section E uses. G5's second
+half and G7 to G9, the Xbox mode switch, the rev lights, the settings and
+TrueForce, rest partly on a third party driver and a Windows plugin whose
+findings come from owners' hardware reports and Windows captures rather than
+from Logitech, so their "hardware verified" labels are their own reports.
+Each entry says which of its claims are read from code and which are
+reported.
 
 The seam is `struct t150_wheel` in `src/t150d/t150d.h`: it holds a wheel's
 identity, boot switch, rotation bounds and the packets for its scrub,
@@ -3317,7 +3319,9 @@ weakens its label, but nothing read here settles it.
 > `UsbPcapFfbTap.cs:1190`.
 
 **G6. Open. Only a G923 on a Mac can answer these.** PROBES.md has the
-commands for a first session, in the order to run them.
+commands for a first session, in the order to run them. A PlayStation edition
+works with this project, but that was reported as a whole and not question by
+question, so these stay open until each is measured.
 
 1. Does macOS enumerate either edition as a HID game controller with no
    Logitech software installed, and at which product id? CrossWheel's claim
@@ -3804,10 +3808,10 @@ from new-lg4ff and the G29's firmware; no G29 has been near any of it.
 **G16. The rev lights: what lights them, and where the revs come from.**
 Both classic wheels take G7's `f8 12 MM`, and new-lg4ff names the five bits
 `RPM1` to `RPM5` from bit 0 up and fills its own level meter on them as 1,
-3, 7, 15 and 31, so the strip fills from bit 0. Read from code; no G923 or
-G29 has been near this. The hard part is the revs, because DirectInput has
-no call for a wheel's lights and so no game can say them the way it says a
-force.
+3, 7, 15 and 31, so the strip fills from bit 0. Read from code, and not
+confirmed on a G923 or a G29. The hard part is the revs, because DirectInput
+has no call for a wheel's lights and so no game can say them the way it says
+a force.
 
 - **An Escape, measured in one game.** mescon's dinput8 proxy logged
   Assetto Corsa EVO calling `IDirectInputDevice8::Escape` on an RS50 at 187

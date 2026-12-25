@@ -1,4 +1,4 @@
-.Dd December 13, 2026
+.Dd December 25, 2026
 .Dt CROSSOVER-WHEELD 8
 .Os
 .Sh NAME
@@ -34,7 +34,7 @@ it comes up as to the
 it is driven at, preferring a T150 when both are there as it looks, a T150
 still at its boot id included, and drives it through a host mixer instead of
 uploading effects. A wheel it holds is kept until it goes, so a T150 plugged in
-beside a G923 already held waits for that. That path has never run on a G923.
+beside a G923 already held waits for that. Driving a G923 is tested and works.
 RESEARCH.md section G has what is still unknown.
 .Pp
 It drives a Logitech G29 the same way, at
@@ -42,7 +42,7 @@ It drives a Logitech G29 the same way, at
 With the switch on its base at PS3 a G29 comes up as
 .Li 046d:c294 ,
 an id other Logitech wheels share, and only a wheel there whose release
-number is a G29's is switched. That path has never run on a G29 either.
+number is a G29's is switched. That path has never run on a G29.
 .Pp
 It needs no entitlement, no root and no system extension. It must run as the
 console user, because
@@ -715,8 +715,8 @@ keep the game from taking the wheel.
 A T150 has no rev lights, and its revs are answered and written nowhere. Under
 .Fl v
 the first revs of a session are logged, with whether this wheel has lights,
-and so is the first write of them the wheel refuses. Nothing has run on a
-G923 or a G29: RESEARCH.md G16 has what is known.
+and so is the first write of them the wheel refuses. None of this is confirmed
+on a G923 or a G29: RESEARCH.md G16 has what is known.
 .Sh THE ENDPOINT FILE
 .Nm
 binds an ephemeral port and writes two lines, the port and a per-run token:

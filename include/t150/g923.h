@@ -2,8 +2,8 @@
  * g923.h - Logitech G923 PlayStation edition identity.
  *
  * Shared by the daemon and the proxy, as t150.h is for the T150. Every value
- * is read from the Linux drivers RESEARCH.md section G cites; none has been
- * checked against a wheel.
+ * is read from the Linux drivers RESEARCH.md section G cites. A G923 is
+ * reported to work with them, but none was measured on its own.
  *
  * Copyright (c) 2026 Renaud Allard
  * SPDX-License-Identifier: BSD-2-Clause

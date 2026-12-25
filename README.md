@@ -36,8 +36,8 @@
 <p align="center">
   <b>Force feedback for the Thrustmaster T150 in games running under CrossOver
   on macOS.</b><br/>
-  Support for the Logitech G923 PlayStation edition and the G29 is written and
-  has not yet run on either wheel.<br/>
+  The Logitech G923 PlayStation edition is tested and works. Support for the
+  Logitech G29 is written and has not yet run on one.<br/>
   No kext, no DriverKit system extension, no SIP change, no AMFI change, no
   system extension approval, and no password.
 </p>
@@ -58,7 +58,8 @@ setup as the benchmark.
 | Restarting the daemon under a running game | the proxy reconnects and says the effects again, never felt on hardware |
 | Pedals, steering range, boot mode, sleep and wake | **works** |
 | A small knock when the wheel is left standing at four positions | the wheel's own damper loop, [A46](docs/RESEARCH.md) |
-| Logitech G923 PlayStation edition and G29 | written and tested in simulation, never run on either wheel: see [Scope](#scope) |
+| Logitech G923 PlayStation edition | **works**; the rev lights are not confirmed: see [Scope](#scope) |
+| Logitech G29 | written and tested in simulation, never run on one: see [Scope](#scope) |
 | The application, when you click it | **no automated test can, and its faults come from use** |
 
 That last line is meant literally. Nothing on a build machine can press a menu
@@ -499,18 +500,18 @@ in-bottle bus driver was considered and rejected.
 | `include/t150/*.h` shared contracts | written, compiled and tested on Linux |
 | `src/lib/encode.c` wire encoders | written, golden-vector tested on Linux |
 | `src/lib/proto.c` DLL to daemon protocol | written, round-trip tested on Linux |
-| `src/lib/revs.c` an engine's revs, and the rev lights they light | written and tested on Linux; nothing has run on a G923 or a G29 |
+| `src/lib/revs.c` an engine's revs, and the rev lights they light | written and tested on Linux; not confirmed on a G923 or a G29 |
 | `crossover-wheeld` protocol, slots, downgrades, watchdog | written and tested on Linux |
 | `src/t150d/wirequeue.c` the writer's coalescing queue | written and tested on Linux; the threading around it is macOS only |
 | `src/t150d/wheel_*.c` the wheel descriptors | written and tested on Linux: the T150's, the G923's and the G29's, the last two sharing the classic Logitech commands in `wheel_classic.c` |
-| `src/t150d/mixer.c` the G923 and G29 host mixer | written and tested on Linux, and driven by the session; the daemon picks a G923 at `046d:c266` or a G29 at `046d:c24f` off the bus, with or without `-w`; nothing has run on either |
+| `src/t150d/mixer.c` the G923 and G29 host mixer | written and tested on Linux, and driven by the session; the daemon picks a G923 at `046d:c266` or a G29 at `046d:c24f` off the bus, with or without `-w`; tested on a G923 and works, never run on a G29 |
 | `crossover-wheeld` macOS HID backend | working: drives a real wheel unprivileged under a running game, survives unplug and replug, and its shutdown stops a runaway effect |
-| `t150-dinput8.dll` the in-bottle proxy | working: Assetto Corsa drives the wheel through it, and it reconnects by itself to a restarted daemon. What it reads for the rev lights is run on Linux against fake Windows by `leds_check`, and has never run in a bottle |
+| `t150-dinput8.dll` the in-bottle proxy | working: Assetto Corsa drives the wheel through it, and it reconnects by itself to a restarted daemon. What it reads for the rev lights is run on Linux against fake Windows by `leds_check`, and is not confirmed in a bottle |
 | `probe_dinput.exe` the in-bottle probe | run on hardware in test 27: it mapped the wheel, walked all twenty one controls with a person answering, and played two effects that were felt. Also runs under Wine in CI against a wheel shaped uinput device |
 | build, CI, docs, man pages | working |
 | `install.sh` | installs both halves, tested against a synthetic CrossOver tree; the bottle half has only been run for real by hand |
 | `crossover-wheel.app` | the menu bar item and graphical installer. **Compiled by CI, and no test presses any of it**: what it does to a bottle goes through `install.sh`, which is tested, but running and restarting the daemon, the login items, the boot switch and the self update are its own |
-| `t150ctl`, `t150boot` | working on hardware, including the rotation range, which visibly shortens and restores the wheel's travel. `t150ctl` also sets a G923 or a G29 and lights their rev lights, which has never run |
+| `t150ctl`, `t150boot` | working on hardware, including the rotation range, which visibly shortens and restores the wheel's travel. `t150ctl` also sets a G923 or a G29 and lights their rev lights, which is not confirmed on either |
 
 The encoders turn a normalized effect into the wheel's packets and are the
 only code that knows both DirectInput units and wheel units. They do no I/O,
@@ -1340,10 +1341,10 @@ and CI resolves the same chain in a Wine prefix on every push.
 
 The Thrustmaster T150, on macOS 26 or newer, on Apple Silicon, and two
 Logitech wheels that speak the classic Logitech protocol, the G923
-PlayStation edition and the G29, whose support is written and tested in
-simulation but has never run on either wheel. Other Thrustmaster wheels, and
-the Logitech wheels that speak HID++, the G923 Xbox edition and the G920,
-use different wire protocols and are out of scope by choice, not by
+PlayStation edition, which is tested and works, and the G29, whose support is
+written and tested in simulation but has never run on one. Other Thrustmaster
+wheels, and the Logitech wheels that speak HID++, the G923 Xbox edition and
+the G920, use different wire protocols and are out of scope by choice, not by
 accident. Section G of [`docs/RESEARCH.md`](docs/RESEARCH.md) records what
 the G923's two editions and the G29 need, and why the two editions of the
 G923 need different work.
@@ -1351,16 +1352,16 @@ G923 need different work.
 The daemon switches a G923 from the `046d:c267` it comes up as to
 `046d:c266`, picks it off the bus there, preferring a T150 when both are
 there as it looks, and drives it through a host mixer, with or without `-w`,
-so the menu bar app drives one too, and the proxy wraps it. No G923 has been
-near any of this, so whether it works is the first thing its owner will find
-out: [PROBES.md](docs/PROBES.md) has the measurements to start with.
+so the menu bar app drives one too, and the proxy wraps it. A G923 has been
+tested and works, but which of these paths that covered is not recorded, nor
+any measurement: [PROBES.md](docs/PROBES.md) has the ones still worth taking.
 
 The Logitech G29 speaks the same protocol and is driven the same way. With
 the switch on its base at PS3 it comes up as `046d:c294`, the old Driving
 Force id, which other Logitech wheels share; the daemon tells a G29 there by
 its release number, switches it, and drives it at `046d:c24f`, and the proxy
 wraps it under an instance GUID of its own. The PS4 position is not handled.
-No G29 has been near this either: PROBES.md has its first session too
+No G29 has been near this: PROBES.md has its first session
 (RESEARCH.md G15).
 
 Both have five rev lights, which DirectInput has no call for, so the proxy
@@ -1370,7 +1371,7 @@ strip as they climb to the redline, as a bar or as shift lights (the menu's
 `Escape` a game sends on the wheel's device for Logitech's driver, which
 another project measured Assetto Corsa EVO sending on another Logitech wheel,
 and the shared memory Assetto Corsa and Competizione publish. A game that
-says its revs neither way leaves the strip dark. Nothing of this has run on
+says its revs neither way leaves the strip dark. None of this is confirmed on
 either wheel, nor in any game here (RESEARCH.md G16).
 
 In the bottle, DirectInput 8 games and SDL games both count: SDL implements

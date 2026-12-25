@@ -5,9 +5,8 @@
  * The macOS backend picks this when a wheel at 046d:c266 is on the bus and
  * no T150 is, at either of its ids, switching one it finds at 046d:c267 out
  * of PlayStation mode first, and tests/daemon_check.c drives the session
- * through it, but no G923 has been near it. What is still unknown is in
- * RESEARCH.md G6, whether macOS takes the switch's numbered report the way
- * hidapi frames it first among it.
+ * through it. It is tested on a G923 and works. What is still not measured
+ * on its own is in RESEARCH.md G6.
  *
  * Its commands outside the effect path are the classic protocol's, in
  * wheel_classic.c.

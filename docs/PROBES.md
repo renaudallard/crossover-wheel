@@ -651,13 +651,13 @@ not stop on its own.
 
 ---
 
-## The Logitech G923: what its first session has to measure
+## The Logitech G923: what is still to measure
 
-None of this has been run. The daemon already switches a PlayStation G923,
-picks it off the bus and drives it through its host mixer, but four of the
-things that code assumes are guesses until a wheel answers them
-(RESEARCH.md G6). Run these first, in order, with nothing else holding the
-wheel, and hold the rim lightly through step 4.
+The daemon switches a PlayStation G923, picks it off the bus and drives it
+through its host mixer. The wheel is reported to work as a whole, but the steps
+below have no recorded results, and they are what would measure four of the
+things that code assumes (RESEARCH.md G6). Run them in order, with nothing else
+holding the wheel, and hold the rim lightly through step 4.
 
 ```sh
 # 1. What macOS publishes for it as it comes up, in PlayStation mode.
@@ -704,7 +704,7 @@ game's revs (RESEARCH.md G16):
 
 | Question | If the answer is not the expected one |
 | --- | --- |
-| Does `leds 1` light one light, or a mirrored pair, at the outer ends of the strip, and does `leds 5` light the whole strip? | new-lg4ff fills from bit 0 and names it `RPM1`. If `leds 1` lights the middle instead, the strip fills the other way and `t150_classic_leds` in `wheel_classic.c` reverses the bits. If nothing lights, record that: the command is G7's, read from code and never sent here. |
+| Does `leds 1` light one light, or a mirrored pair, at the outer ends of the strip, and does `leds 5` light the whole strip? | new-lg4ff fills from bit 0 and names it `RPM1`. If `leds 1` lights the middle instead, the strip fills the other way and `t150_classic_leds` in `wheel_classic.c` reverses the bits. If nothing lights, record that: the command is G7's, read from code and not confirmed here. |
 
 Then the daemon, from a shell: `./build/bin/crossover-wheeld -v`, and once that
 works `./build/bin/crossover-wheeld -v -w` as the app runs it. With the wheel
@@ -720,7 +720,7 @@ they are: that is how a game other than Assetto Corsa EVO is learnt.
 
 ## The Logitech G29: what its first session has to measure
 
-None of this has been run either. The G29 speaks the G923's protocol, so its
+None of this has been run. The G29 speaks the G923's protocol, so its
 force steps are the G923's; what is its own is how it is found and switched
 (RESEARCH.md G15). Set the switch on its base to PS3 before plugging it in,
 and run these in order, with nothing else holding the wheel.
