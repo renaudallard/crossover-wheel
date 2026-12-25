@@ -136,6 +136,9 @@ static const struct known_wheel known_wheels[] = {
 };
 #define NKNOWN	(sizeof(known_wheels) / sizeof(known_wheels[0]))
 
+/* The settings the proxy reads for itself, by their place in proxySettings. */
+enum { PROXY_PEDALS, PROXY_BRAKE };
+
 @interface T150Menu : NSObject <NSApplicationDelegate, NSWindowDelegate,
     NSMenuDelegate>
 @property (strong) NSStatusItem *item;
@@ -545,8 +548,13 @@ static const struct known_wheel known_wheels[] = {
 
 	NSMenuItem *pd = [[NSMenuItem alloc] initWithTitle:@"Pedals"
 	    action:NULL keyEquivalent:@""];
-	pd.submenu = [self buildPedalsMenu];
+	pd.submenu = [self buildProxyMenu:PROXY_PEDALS];
 	[m addItem:pd];
+
+	NSMenuItem *bk = [[NSMenuItem alloc] initWithTitle:@"Brake"
+	    action:NULL keyEquivalent:@""];
+	bk.submenu = [self buildProxyMenu:PROXY_BRAKE];
+	[m addItem:bk];
 
 	NSMenuItem *rl = [[NSMenuItem alloc] initWithTitle:@"Rev lights"
 	    action:NULL keyEquivalent:@""];
@@ -1179,26 +1187,53 @@ static const int fxLevels[] = { 10000, 7500, 5000, 2500, 0 };
 }
 
 /*
- * The pedal corrections, for a game that assumes the common layout and cannot
- * rebind: the proxy's T150_PEDALS words. Kept in a file beside the endpoint,
- * where every bottle's proxy finds it, rather than in each bottle's settings:
- * this application writes nothing into a bottle but the proxy. A bottle that
- * sets T150_PEDALS itself keeps its own. Read when a game creates the wheel,
- * so it takes effect at the next game.
+ * What the proxy reads for itself, for every bottle at once. Each is a word in
+ * a file beside the endpoint, where a bottle's proxy finds it, rather than in
+ * each bottle's settings: this application writes nothing into a bottle but
+ * the proxy. No file is the first row. A bottle that sets T150_PEDALS or
+ * T150_BRAKE itself keeps its own. Read when a game creates the wheel, so a
+ * change takes effect at the next game.
+ *
+ * Each row's tag is its setting times PROXY_TAG plus its place, as the effect
+ * strengths' are.
  */
-static NSString * const pedalWords[] = { nil, @"swap", @"invert", @"full" };
-static NSString * const pedalNames[] = { @"As the wheel reports them",
-    @"Swapped", @"Inverted", @"Swapped and inverted" };
+#define PROXY_TAG	100
+#define PROXY_ROWS	5
+static const struct {
+	__unsafe_unretained NSString	*file;
+	__unsafe_unretained NSString	*note;
+	struct {
+		__unsafe_unretained NSString	*word;
+		__unsafe_unretained NSString	*title;
+	} rows[PROXY_ROWS];
+} proxySettings[] = {
+	[PROXY_PEDALS] = { @"pedals",
+	    @"For a game that cannot rebind them; from the next game", {
+		{ nil, @"As the wheel reports them" },
+		{ @"swap", @"Swapped" },
+		{ @"invert", @"Inverted" },
+		{ @"full", @"Swapped and inverted" }
+	} },
+	[PROXY_BRAKE] = { @"brake",
+	    @"Less to press for full braking; from the next game", {
+		{ nil, @"As the wheel reports it" },
+		{ @"90", @"Full at 90% of its travel" },
+		{ @"80", @"Full at 80% of its travel" },
+		{ @"70", @"Full at 70% of its travel" },
+		{ @"60", @"Full at 60% of its travel" }
+	} }
+};
 
-- (NSString *)pedalsPath
+- (NSString *)proxySettingPath:(NSInteger)s
 {
-	return [NSHomeDirectory() stringByAppendingPathComponent:
-	    @"Library/Application Support/t150ffb/pedals"];
+	return [[NSHomeDirectory() stringByAppendingPathComponent:
+	    @"Library/Application Support/t150ffb"]
+	    stringByAppendingPathComponent:proxySettings[s].file];
 }
 
-- (NSInteger)storedPedals
+- (NSInteger)storedProxySetting:(NSInteger)s
 {
-	NSData *d = [NSData dataWithContentsOfFile:[self pedalsPath]];
+	NSData *d = [NSData dataWithContentsOfFile:[self proxySettingPath:s]];
 	NSString *w;
 	NSInteger i;
 
@@ -1212,32 +1247,35 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	w = [[[[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding]
 	    componentsSeparatedByCharactersInSet:
 	    [NSCharacterSet newlineCharacterSet]] firstObject];
-	for (i = 1; i < 4; i++)
-		if ([w isEqualToString:pedalWords[i]])
+	for (i = 1; i < PROXY_ROWS && proxySettings[s].rows[i].word != nil; i++)
+		if ([w isEqualToString:proxySettings[s].rows[i].word])
 			return i;
 
-	return 0;
+	/* A word in no row, such as a percent between two of them. */
+	return -1;
 }
 
-- (NSMenu *)buildPedalsMenu
+- (NSMenu *)buildProxyMenu:(NSInteger)s
 {
 	NSMenu *sub = [[NSMenu alloc] init];
-	NSInteger on = [self storedPedals], i;
+	NSInteger on = [self storedProxySetting:s], i;
 
-	for (i = 0; i < 4; i++) {
-		NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:pedalNames[i]
-		    action:@selector(pickPedals:) keyEquivalent:@""];
+	for (i = 0; i < PROXY_ROWS && proxySettings[s].rows[i].title != nil;
+	    i++) {
+		NSMenuItem *it = [[NSMenuItem alloc]
+		    initWithTitle:proxySettings[s].rows[i].title
+		    action:@selector(pickProxySetting:) keyEquivalent:@""];
 
 		it.target = self;
-		it.tag = i;
+		it.tag = s * PROXY_TAG + i;
 		it.state = i == on ? NSControlStateValueOn :
 		    NSControlStateValueOff;
 		[sub addItem:it];
 	}
 
-	NSMenuItem *note = [[NSMenuItem alloc] initWithTitle:
-	    @"For a game that cannot rebind them; from the next game"
-	    action:NULL keyEquivalent:@""];
+	NSMenuItem *note = [[NSMenuItem alloc]
+	    initWithTitle:proxySettings[s].note action:NULL
+	    keyEquivalent:@""];
 	note.enabled = NO;
 	[sub addItem:[NSMenuItem separatorItem]];
 	[sub addItem:note];
@@ -1245,31 +1283,34 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
 	return sub;
 }
 
-- (void)pickPedals:(NSMenuItem *)sender
+- (void)pickProxySetting:(NSMenuItem *)sender
 {
-	NSString *path = [self pedalsPath];
-	NSInteger i = sender.tag;
+	NSInteger s = sender.tag / PROXY_TAG;
+	NSString *path = [self proxySettingPath:s];
+	NSString *word = proxySettings[s].rows[sender.tag % PROXY_TAG].word;
 	BOOL ok;
 
-	if (i <= 0 || i >= 4) {
+	if (word == nil) {
 		(void)[[NSFileManager defaultManager] removeItemAtPath:path
 		    error:NULL];
 		ok = ![[NSFileManager defaultManager] fileExistsAtPath:path];
 	} else {
 		(void)[[NSFileManager defaultManager] createDirectoryAtPath:
-		    [NSHomeDirectory() stringByAppendingPathComponent:
-		    @"Library/Application Support/t150ffb"]
+		    [path stringByDeletingLastPathComponent]
 		    withIntermediateDirectories:YES attributes:nil error:NULL];
-		ok = [[[pedalWords[i] stringByAppendingString:@"\n"]
+		ok = [[[word stringByAppendingString:@"\n"]
 		    dataUsingEncoding:NSUTF8StringEncoding] writeToFile:path
 		    atomically:YES];
 	}
 	if (!ok) {
-		[self note:@"Could not save the pedal setting."];
+		[self note:[NSString stringWithFormat:
+		    @"Could not save the %@ setting.", proxySettings[s].file]];
 		return;
 	}
-	[self say:@"pedals set; a game started from now on has them\n"];
-	[self tick:sender.menu tag:i];
+	[self say:[NSString stringWithFormat:
+	    @"%@ setting saved; a game started from now on has it\n",
+	    proxySettings[s].file]];
+	[self tick:sender.menu tag:sender.tag];
 	[self refresh];
 }
 
@@ -1520,7 +1561,7 @@ static NSString * const pedalNames[] = { @"As the wheel reports them",
  */
 /*
  * Where the settings go for the daemon to read, see -c: beside its endpoint,
- * where a proxy finds the pedal setting too.
+ * where a proxy finds the two it reads for itself.
  */
 - (NSString *)settingsPath
 {

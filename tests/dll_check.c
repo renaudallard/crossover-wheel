@@ -665,11 +665,12 @@ test_load(const char *path)
 
 /*
  * A wheel under the wrapper, for the pedal corrections: which offsets have
- * an axis, what the axes read, and one buffered event. The values are all
- * different so that one landing on the wrong pedal shows.
+ * an axis, what each reads, the range they are in, and one buffered event.
  */
 static DWORD fake_axes;		/* a bit for each offset that has an axis */
+static LONG fake_state[8];	/* what each axis reads, by offset over four */
 static DWORD fake_event;	/* the offset the one buffered event is on */
+static LONG fake_min, fake_max = 1000;
 
 static ULONG WINAPI
 fake_Release(IDirectInputDevice8W *self)
@@ -689,8 +690,8 @@ fake_GetProperty(IDirectInputDevice8W *self, REFGUID prop,
 	if (prop != DIPROP_RANGE || hdr->dwHow != DIPH_BYOFFSET ||
 	    hdr->dwObj >= 32 || !(fake_axes & (1u << hdr->dwObj)))
 		return DIERR_OBJECTNOTFOUND;
-	r->lMin = 0;
-	r->lMax = 1000;
+	r->lMin = fake_min;
+	r->lMax = fake_max;
 
 	return DI_OK;
 }
@@ -714,7 +715,7 @@ fake_GetDeviceState(IDirectInputDevice8W *self, DWORD len, LPVOID data)
 	memset(data, 0, len);
 	for (ofs = 0; ofs < 32; ofs += 4)
 		if (fake_axes & (1u << ofs))
-			axis[ofs / 4] = 100 + (LONG)ofs;
+			axis[ofs / 4] = fake_state[ofs / 4];
 
 	return DI_OK;
 }
@@ -727,7 +728,7 @@ fake_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 	(void)len;
 	(void)flags;
 	data->dwOfs = fake_event;
-	data->dwData = 100 + fake_event;
+	data->dwData = (DWORD)fake_state[fake_event / 4];
 	*inout = 1;
 
 	return DI_OK;
@@ -742,97 +743,222 @@ static IDirectInputDevice8WVtbl fake_vtbl = {
 };
 
 /*
- * One wheel through one correction: every axis in the state, and an event on
- * every axis, against where it should come out and what it should read. A
- * brake of zero is a wheel with none to be found, which nothing may touch.
+ * The wheels there are, the axes each has in a bottle and which one is the
+ * brake. A T150's is Y. A G923 and a G29 have the clutch there and the brake
+ * on Rx or Rz, by the route in. The accelerator is Z on all of them but a T150
+ * straight from HID, which has it on Rz, where the proxy does not look.
  */
-static void
-check_pedals(const char *what, const GUID *product, DWORD axes, DWORD brake,
-    const char *word)
+#define AXIS(ofs)	(1u << (ofs))
+#define XYZ		(AXIS(0) | AXIS(4) | AXIS(8))
+#define GAS		8
+
+static const GUID t150_product = { 0xb677044f, 0, 0, { 0 } };
+static const GUID g923_product = { 0xc266046d, 0, 0, { 0 } };
+static const GUID g29_product = { 0xc24f046d, 0, 0, { 0 } };
+
+static const struct fake_wheel {
+	const char	*name;
+	const GUID	*product;
+	DWORD		 axes;
+	DWORD		 brake;
+} fake_wheels[] = {
+	{ "T150 through SDL", &t150_product, XYZ | AXIS(12), 4 },
+	{ "T150 from HID", &t150_product,
+	    AXIS(0) | AXIS(4) | AXIS(20) | AXIS(24), 4 },
+	{ "G923 through SDL", &g923_product, XYZ | AXIS(12), 12 },
+	{ "G923 from HID", &g923_product, XYZ | AXIS(20), 20 },
+	{ "G29 through SDL", &g29_product, XYZ | AXIS(12), 12 },
+	{ "G29 from HID", &g29_product, XYZ | AXIS(20), 20 }
+};
+#define FAKE_WHEELS	(sizeof(fake_wheels) / sizeof(fake_wheels[0]))
+
+/*
+ * The wrapper a game would get over that wheel, in the stock format, with the
+ * two settings as a bottle would have them. NULL is a bottle without one.
+ */
+static IDirectInputDevice8W *
+wrap_fake(const struct fake_wheel *w, const char *pedals, const char *brake)
 {
-	IDirectInputDevice8W fake = { &fake_vtbl };
+	static IDirectInputDevice8W fake = { &fake_vtbl };
 	IDirectInputDevice8W *dev;
 	DIDATAFORMAT df;
-	DIDEVICEOBJECTDATA ev;
-	DIJOYSTATE2 js;
-	const DWORD gas = 8;
-	int swap = strcmp(word, "swap") == 0 || strcmp(word, "full") == 0;
-	int invert = strcmp(word, "invert") == 0 || strcmp(word, "full") == 0;
-	char name[96];
 	void *out;
-	DWORD ofs, to, n;
-	LONG want;
 
-	fake_axes = axes;
-	(void)SetEnvironmentVariableA("T150_PEDALS", word);
-	if (t150_device_wrap(&fake, 1, product, &out) != DI_OK) {
-		fail("the wheel for the pedal check was not wrapped");
-		return;
+	fake_axes = w->axes;
+	(void)SetEnvironmentVariableA("T150_PEDALS", pedals);
+	(void)SetEnvironmentVariableA("T150_BRAKE", brake);
+	if (t150_device_wrap(&fake, 1, w->product, &out) != DI_OK) {
+		fail("the stand-in wheel was not wrapped");
+		return NULL;
 	}
+	(void)SetEnvironmentVariableA("T150_PEDALS", NULL);
+	(void)SetEnvironmentVariableA("T150_BRAKE", NULL);
+
 	dev = out;
 	memset(&df, 0, sizeof(df));
 	df.dwSize = sizeof(df);
-	df.dwDataSize = sizeof(js);
+	df.dwDataSize = sizeof(DIJOYSTATE2);
 	(void)IDirectInputDevice8_SetDataFormat(dev, &df);
+
+	return dev;
+}
+
+/* One of its axes, in the state and in an event: where it is and its value. */
+static void
+check_axis(IDirectInputDevice8W *dev, const char *what, DWORD ofs, DWORD to,
+    LONG want)
+{
+	DIDEVICEOBJECTDATA ev;
+	DIJOYSTATE2 js;
+	char name[128];
+	DWORD n = 1;
+
+	(void)snprintf(name, sizeof(name), "%s, axis %lu in the state", what,
+	    (unsigned long)ofs);
 	(void)IDirectInputDevice8_GetDeviceState(dev, sizeof(js), &js);
+	check_i32(name, ((LONG *)&js)[to / 4], want);
 
-	for (ofs = 0; ofs < 32; ofs += 4) {
-		if (!(axes & (1u << ofs)))
-			continue;
-		to = ofs;
-		want = 100 + (LONG)ofs;
-		if (brake != 0 && (ofs == gas || ofs == brake)) {
-			if (swap)
-				to = ofs == gas ? brake : gas;
-			if (invert)
-				want = 1000 - want;
-		}
-		(void)snprintf(name, sizeof(name), "%s, %s, state of axis %lu",
-		    what, word, (unsigned long)ofs);
-		check_i32(name, ((LONG *)&js)[to / 4], want);
-
-		fake_event = ofs;
-		n = 1;
-		(void)IDirectInputDevice8_GetDeviceData(dev, sizeof(ev), &ev,
-		    &n, 0);
-		(void)snprintf(name, sizeof(name), "%s, %s, event of axis %lu",
-		    what, word, (unsigned long)ofs);
-		check_u32(name, ev.dwOfs, to);
-		check_i32(name, (LONG)ev.dwData, want);
-	}
-	(void)IDirectInputDevice8_Release(dev);
-	(void)SetEnvironmentVariableA("T150_PEDALS", NULL);
+	(void)snprintf(name, sizeof(name), "%s, axis %lu in an event", what,
+	    (unsigned long)ofs);
+	fake_event = ofs;
+	(void)IDirectInputDevice8_GetDeviceData(dev, sizeof(ev), &ev, &n, 0);
+	check_u32(name, ev.dwOfs, to);
+	check_i32(name, (LONG)ev.dwData, want);
 }
 
 /*
- * The corrections move the accelerator and the brake of the wheel there is.
- * A T150's are Z and Y. A G923 and a G29 have the clutch on Y and the brake
- * on Rx or Rz, by the route into the bottle.
+ * Every axis of every wheel through every correction. The values are all
+ * different so that one landing on the wrong pedal shows. The last wheel has
+ * no brake to be found, which is offset zero here. Nothing may touch it, nor
+ * the one whose accelerator is not found.
  */
 static void
 test_pedals(void)
 {
+	static const struct fake_wheel none = { "G923 with no brake",
+	    &g923_product, XYZ, 0 };
 	static const char * const words[] = { "", "swap", "invert", "full" };
-	const DWORD xyz = 1u << 0 | 1u << 4 | 1u << 8;
-	GUID t150 = { 0 }, g923 = { 0 }, g29 = { 0 };
-	size_t i;
+	const struct fake_wheel *w;
+	IDirectInputDevice8W *dev;
+	char name[96];
+	size_t i, j;
+	DWORD ofs, to;
+	LONG want;
 
-	t150.Data1 = 0xb677044fu;
-	g923.Data1 = 0xc266046du;
-	g29.Data1 = 0xc24f046du;
+	for (ofs = 0; ofs < 32; ofs += 4)
+		fake_state[ofs / 4] = 100 + (LONG)ofs;
 
-	for (i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
-		check_pedals("T150", &t150, xyz | 1u << 12, 4, words[i]);
-		check_pedals("G923 through SDL", &g923, xyz | 1u << 12, 12,
-		    words[i]);
-		check_pedals("G923 from HID", &g923, xyz | 1u << 20, 20,
-		    words[i]);
-		check_pedals("G29 through SDL", &g29, xyz | 1u << 12, 12,
-		    words[i]);
-		check_pedals("G29 from HID", &g29, xyz | 1u << 20, 20,
-		    words[i]);
-		check_pedals("G923 with no brake", &g923, xyz, 0, words[i]);
+	for (i = 0; i <= FAKE_WHEELS; i++) {
+		w = i < FAKE_WHEELS ? &fake_wheels[i] : &none;
+		for (j = 0; j < sizeof(words) / sizeof(words[0]); j++) {
+			if ((dev = wrap_fake(w, words[j], "")) == NULL)
+				return;
+			(void)snprintf(name, sizeof(name), "%s, pedals \"%s\"",
+			    w->name, words[j]);
+			for (ofs = 0; ofs < 32; ofs += 4) {
+				if (!(w->axes & AXIS(ofs)))
+					continue;
+				to = ofs;
+				want = fake_state[ofs / 4];
+				if (w->brake != 0 && (w->axes & AXIS(GAS)) &&
+				    (ofs == GAS || ofs == w->brake)) {
+					if (j == 1 || j == 3)
+						to = ofs == GAS ? w->brake :
+						    GAS;
+					if (j == 2 || j == 3)
+						want = 1000 - want;
+				}
+				check_axis(dev, name, ofs, to, want);
+			}
+			(void)IDirectInputDevice8_Release(dev);
+		}
 	}
+}
+
+/*
+ * The brake with its travel ended early. The other pedals must not notice,
+ * and it comes out where the pedals setting puts it.
+ */
+static void
+check_brake(const struct fake_wheel *w, const char *pedals,
+    const char *percent, LONG raw, LONG want)
+{
+	/* Ending the travel needs the brake alone, the corrections both. */
+	int both = (w->axes & AXIS(GAS)) != 0;
+	int full = strcmp(pedals, "full") == 0;
+	int swap = both && (full || strcmp(pedals, "swap") == 0);
+	int invert = both && (full || strcmp(pedals, "invert") == 0);
+	IDirectInputDevice8W *dev;
+	char name[96];
+
+	fake_state[0] = 610;
+	fake_state[1] = 620;
+	fake_state[2] = 640;
+	fake_state[w->brake / 4] = raw;
+	if ((dev = wrap_fake(w, pedals, percent)) == NULL)
+		return;
+	(void)snprintf(name, sizeof(name), "%s, pedals \"%s\", brake \"%s\"",
+	    w->name, pedals, percent == NULL ? "the menu's" : percent);
+	check_axis(dev, name, w->brake, swap ? GAS : w->brake,
+	    invert ? 1000 - want : want);
+	if (both)
+		check_axis(dev, name, GAS, swap ? w->brake : GAS,
+		    invert ? 1000 - 640 : 640);
+	check_axis(dev, name, 0, 0, 610);
+	if (w->brake != 4)
+		check_axis(dev, name, 4, 4, 620);
+	(void)IDirectInputDevice8_Release(dev);
+}
+
+static void
+test_brake(void)
+{
+	/* Worked out by hand: 1000 is released and 0 is fully pressed. */
+	static const struct {
+		const char	*percent;
+		LONG		 raw;
+		LONG		 want;
+	} t[] = {
+		{ "", 750, 750 },
+		{ "100", 750, 750 },
+		{ "50", 1000, 1000 },
+		{ "50", 750, 500 },
+		{ "50", 500, 0 },
+		{ "50", 100, 0 },
+		{ "50", 0, 0 },
+		{ "80", 800, 750 },
+		{ "60", 900, 834 },
+		{ "10", 950, 500 },
+		/* Past the top, as an event from before a range change is. */
+		{ "50", 1500, 1000 },
+		/* No percent from 10 to 100, so the whole travel. */
+		{ "9", 750, 750 },
+		{ "0", 750, 750 },
+		{ "-50", 750, 750 },
+		{ "101", 750, 750 },
+		{ "70%", 750, 750 },
+		{ "half", 750, 750 }
+	};
+	size_t i, j;
+
+	for (i = 0; i < FAKE_WHEELS; i++) {
+		for (j = 0; j < sizeof(t) / sizeof(t[0]); j++)
+			check_brake(&fake_wheels[i], "", t[j].percent,
+			    t[j].raw, t[j].want);
+
+		/* Ended early first, then moved and turned round. */
+		check_brake(&fake_wheels[i], "swap", "50", 800, 600);
+		check_brake(&fake_wheels[i], "invert", "50", 800, 600);
+		check_brake(&fake_wheels[i], "full", "50", 800, 600);
+	}
+
+	/* The widest range there is, where the sum does not fit in a LONG. */
+	fake_min = -2147483647 - 1;
+	fake_max = 2147483647;
+	check_brake(&fake_wheels[2], "", "10", 0, fake_min);
+	check_brake(&fake_wheels[2], "", "50", fake_max, fake_max);
+	fake_min = 0;
+	fake_max = 1000;
 }
 
 /*
@@ -907,13 +1033,16 @@ static void
 test_setting_beside_the_endpoint(void)
 {
 	char dir[MAX_PATH], ep[MAX_PATH], pedals[MAX_PATH], v[8];
+	char brake[MAX_PATH];
 	DWORD n = GetTempPathA(sizeof(dir), dir);
 
 	if (n == 0 || n >= sizeof(dir) ||
 	    (size_t)snprintf(ep, sizeof(ep), "%st150-check-endpoint", dir) >=
 	    sizeof(ep) ||
 	    (size_t)snprintf(pedals, sizeof(pedals), "%spedals", dir) >=
-	    sizeof(pedals)) {
+	    sizeof(pedals) ||
+	    (size_t)snprintf(brake, sizeof(brake), "%sbrake", dir) >=
+	    sizeof(brake)) {
 		fail("no temporary folder for the settings check");
 		return;
 	}
@@ -934,6 +1063,13 @@ test_setting_beside_the_endpoint(void)
 	    strlen(v) >= sizeof(v))
 		fail("a long setting overran its buffer");
 
+	/* The wrapper takes one from there, and a bottle's own over it. */
+	write_file(brake, "50\r\n");
+	check_brake(&fake_wheels[2], "", NULL, 750, 500);
+	check_brake(&fake_wheels[2], "", "80", 800, 750);
+	check_brake(&fake_wheels[2], "", "", 750, 750);
+
+	(void)DeleteFileA(brake);
 	(void)DeleteFileA(pedals);
 	(void)DeleteFileA(ep);
 	(void)SetEnvironmentVariableA("T150_ENDPOINT", NULL);
@@ -951,6 +1087,7 @@ main(int argc, char *argv[])
 	test_wheel_match();
 	test_stable_instance();
 	test_pedals();
+	test_brake();
 	test_force_feedback_state();
 	test_setting_beside_the_endpoint();
 

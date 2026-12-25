@@ -20,6 +20,10 @@
  * alone; the mescon driver's wiki reports a G923 also rests a released pedal
  * at logical maximum, and none of it was measured on either. RESEARCH.md G17.
  *
+ * T150_BRAKE is opt-in too, for a person rather than for a game: it makes the
+ * brake read fully pressed before the end of its travel, for a pedal that is
+ * heavy to push all the way. RESEARCH.md G18.
+ *
  * Copyright (c) 2026 Renaud Allard
  * SPDX-License-Identifier: BSD-2-Clause
  */
@@ -256,6 +260,12 @@ from_iface(IDirectInputDevice8W *p)
 #define OFS_RZ			20u
 #define PEDAL_BRAKE		0
 #define PEDAL_GAS		1
+
+/*
+ * The least of its travel the brake may be full at, in percent. Anything
+ * lower is taken for a typing mistake: the brake would be full at a touch.
+ */
+#define BRAKE_FULL_MIN		10
 
 /*
  * The effects we offer. Everything the daemon can render or downgrade is
@@ -718,13 +728,13 @@ stock_format(DWORD len)
 static int
 pedals_wanted(const struct t150_device *d)
 {
-	return d->pedal_swap || d->pedal_invert;
+	return d->pedal_swap || d->pedal_invert || d->brake_full < 100;
 }
 
 static int
 pedals_apply(const struct t150_device *d, DWORD len)
 {
-	return pedals_wanted(d) && d->pedals_found && len == d->df_size &&
+	return pedals_wanted(d) && d->brake_found && len == d->df_size &&
 	    stock_format(len);
 }
 
@@ -758,14 +768,14 @@ static void
 pedal_ranges_refresh(struct t150_device *d)
 {
 	DWORD brake = d->brake_ofs;
-	int found;
+	int found, gas;
 
 	/*
 	 * The same question answers both halves. An axis that is not there
 	 * has no range to report, so a failure here says the pedal this
-	 * build expects is absent, and the honest response is to forward
-	 * the wheel untouched and say so rather than transform a field
-	 * nothing writes. That is the shape of the bug this replaced.
+	 * build expects is absent, and the honest response is to leave out
+	 * what needs it and say so rather than transform a field nothing
+	 * writes. That is the shape of the bug this replaced.
 	 *
 	 * The answer is decided fresh every time, never latched. This asks
 	 * by offset, and an offset means whatever the current data format
@@ -783,8 +793,7 @@ pedal_ranges_refresh(struct t150_device *d)
 			found = pedal_range(d, PEDAL_BRAKE, brake);
 		}
 	}
-	if (!pedal_range(d, PEDAL_GAS, OFS_Z))
-		found = 0;
+	gas = pedal_range(d, PEDAL_GAS, OFS_Z);
 
 	/*
 	 * Say it once per change of answer rather than once per poll, and
@@ -792,14 +801,36 @@ pedal_ranges_refresh(struct t150_device *d)
 	 * format has its own message from SetDataFormat and offset 4 there
 	 * means whatever the game said, not a missing pedal.
 	 */
-	if ((found != d->pedals_found || brake != d->brake_ofs) &&
-	    stock_format(d->df_size))
-		t150_log("pedal axes %s at offsets %lu and %u, corrections "
-		    "%s\n", found ? "found" : "absent", (unsigned long)brake,
-		    OFS_Z, found ? "on" : "off");
+	if ((found != d->brake_found || gas != d->gas_found ||
+	    brake != d->brake_ofs) && stock_format(d->df_size))
+		t150_log("brake %s at offset %lu, accelerator %s at offset "
+		    "%u, swap and invert %s\n", found ? "found" : "absent",
+		    (unsigned long)brake, gas ? "found" : "absent", OFS_Z,
+		    found && gas ? "possible" : "not possible");
 	d->brake_ofs = brake;
-	d->pedals_found = found;
+	d->brake_found = found;
+	d->gas_found = gas;
 	d->ranges_stale = 0;
+}
+
+/*
+ * The brake with its travel ended early: full at brake_full percent of it and
+ * in proportion before. A released pedal is at the top of its range on every
+ * wheel here, so the travel is counted down from there, and this comes before
+ * a swap moves the value or a mirror turns it round.
+ */
+static LONG
+brake_scale(const struct t150_device *d, LONG v)
+{
+	LONGLONG max = d->range_max[PEDAL_BRAKE];
+	LONGLONG min = d->range_min[PEDAL_BRAKE];
+	LONGLONG out = max - (max - v) * 100 / d->brake_full;
+
+	/* An event from before a change of range can be past the top. */
+	if (out > max)
+		return (LONG)max;
+
+	return (LONG)(out < min ? min : out);
 }
 
 /* Mirror a value inside the range DirectInput reports for that axis. */
@@ -823,6 +854,10 @@ dev_GetDeviceState(IDirectInputDevice8W *self, DWORD len, LPVOID data)
 		LONG *brake = (LONG *)((char *)data + d->brake_ofs);
 		LONG *gas = (LONG *)((char *)data + OFS_Z);
 
+		*brake = brake_scale(d, *brake);
+		/* That needs only the brake, and the rest both pedals. */
+		if (!d->gas_found)
+			return hr;
 		if (d->pedal_swap) {
 			LONG tmp = *brake;
 
@@ -882,6 +917,10 @@ dev_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 			else
 				continue;
 
+			if (axis == PEDAL_BRAKE)
+				*val = (DWORD)brake_scale(d, (LONG)*val);
+			if (!d->gas_found)
+				continue;
 			if (d->pedal_swap) {
 				axis = axis == PEDAL_BRAKE ? PEDAL_GAS :
 				    PEDAL_BRAKE;
@@ -906,9 +945,9 @@ dev_SetDataFormat(IDirectInputDevice8W *self, LPCDIDATAFORMAT df)
 	if (hr == DI_OK && df != NULL) {
 		d->df_size = df->dwDataSize;
 		d->ranges_stale = 1;
-		if (d->pedal_swap && !stock_format(df->dwDataSize))
+		if (pedals_wanted(d) && !stock_format(df->dwDataSize))
 			t150_log("custom data format (%lu bytes), pedals "
-			    "left as the wheel labels them\n",
+			    "left as the wheel reports them\n",
 			    (unsigned long)df->dwDataSize);
 	}
 
@@ -1338,11 +1377,46 @@ static const IDirectInputDevice8WVtbl device_vtbl = {
 	dev_GetImageInfo
 };
 
+/*
+ * A setting of the proxy's own, as one word, empty for none. A bottle's own
+ * variable wins, empty included, which a zero length does not tell from none:
+ * only the error says the variable is not there. Without one, the menu's row,
+ * which it keeps beside the endpoint so that one choice reaches every bottle
+ * and needs nothing written into any of them.
+ */
+static void
+read_setting(const char *env, const char *file, char *v, DWORD len)
+{
+	DWORD n;
+
+	SetLastError(ERROR_SUCCESS);
+	n = GetEnvironmentVariableA(env, v, len);
+	if (n == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND &&
+	    t150_client_setting(file, v, len) == 0)
+		n = (DWORD)strlen(v);
+	if (n == 0 || n >= len)
+		v[0] = '\0';
+}
+
+/* The percent T150_BRAKE names, or the whole travel when it names none. */
+static int
+brake_percent(const char *v)
+{
+	char *end;
+	long n = strtol(v, &end, 10);
+
+	if (end == v || *end != '\0' || n < BRAKE_FULL_MIN || n > 100)
+		return 100;
+
+	return (int)n;
+}
+
 HRESULT
 t150_device_wrap(IDirectInputDevice8W *inner, int wide, const GUID *product,
     void **out)
 {
 	struct t150_device *d;
+	char v[8];
 
 	if ((d = calloc(1, sizeof(*d))) == NULL)
 		return E_OUTOFMEMORY;
@@ -1370,39 +1444,20 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, const GUID *product,
 	 * swap for the labels, invert for the rest position, full for both.
 	 * RESEARCH.md A41.
 	 */
-	{
-		char v[8];
-		DWORD n;
+	read_setting("T150_PEDALS", "pedals", v, sizeof(v));
+	if (strcmp(v, "swap") == 0)
+		d->pedal_swap = 1;
+	else if (strcmp(v, "invert") == 0)
+		d->pedal_invert = 1;
+	else if (strcmp(v, "full") == 0)
+		d->pedal_swap = d->pedal_invert = 1;
 
-		/*
-		 * A bottle's own T150_PEDALS wins, empty included, which a
-		 * zero length does not tell from none: only the error says
-		 * the variable is not there. Without one, the menu's Pedals
-		 * row, which it keeps beside the endpoint so that one choice
-		 * reaches every bottle and needs nothing written into any of
-		 * them.
-		 */
-		SetLastError(ERROR_SUCCESS);
-		n = GetEnvironmentVariableA("T150_PEDALS", v, sizeof(v));
-		if (n == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND &&
-		    t150_client_setting("pedals", v, sizeof(v)) == 0)
-			n = (DWORD)strlen(v);
-
-		d->pedal_swap = 0;
-		d->pedal_invert = 0;
-		if (n > 0 && n < sizeof(v)) {
-			if (strcmp(v, "swap") == 0)
-				d->pedal_swap = 1;
-			else if (strcmp(v, "invert") == 0)
-				d->pedal_invert = 1;
-			else if (strcmp(v, "full") == 0)
-				d->pedal_swap = d->pedal_invert = 1;
-		}
-	}
+	read_setting("T150_BRAKE", "brake", v, sizeof(v));
+	d->brake_full = brake_percent(v);
 
 	/* DirectInput's default axis range, replaced by asking dinput. */
 	d->ranges_stale = 1;
-	d->pedals_found = 1;
+	d->brake_found = d->gas_found = 1;
 	d->brake_ofs = is_t150(product) ? OFS_Y : OFS_RX;
 	d->range_min[PEDAL_BRAKE] = 0;
 	d->range_max[PEDAL_BRAKE] = 65535;
@@ -1414,8 +1469,9 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, const GUID *product,
 	 * doing to the pedals, because test 20 was spent unable to tell two
 	 * proxy versions apart from their logs.
 	 */
-	t150_log("proxy %s, pedal swap %s, invert %s\n", T150_PROXY_VERSION,
-	    d->pedal_swap ? "on" : "off", d->pedal_invert ? "on" : "off");
+	t150_log("proxy %s, pedal swap %s, invert %s, brake full at %d%%\n",
+	    T150_PROXY_VERSION, d->pedal_swap ? "on" : "off",
+	    d->pedal_invert ? "on" : "off", d->brake_full);
 
 	*out = d;
 

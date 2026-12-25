@@ -143,7 +143,9 @@ struct t150_device {
 	GUID			 product;	/* which wheel, for its pedals */
 	int			 pedal_swap;	/* exchange gas and brake */
 	int			 pedal_invert;	/* pedals rest at zero, not max */
-	int			 pedals_found;	/* both pedal axes are really there */
+	int			 brake_full;	/* percent of its travel to full */
+	int			 brake_found;	/* the brake is there */
+	int			 gas_found;	/* and the accelerator */
 	DWORD			 brake_ofs;	/* the brake in the state, by wheel */
 	int			 ranges_stale;	/* re-ask dinput before mirroring */
 	DWORD			 df_size;	/* dwDataSize of the game's data format */

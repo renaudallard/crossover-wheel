@@ -3418,7 +3418,7 @@ edition.**
 | TrueForce strength | no feature for it | not known |
 
 The mescon scan of `c266` also finds three HID++ pages for settings.
-`0x80A3` is a legacy response curve whose functions are undecoded. `0x80D0`
+`0x80A3` is a legacy response curve, and G18 has what is known of it. `0x80D0`
 is combined pedals, a boolean set with `fn1` and read with `fn0`, decoded on
 the direct-drive wheels. `0x8127` is the dual clutch, whose functions came
 from an owner listening to an Xbox edition: the wheel sets the bite point
@@ -3915,3 +3915,41 @@ source; no wheel has confirmed it.
 > `bus_sdl.c:262-296` and dinput `joystick_hid.c:529-574`. The layout on
 > Windows: the Logitech plugin in CARLA, `LogitechWheelInputDevice.cpp:113-123`,
 > read in OpenHUTB/hutb.
+
+**G18. The brake: no force setting was found on a G923, and G HUB's slider
+would not make its pedal lighter.** So `T150_BRAKE` and the menu's *Brake* row
+do it in the proxy. Read from other projects and from source; no wheel has
+been tried with it.
+
+- **On the wheel.** The mescon scan of `c266` finds no `0x8134`, the page an
+  RS50 keeps its brake force in. It does find `0x80A3`, the legacy response
+  curve. OpenGHub's author reads two numbers from it for each of four axes,
+  X, Y, Z and Rz, `(100, 50)` as it comes, and can set both up to 100. On a
+  PlayStation edition the wheel kept what was set and its report did not
+  change. That was at `046d:c267`. The daemon runs the wheel at `c266`, where
+  no test of it was found, and a direct-drive wheel sends nothing while an
+  axis is held still, so a pedal held through a change may prove nothing.
+- **G HUB's slider.** Its curve, as captured from an RS50's steering, is a
+  cubic Bezier from (0, 0) to (1, 1) with the control points (1-s, s) and
+  (s, 1-s), where s is the slider over 100. That is the same on both sides of
+  the middle, so half the travel stays half wherever the slider is, and full
+  stays the end of the travel. It changes how braking builds up and not how
+  far the pedal has to go. OpenGHub describes G HUB's pedal panel with a dead
+  zone at both ends as well, and one at the pressed end would do what
+  `T150_BRAKE` does.
+- **What the proxy does.** At 70 the brake reads fully pressed at 70% of its
+  travel and in proportion before that. It counts from the top of the range,
+  where a released pedal rests: measured on a T150 (A37), reported for a G923
+  and a G29. It comes before the pedal corrections, and like them it works
+  only in the two stock data formats. It needs the brake alone, so it works on
+  a T150 straight from HID too, where the corrections stay off (G17). A G923
+  and a G29 send a pedal in 256 steps, so at 60 all of the braking is in about
+  150 of them.
+
+> mescon `docs/FEATURE_MATRIX.md:34-53` (the scan),
+> `docs/PROTOCOL_SPECIFICATION.md:572-589` (`0x8134`) and `:873-876` (nothing
+> sent while an axis is still), `docs/SYSFS_API.md:1608` (a G923's pedals at
+> 255 released and 0 pressed), `mainline/hid-logitech-hidpp.c:10998-11019`
+> (the slider's curve and its capture). OpenGHub, Slyvan25/OpenGHub,
+> `docs/wheels.md:54-63` and `:72-75` (the pedal panel). new-lg4ff pull
+> request 146 (a G29's pedals at rest, by what inverting them gives).

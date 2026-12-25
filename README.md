@@ -317,7 +317,7 @@ released outright: that used to undo the setting on the first game that
 exited, so it survived one game at most.
 
 **More settings the vendors' software has** besides those two, all but
-Pedals applied by the daemon rather than kept by the wheel:
+Pedals and Brake applied by the daemon rather than kept by the wheel:
 
 - **Strength** scales the strength the game asks for, from 100%, which
   leaves it as the game sets it, down to 30%. A game with its own strength
@@ -332,6 +332,9 @@ Pedals applied by the daemon rather than kept by the wheel:
 - **Pedals** swaps or inverts the accelerator and the brake for a game that
   assumes the common layout and cannot rebind them; most games are better
   left at *As the wheel reports them*. See the proxy's environment below.
+- **Brake** gives full braking at 90%, 80%, 70% or 60% of the pedal's travel,
+  for a brake that is heavy to push all the way. A game with a brake
+  saturation setting of its own does the same, so use one of the two.
 - **Rev lights**, on a G923 or a G29: *Bar* fills the strip from half the
   redline to the redline, and *Shift lights* keeps it dark until the game's
   own first shift light, or 85% of the redline for a game that names none.
@@ -339,9 +342,9 @@ Pedals applied by the daemon rather than kept by the wheel:
   second, until the revs drop.
   Which games light them is under [Scope](#scope).
 
-The daemon's ones reach it at once, during a game too, as above. Pedals is
-read by the proxy when a game creates the wheel, so it takes effect from the
-next game started.
+The daemon's ones reach it at once, during a game too, as above. Pedals and
+Brake are read by the proxy when a game creates the wheel, so they take effect
+from the next game started with the daemon running.
 
 **Made a new bottle since?** *Install into a bottle…* in that menu puts the
 proxy into it, and that is the only thing the application ever installs. The
@@ -1301,13 +1304,22 @@ wheels the layout it has on Windows, so bind the pedals by pressing them.
 Both are worked out from the wheels' descriptors and have not been tried on
 either ([`docs/RESEARCH.md`](docs/RESEARCH.md) G17).
 
-The menu's *Pedals* row sets the same four for every bottle at once: it keeps
-the word in a file named `pedals` beside the daemon's endpoint, where each
-bottle's proxy finds it the way it finds the endpoint, so nothing is written
-into a bottle. A bottle whose own settings name `T150_PEDALS` keeps that one.
-It is read when a game creates the wheel, so it takes effect from the next
-game started. A bottle's proxy from before the row ignores it until
-*Update the install in* has brought that bottle up to date.
+`T150_BRAKE` ends the brake's travel early: at `70` the game reads full
+braking at 70% of it, and in proportion before that. It takes a whole number
+from 10 to 100, and anything else is the whole travel, which is the default.
+It is for any of the three wheels, and has been tried on none of them yet
+([`docs/RESEARCH.md`](docs/RESEARCH.md) G18).
+
+The menu's *Pedals* and *Brake* rows set the two for every bottle at once:
+each is kept in a file, `pedals` or `brake`, beside the daemon's endpoint,
+where each bottle's proxy finds it the way it finds the endpoint, so nothing
+is written into a bottle. A bottle whose own settings name `T150_PEDALS` or
+`T150_BRAKE` keeps that one. They are read when a game creates the wheel, so
+they take effect from the next game started with the daemon running; without
+it the proxy leaves the wheel alone. A bottle's proxy from before a row
+ignores it until *Update the install in* has brought that bottle up to date.
+Neither reaches a game that reads the wheel in a data format of its own, and
+the proxy's log says so when one does.
 
 **Check the install without a game:**
 
