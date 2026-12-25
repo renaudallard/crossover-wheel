@@ -329,9 +329,9 @@ Pedals applied by the daemon rather than kept by the wheel:
   damper, each from 100% down to off. Friction and inertia go with the
   damper, which is what both wheels render for them. Like Strength, they
   scale what the game asks for.
-- **Pedals** swaps or inverts the two pedals for a game that assumes the
-  common layout and cannot rebind them; most games are better left at *As
-  the wheel reports them*. See the proxy's environment below.
+- **Pedals** swaps or inverts the accelerator and the brake for a game that
+  assumes the common layout and cannot rebind them; most games are better
+  left at *As the wheel reports them*. See the proxy's environment below.
 - **Rev lights**, on a G923 or a G29: *Bar* fills the strip from half the
   redline to the redline, and *Shift lights* keeps it dark until the game's
   own first shift light, or 85% of the redline for a game that names none.
@@ -1294,6 +1294,12 @@ underneath such a game re-crosses what it got right. Set `swap` for the
 labels, `invert` for the rest position or `full` for both, in a game that
 assumes the convention and cannot rebind. The proxy logs its version and
 these settings when it wraps the wheel.
+
+On a G923 or a G29 the same words act on the accelerator and the brake and
+leave the clutch alone. None of them gives a game's own profile for these
+wheels the layout it has on Windows, so bind the pedals by pressing them.
+Both are worked out from the wheels' descriptors and have not been tried on
+either ([`docs/RESEARCH.md`](docs/RESEARCH.md) G17).
 
 The menu's *Pedals* row sets the same four for every bottle at once: it keeps
 the word in a file named `pedals` beside the daemon's endpoint, where each

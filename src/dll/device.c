@@ -15,10 +15,10 @@
  * measured twice over in RESEARCH.md A39 and A41. So T150_PEDALS is opt-in
  * for a game that assumes the convention and cannot rebind: swap for the
  * labels, invert for the rest position, full for both. A37 is the
- * measurement of what is actually wrong with the descriptor. It applies to
- * whichever wheel is wrapped, a G923 or a G29 included; the mescon driver's
- * wiki reports a G923 also rests a released pedal at logical maximum, and
- * none of it was measured on either.
+ * measurement of what is actually wrong with the descriptor. On a G923 or a
+ * G29 the words act on the accelerator and the brake and leave the clutch
+ * alone; the mescon driver's wiki reports a G923 also rests a released pedal
+ * at logical maximum, and none of it was measured on either. RESEARCH.md G17.
  *
  * Copyright (c) 2026 Renaud Allard
  * SPDX-License-Identifier: BSD-2-Clause
@@ -39,13 +39,19 @@
  */
 #define PRODUCT_WORD(vid, pid)	(((DWORD)(pid) << 16) | (DWORD)(vid))
 
+static int
+is_t150(const GUID *product)
+{
+	return product->Data1 == PRODUCT_WORD(T150_VID, T150_PID_FIRMWARE);
+}
+
 int
 t150_is_wheel(const GUID *product)
 {
 	if (product == NULL)
 		return 0;
 
-	return product->Data1 == PRODUCT_WORD(T150_VID, T150_PID_FIRMWARE) ||
+	return is_t150(product) ||
 	    product->Data1 == PRODUCT_WORD(G923_VID, G923_PID) ||
 	    product->Data1 == PRODUCT_WORD(G29_VID, G29_PID);
 }
@@ -118,7 +124,7 @@ t150_instance_for(const GUID *product)
 {
 	if (product == NULL)
 		return NULL;
-	if (product->Data1 == PRODUCT_WORD(T150_VID, T150_PID_FIRMWARE))
+	if (is_t150(product))
 		return &t150_instance_guid;
 	if (product->Data1 == PRODUCT_WORD(G923_VID, G923_PID))
 		return &t150_g923_instance_guid;
@@ -211,20 +217,20 @@ from_iface(IDirectInputDevice8W *p)
 
 /*
  * The pedal transforms apply only to the two stock joystick formats,
- * recognised by their state sizes, where Y and Z live at fixed offsets. A
+ * recognised by their state sizes, where each axis has a fixed offset. A
  * game that built its own format gets its data untouched, because offsets
  * there mean whatever the game said they mean. Both stock structs start with
- * the same axis block, so the offsets are one pair.
+ * the same axis block, so one set of offsets does for both.
  *
- * The swap corrects the descriptor's backwards labels, brake on Y and
- * accelerator on Z where games expect the opposite. The inversion corrects
- * the rest position: the firmware reports a released pedal at logical max,
- * so a game reads the throttle as held open and the car drives itself,
- * which test 20's video shows happening. Together they present the pedals
- * the way the vendor driver does on Windows.
+ * The swap corrects a T150's backwards labels, brake on Y and accelerator
+ * on Z where games expect the opposite. The inversion corrects the rest
+ * position: the firmware reports a released pedal at logical max, so a game
+ * reads the throttle as held open and the car drives itself, which test
+ * 20's video shows happening. Together they present a T150's pedals the way
+ * its vendor's driver does on Windows.
  */
 /*
- * Where the two pedals sit in the state struct, which is not where the
+ * Where a T150's pedals sit in the state struct, which is not where the
  * descriptor's usage names would put them. A37 measured the accelerator as
  * usage Rz and called it DirectInput axis 2; those are not the same place,
  * and only the second one is true in a bottle. Wine maps that axis to
@@ -233,6 +239,11 @@ from_iface(IDirectInputDevice8W *p)
  * corrections at Rz meant they mirrored the brake, left the accelerator
  * exactly as it was, and drove an axis the wheel does not have to its
  * maximum. RESEARCH.md A43 and A44.
+ *
+ * A G923 and a G29 have the accelerator at the same offset, but the clutch
+ * at Y and the brake on an axis whose place depends on how the wheel reached
+ * the bottle: Rx through SDL, which numbers the axes in order, and Rz
+ * straight from HID. RESEARCH.md G17.
  */
 #define STATE_DIJOYSTATE	80u
 #define STATE_DIJOYSTATE2	272u
@@ -241,8 +252,10 @@ from_iface(IDirectInputDevice8W *p)
 #define EVENT_DX3		(4u * sizeof(DWORD))
 #define OFS_Y			4u
 #define OFS_Z			8u
-#define PEDAL_Y			0
-#define PEDAL_Z			1
+#define OFS_RX			12u
+#define OFS_RZ			20u
+#define PEDAL_BRAKE		0
+#define PEDAL_GAS		1
 
 /*
  * The effects we offer. Everything the daemon can render or downgrade is
@@ -339,7 +352,8 @@ dev_QueryInterface(IDirectInputDevice8W *self, REFIID iid, void **out)
 		    (void **)&inner);
 		if (FAILED(hr))
 			return hr;
-		if (FAILED(hr = t150_device_wrap(inner, want_wide, &wrapped))) {
+		if (FAILED(hr = t150_device_wrap(inner, want_wide,
+		    &d->product, &wrapped))) {
 			IDirectInputDevice8_Release(inner);
 			return hr;
 		}
@@ -721,12 +735,30 @@ pedals_apply(const struct t150_device *d, DWORD len)
  * values outside the axis entirely, both pedals pinned at the pressed end,
  * which is the 0.1.6 regression a tester caught within the hour.
  */
+static int
+pedal_range(struct t150_device *d, int axis, DWORD ofs)
+{
+	DIPROPRANGE r;
+
+	memset(&r, 0, sizeof(r));
+	r.diph.dwSize = sizeof(r);
+	r.diph.dwHeaderSize = sizeof(DIPROPHEADER);
+	r.diph.dwHow = DIPH_BYOFFSET;
+	r.diph.dwObj = ofs;
+	if (FAILED(IDirectInputDevice8_GetProperty(d->inner, DIPROP_RANGE,
+	    &r.diph)))
+		return 0;
+	d->range_min[axis] = r.lMin;
+	d->range_max[axis] = r.lMax;
+
+	return 1;
+}
+
 static void
 pedal_ranges_refresh(struct t150_device *d)
 {
-	static const DWORD ofs[2] = { OFS_Y, OFS_Z };
-	DIPROPRANGE r;
-	int i, found;
+	DWORD brake = d->brake_ofs;
+	int found;
 
 	/*
 	 * The same question answers both halves. An axis that is not there
@@ -742,21 +774,17 @@ pedal_ranges_refresh(struct t150_device *d)
 	 * A latch would carry the first answer into the second format and
 	 * disable the corrections for the life of the process.
 	 */
-	found = 1;
-	for (i = 0; i < 2; i++) {
-		memset(&r, 0, sizeof(r));
-		r.diph.dwSize = sizeof(r);
-		r.diph.dwHeaderSize = sizeof(DIPROPHEADER);
-		r.diph.dwHow = DIPH_BYOFFSET;
-		r.diph.dwObj = ofs[i];
-		if (SUCCEEDED(IDirectInputDevice8_GetProperty(d->inner,
-		    DIPROP_RANGE, &r.diph))) {
-			d->range_min[i] = r.lMin;
-			d->range_max[i] = r.lMax;
-			continue;
+	if (is_t150(&d->product)) {
+		found = pedal_range(d, PEDAL_BRAKE, OFS_Y);
+	} else {
+		brake = OFS_RX;
+		if (!(found = pedal_range(d, PEDAL_BRAKE, brake))) {
+			brake = OFS_RZ;
+			found = pedal_range(d, PEDAL_BRAKE, brake);
 		}
-		found = 0;
 	}
+	if (!pedal_range(d, PEDAL_GAS, OFS_Z))
+		found = 0;
 
 	/*
 	 * Say it once per change of answer rather than once per poll, and
@@ -764,10 +792,12 @@ pedal_ranges_refresh(struct t150_device *d)
 	 * format has its own message from SetDataFormat and offset 4 there
 	 * means whatever the game said, not a missing pedal.
 	 */
-	if (found != d->pedals_found && stock_format(d->df_size))
-		t150_log("pedal axes %s at offsets %u and %u, corrections "
-		    "%s\n", found ? "found" : "absent", OFS_Y, OFS_Z,
-		    found ? "on" : "off");
+	if ((found != d->pedals_found || brake != d->brake_ofs) &&
+	    stock_format(d->df_size))
+		t150_log("pedal axes %s at offsets %lu and %u, corrections "
+		    "%s\n", found ? "found" : "absent", (unsigned long)brake,
+		    OFS_Z, found ? "on" : "off");
+	d->brake_ofs = brake;
 	d->pedals_found = found;
 	d->ranges_stale = 0;
 }
@@ -790,18 +820,18 @@ dev_GetDeviceState(IDirectInputDevice8W *self, DWORD len, LPVOID data)
 	    stock_format(d->df_size))
 		pedal_ranges_refresh(d);
 	if (hr == DI_OK && pedals_apply(d, len)) {
-		LONG *y = (LONG *)((char *)data + OFS_Y);
-		LONG *z = (LONG *)((char *)data + OFS_Z);
+		LONG *brake = (LONG *)((char *)data + d->brake_ofs);
+		LONG *gas = (LONG *)((char *)data + OFS_Z);
 
 		if (d->pedal_swap) {
-			LONG tmp = *y;
+			LONG tmp = *brake;
 
-			*y = *z;
-			*z = tmp;
+			*brake = *gas;
+			*gas = tmp;
 		}
 		if (d->pedal_invert) {
-			*y = pedal_flip(d, PEDAL_Y, *y);
-			*z = pedal_flip(d, PEDAL_Z, *z);
+			*brake = pedal_flip(d, PEDAL_BRAKE, *brake);
+			*gas = pedal_flip(d, PEDAL_GAS, *gas);
 		}
 	}
 
@@ -823,8 +853,8 @@ dev_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 
 	/*
 	 * Buffered events carry the offset the value belongs to, so the swap
-	 * here is a relabel, a change on Y reported as a change on Z and the
-	 * other way round, and the inversion mirrors the value inside the
+	 * here is a relabel, a change on one pedal reported as a change on
+	 * the other, and the inversion mirrors the value inside the
 	 * destination axis's range, matching what GetDeviceState returns.
 	 */
 	if (d->ranges_stale && pedals_wanted(d) && stock_format(d->df_size))
@@ -845,16 +875,18 @@ dev_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 			DWORD *val = ofs + 1;
 			int axis;
 
-			if (*ofs == OFS_Y)
-				axis = PEDAL_Y;
+			if (*ofs == d->brake_ofs)
+				axis = PEDAL_BRAKE;
 			else if (*ofs == OFS_Z)
-				axis = PEDAL_Z;
+				axis = PEDAL_GAS;
 			else
 				continue;
 
 			if (d->pedal_swap) {
-				axis = axis == PEDAL_Y ? PEDAL_Z : PEDAL_Y;
-				*ofs = axis == PEDAL_Y ? OFS_Y : OFS_Z;
+				axis = axis == PEDAL_BRAKE ? PEDAL_GAS :
+				    PEDAL_BRAKE;
+				*ofs = axis == PEDAL_BRAKE ? d->brake_ofs :
+				    OFS_Z;
 			}
 			if (d->pedal_invert)
 				*val = (DWORD)pedal_flip(d, axis, (LONG)*val);
@@ -1307,7 +1339,8 @@ static const IDirectInputDevice8WVtbl device_vtbl = {
 };
 
 HRESULT
-t150_device_wrap(IDirectInputDevice8W *inner, int wide, void **out)
+t150_device_wrap(IDirectInputDevice8W *inner, int wide, const GUID *product,
+    void **out)
 {
 	struct t150_device *d;
 
@@ -1318,6 +1351,7 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, void **out)
 	d->inner = inner;
 	d->refs = 1;
 	d->wide = wide;
+	d->product = *product;
 	d->gain = T150_DI_MAX;
 	d->autocenter = DIPROPAUTOCENTER_ON;
 
@@ -1369,10 +1403,11 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, void **out)
 	/* DirectInput's default axis range, replaced by asking dinput. */
 	d->ranges_stale = 1;
 	d->pedals_found = 1;
-	d->range_min[PEDAL_Y] = 0;
-	d->range_max[PEDAL_Y] = 65535;
-	d->range_min[PEDAL_Z] = 0;
-	d->range_max[PEDAL_Z] = 65535;
+	d->brake_ofs = is_t150(product) ? OFS_Y : OFS_RX;
+	d->range_min[PEDAL_BRAKE] = 0;
+	d->range_max[PEDAL_BRAKE] = 65535;
+	d->range_min[PEDAL_GAS] = 0;
+	d->range_max[PEDAL_GAS] = 65535;
 
 	/*
 	 * One line that says which build is in the bottle and what it is

@@ -385,7 +385,8 @@ di_CreateDevice(IDirectInput8W *self, REFGUID guid,
 	    t150_client_start() == 0) {
 		void *wrapped;
 
-		if (SUCCEEDED(t150_device_wrap(inner, d->wide, &wrapped))) {
+		if (SUCCEEDED(t150_device_wrap(inner, d->wide,
+		    &info.w.guidProduct, &wrapped))) {
 			*out = wrapped;
 			t150_log("wrapped the wheel\n");
 			/* After the connect above, which pinned the module. */

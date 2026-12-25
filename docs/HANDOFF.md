@@ -308,8 +308,9 @@ carries the side in the sign of the magnitude and the encoder would otherwise
 project a northward direction onto no force at all.
 
 **What is checked, and what is not.** `tests/dll_check.c` runs on Windows in
-CI: it unit tests the DIEFFECT conversion, then loads the DLL with a copy of
-the system `dinput8` beside it and confirms both entry points chain-load.
+CI: it unit tests the DIEFFECT conversion, runs the pedal corrections over a
+stand-in for each wheel, then loads the DLL with a copy of the system
+`dinput8` beside it and confirms both entry points chain-load.
 And the chain-load in a real bottle is now verified too: test 14 loaded the
 proxy as `native` in a CrossOver 26 bottle, chain-loaded the builtin from
 `dinput8_orig.dll`, and forwarded `DllRegisterServer` into it, with the

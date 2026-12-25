@@ -1524,7 +1524,8 @@ transform input it was not asked to transform.
 
 Fixed by aiming the pair at offsets 4 and 8, and by refusing to transform
 at all when an axis it expects reports no range, which is exactly what an
-absent axis does. The default remains off.
+absent axis does. The default remains off. A G923 and a G29 have their brake
+elsewhere, which is G17.
 
 **A45. The pedals are inverted and nothing is crossed, and A44's fix is
 what made `invert` mean anything.** Test 28, on hardware with 0.1.13.
@@ -3874,3 +3875,43 @@ a force.
 > and `CharSet.Unicode`). new-lg4ff `hid-lg4ff.c:2044-2062`
 > (`lg4ff_set_leds`), `:936-960` (the level meter's fill), `:2143` (the
 > `RPM` names).
+
+**G17. The pedals: the clutch of a G923 and a G29 is where a T150 has its
+brake.** `T150_PEDALS` worked on Y and Z whichever wheel was wrapped (A44).
+On these two that is the clutch and the accelerator, so `swap` exchanged
+those, and `invert` turned both round and left the brake as it was. It takes
+the accelerator and the brake now. All of this is read from descriptors and
+source; no wheel has confirmed it.
+
+- **What the wheels declare.** X for the steering in two bytes, then Z, Rz
+  and Y in one byte each, the same on both. They are the accelerator, the
+  brake and the clutch: the mescon driver names them so on a G923, and
+  new-lg4ff joins the same bytes on both wheels when it combines pedals.
+- **Where they land in a bottle.** The accelerator is Z, offset 8, and the
+  clutch Y, offset 4, by either route in. The brake depends on the route.
+  SDL sorts a device's axes by usage and Wine calls them X, Y, Z and Rx by
+  number, which is how A43 found a T150's, so through SDL it is Rx, offset
+  12. Straight from HID, Wine's DirectInput keeps the usage, so it is Rz,
+  offset 20. The proxy asks which of the two is there, and with neither it
+  touches nothing. By the same reading a T150 straight from HID has its
+  accelerator on Rz, where the proxy does not look, so there its corrections
+  stay off.
+- **No correction gives the layout a game expects of these wheels.** On
+  Windows, programs written against Logitech's SDK read the accelerator on Y,
+  the brake on Rz and the clutch on the first slider. In a bottle a game's
+  own profile for either wheel would find the clutch where it expects the
+  accelerator, and no slider at all. Binding the pedals by pressing them
+  gets round that. The walk in `probe_dinput` would name the axis each pedal
+  moves, but the probe takes nothing but a T150.
+
+> The G923's descriptor from two owners at `046d:c266`: issue 67 of mescon's
+> logitech-trueforce-linux-driver, and issue 8 of sonik-br's
+> lgff_wheel_adapter, `serial_monitor_output_3.txt`. The G29's from G13's
+> image, file offset `0x9fa5`. mescon
+> `crates/logi-wheel-core/src/evtest.rs:412-428` (the pedals by name, the
+> accelerator and the brake reported there as confirmed on hardware).
+> new-lg4ff `hid-lg4ff.c:1215-1248` and `README.md:204-207`. SDL 2.30.12
+> `SDL_iokitjoystick.c:383-400`. CrossOver 26.3.0's winebus
+> `bus_sdl.c:262-296` and dinput `joystick_hid.c:529-574`. The layout on
+> Windows: the Logitech plugin in CARLA, `LogitechWheelInputDevice.cpp:113-123`,
+> read in OpenHUTB/hutb.

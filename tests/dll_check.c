@@ -1,12 +1,14 @@
 /*
  * dll_check - what the proxy can be checked for without a wheel.
  *
- * Two halves. The first unit tests the DIEFFECT conversion, which is the
+ * Three parts. The first unit tests the DIEFFECT conversion, which is the
  * fiddliest code in the proxy and the part most likely to be quietly wrong:
  * a direction handled badly produces a game that reports success and a wheel
  * that does nothing.
  *
- * The second loads the built DLL the way a game would, with a copy of the
+ * The second runs the pedal settings over a stand-in for each wheel.
+ *
+ * The third loads the built DLL the way a game would, with a copy of the
  * real dinput8 beside it under the name the proxy chain-loads, and checks
  * that both doors into it work and that with no daemon listening it stays
  * out of the way.
@@ -662,6 +664,178 @@ test_load(const char *path)
 }
 
 /*
+ * A wheel under the wrapper, for the pedal corrections: which offsets have
+ * an axis, what the axes read, and one buffered event. The values are all
+ * different so that one landing on the wrong pedal shows.
+ */
+static DWORD fake_axes;		/* a bit for each offset that has an axis */
+static DWORD fake_event;	/* the offset the one buffered event is on */
+
+static ULONG WINAPI
+fake_Release(IDirectInputDevice8W *self)
+{
+	(void)self;
+
+	return 0;
+}
+
+static HRESULT WINAPI
+fake_GetProperty(IDirectInputDevice8W *self, REFGUID prop,
+    LPDIPROPHEADER hdr)
+{
+	DIPROPRANGE *r = (DIPROPRANGE *)hdr;
+
+	(void)self;
+	if (prop != DIPROP_RANGE || hdr->dwHow != DIPH_BYOFFSET ||
+	    hdr->dwObj >= 32 || !(fake_axes & (1u << hdr->dwObj)))
+		return DIERR_OBJECTNOTFOUND;
+	r->lMin = 0;
+	r->lMax = 1000;
+
+	return DI_OK;
+}
+
+static HRESULT WINAPI
+fake_SetDataFormat(IDirectInputDevice8W *self, LPCDIDATAFORMAT df)
+{
+	(void)self;
+	(void)df;
+
+	return DI_OK;
+}
+
+static HRESULT WINAPI
+fake_GetDeviceState(IDirectInputDevice8W *self, DWORD len, LPVOID data)
+{
+	LONG *axis = data;
+	DWORD ofs;
+
+	(void)self;
+	memset(data, 0, len);
+	for (ofs = 0; ofs < 32; ofs += 4)
+		if (fake_axes & (1u << ofs))
+			axis[ofs / 4] = 100 + (LONG)ofs;
+
+	return DI_OK;
+}
+
+static HRESULT WINAPI
+fake_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
+    LPDIDEVICEOBJECTDATA data, LPDWORD inout, DWORD flags)
+{
+	(void)self;
+	(void)len;
+	(void)flags;
+	data->dwOfs = fake_event;
+	data->dwData = 100 + fake_event;
+	*inout = 1;
+
+	return DI_OK;
+}
+
+static IDirectInputDevice8WVtbl fake_vtbl = {
+	.Release = fake_Release,
+	.GetProperty = fake_GetProperty,
+	.SetDataFormat = fake_SetDataFormat,
+	.GetDeviceState = fake_GetDeviceState,
+	.GetDeviceData = fake_GetDeviceData
+};
+
+/*
+ * One wheel through one correction: every axis in the state, and an event on
+ * every axis, against where it should come out and what it should read. A
+ * brake of zero is a wheel with none to be found, which nothing may touch.
+ */
+static void
+check_pedals(const char *what, const GUID *product, DWORD axes, DWORD brake,
+    const char *word)
+{
+	IDirectInputDevice8W fake = { &fake_vtbl };
+	IDirectInputDevice8W *dev;
+	DIDATAFORMAT df;
+	DIDEVICEOBJECTDATA ev;
+	DIJOYSTATE2 js;
+	const DWORD gas = 8;
+	int swap = strcmp(word, "swap") == 0 || strcmp(word, "full") == 0;
+	int invert = strcmp(word, "invert") == 0 || strcmp(word, "full") == 0;
+	char name[96];
+	void *out;
+	DWORD ofs, to, n;
+	LONG want;
+
+	fake_axes = axes;
+	(void)SetEnvironmentVariableA("T150_PEDALS", word);
+	if (t150_device_wrap(&fake, 1, product, &out) != DI_OK) {
+		fail("the wheel for the pedal check was not wrapped");
+		return;
+	}
+	dev = out;
+	memset(&df, 0, sizeof(df));
+	df.dwSize = sizeof(df);
+	df.dwDataSize = sizeof(js);
+	(void)IDirectInputDevice8_SetDataFormat(dev, &df);
+	(void)IDirectInputDevice8_GetDeviceState(dev, sizeof(js), &js);
+
+	for (ofs = 0; ofs < 32; ofs += 4) {
+		if (!(axes & (1u << ofs)))
+			continue;
+		to = ofs;
+		want = 100 + (LONG)ofs;
+		if (brake != 0 && (ofs == gas || ofs == brake)) {
+			if (swap)
+				to = ofs == gas ? brake : gas;
+			if (invert)
+				want = 1000 - want;
+		}
+		(void)snprintf(name, sizeof(name), "%s, %s, state of axis %lu",
+		    what, word, (unsigned long)ofs);
+		check_i32(name, ((LONG *)&js)[to / 4], want);
+
+		fake_event = ofs;
+		n = 1;
+		(void)IDirectInputDevice8_GetDeviceData(dev, sizeof(ev), &ev,
+		    &n, 0);
+		(void)snprintf(name, sizeof(name), "%s, %s, event of axis %lu",
+		    what, word, (unsigned long)ofs);
+		check_u32(name, ev.dwOfs, to);
+		check_i32(name, (LONG)ev.dwData, want);
+	}
+	(void)IDirectInputDevice8_Release(dev);
+	(void)SetEnvironmentVariableA("T150_PEDALS", NULL);
+}
+
+/*
+ * The corrections move the accelerator and the brake of the wheel there is.
+ * A T150's are Z and Y. A G923 and a G29 have the clutch on Y and the brake
+ * on Rx or Rz, by the route into the bottle.
+ */
+static void
+test_pedals(void)
+{
+	static const char * const words[] = { "", "swap", "invert", "full" };
+	const DWORD xyz = 1u << 0 | 1u << 4 | 1u << 8;
+	GUID t150 = { 0 }, g923 = { 0 }, g29 = { 0 };
+	size_t i;
+
+	t150.Data1 = 0xb677044fu;
+	g923.Data1 = 0xc266046du;
+	g29.Data1 = 0xc24f046du;
+
+	for (i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+		check_pedals("T150", &t150, xyz | 1u << 12, 4, words[i]);
+		check_pedals("G923 through SDL", &g923, xyz | 1u << 12, 12,
+		    words[i]);
+		check_pedals("G923 from HID", &g923, xyz | 1u << 20, 20,
+		    words[i]);
+		check_pedals("G29 through SDL", &g29, xyz | 1u << 12, 12,
+		    words[i]);
+		check_pedals("G29 from HID", &g29, xyz | 1u << 20, 20,
+		    words[i]);
+		check_pedals("G923 with no brake", &g923, xyz, 0, words[i]);
+	}
+}
+
+/*
  * The device level status is a table of rules rather than two constants.
  *
  * DIGFFS_EMPTY says the device holds no effects and was set on every answer,
@@ -776,6 +950,7 @@ main(int argc, char *argv[])
 	test_guids();
 	test_wheel_match();
 	test_stable_instance();
+	test_pedals();
 	test_force_feedback_state();
 	test_setting_beside_the_endpoint();
 

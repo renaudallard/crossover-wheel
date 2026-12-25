@@ -140,16 +140,19 @@ struct t150_device {
 	unsigned int		 autocenter_gen;
 	int			 gain_set;
 	int			 autocenter_set;
-	int			 pedal_swap;	/* present Y as gas, Z as brake */
+	GUID			 product;	/* which wheel, for its pedals */
+	int			 pedal_swap;	/* exchange gas and brake */
 	int			 pedal_invert;	/* pedals rest at zero, not max */
 	int			 pedals_found;	/* both pedal axes are really there */
+	DWORD			 brake_ofs;	/* the brake in the state, by wheel */
 	int			 ranges_stale;	/* re-ask dinput before mirroring */
 	DWORD			 df_size;	/* dwDataSize of the game's data format */
-	LONG			 range_min[2];	/* dinput's effective range, Y then Z */
+	LONG			 range_min[2];	/* dinput's range, brake then gas */
 	LONG			 range_max[2];
 };
 
-HRESULT	t150_device_wrap(IDirectInputDevice8W *inner, int wide, void **out);
+HRESULT	t150_device_wrap(IDirectInputDevice8W *inner, int wide,
+	    const GUID *product, void **out);
 
 /*
  * Take and give back one of the wheel's effect slots. Returns -1 when there
