@@ -1182,7 +1182,7 @@ regression from 0.1.5.
   entirely, clamped at the pressed end: both pedals full at rest, exactly
   as reported. Fixed by asking DirectInput for the axis's effective range
   instead of shadowing, `GetProperty(DIPROP_RANGE)` by offset, cached and
-  invalidated on any range change, which no addressing mode can bypass.
+  asked again on any range change, which no addressing mode can bypass.
 - **The default was built on a misread.** A38 took "it accelerates alone"
   as evidence that games do not handle the rest position; the regression
   shows this game corrects pedal direction itself when the pedals are

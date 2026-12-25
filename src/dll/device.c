@@ -332,9 +332,9 @@ fill_info(const struct effect_desc *d, void *out, int wide)
  * object answering both names handed an ANSI device out under a wide name,
  * with the device below it still speaking ANSI. The new wrapper starts with
  * the caches every wrapper starts with, so a gain set through one flavour is
- * not the value the other reports back, and a data format set through one is
- * not known to the other; the slots, the effects and everything the daemon
- * holds are per process and shared.
+ * not the value the other reports back, and a data format or a pedal's range
+ * set through one is not known to the other; the slots, the effects and
+ * everything the daemon holds are per process and shared.
  */
 static HRESULT WINAPI
 dev_QueryInterface(IDirectInputDevice8W *self, REFIID iid, void **out)
@@ -642,10 +642,13 @@ dev_GetProperty(IDirectInputDevice8W *self, REFGUID prop, LPDIPROPHEADER hdr)
 	return IDirectInputDevice8_GetProperty(INNER(self), prop, hdr);
 }
 
+static void pedal_ranges_refresh(struct t150_device *d);
+
 static HRESULT WINAPI
 dev_SetProperty(IDirectInputDevice8W *self, REFGUID prop, LPCDIPROPHEADER hdr)
 {
 	struct t150_device *d = from_iface(self);
+	HRESULT hr;
 
 	if (hdr != NULL && hdr->dwSize >= sizeof(DIPROPDWORD)) {
 		const DIPROPDWORD *dw = (const DIPROPDWORD *)hdr;
@@ -682,14 +685,13 @@ dev_SetProperty(IDirectInputDevice8W *self, REFGUID prop, LPCDIPROPHEADER hdr)
 		}
 	}
 
-	/*
-	 * A range change invalidates the mirror's cached ranges, however the
-	 * game addressed the axis; the next read re-asks DirectInput.
-	 */
-	if (prop == DIPROP_RANGE)
-		d->ranges_stale = 1;
+	hr = IDirectInputDevice8_SetProperty(INNER(self), prop, hdr);
 
-	return IDirectInputDevice8_SetProperty(INNER(self), prop, hdr);
+	/* However the game addressed the axis, it may be one of the pedals. */
+	if (prop == DIPROP_RANGE)
+		pedal_ranges_refresh(d);
+
+	return hr;
 }
 
 static HRESULT WINAPI
@@ -764,11 +766,31 @@ pedal_range(struct t150_device *d, int axis, DWORD ofs)
 	return 1;
 }
 
+/*
+ * Which pedals there are and the range each is in. Asked by the calls that
+ * can change the answer, once the change is made and before they return, and
+ * not left to the next read: one on another thread, in the middle of a
+ * change, would ask too early and leave the old range in use. One thread at a
+ * time, or two that each change a range could cross, and the slower would
+ * keep the answer it had before the other's change. A read that overlaps a
+ * change can still mix the old range with the new, but none after it does.
+ */
+static SRWLOCK ranges_lock = SRWLOCK_INIT;
+
 static void
 pedal_ranges_refresh(struct t150_device *d)
 {
 	DWORD brake = d->brake_ofs;
 	int found, gas;
+
+	/*
+	 * Only in a stock format. In any other an offset means whatever the
+	 * game said, and SetDataFormat has logged that one already.
+	 */
+	if (!pedals_wanted(d) || !stock_format(d->df_size))
+		return;
+
+	AcquireSRWLockExclusive(&ranges_lock);
 
 	/*
 	 * The same question answers both halves. An axis that is not there
@@ -795,14 +817,9 @@ pedal_ranges_refresh(struct t150_device *d)
 	}
 	gas = pedal_range(d, PEDAL_GAS, OFS_Z);
 
-	/*
-	 * Say it once per change of answer rather than once per poll, and
-	 * only for a format where the question was meaningful: a custom
-	 * format has its own message from SetDataFormat and offset 4 there
-	 * means whatever the game said, not a missing pedal.
-	 */
-	if ((found != d->brake_found || gas != d->gas_found ||
-	    brake != d->brake_ofs) && stock_format(d->df_size))
+	/* Say it once per change of answer rather than at every call. */
+	if (found != d->brake_found || gas != d->gas_found ||
+	    brake != d->brake_ofs)
 		t150_log("brake %s at offset %lu, accelerator %s at offset "
 		    "%u, swap and invert %s\n", found ? "found" : "absent",
 		    (unsigned long)brake, gas ? "found" : "absent", OFS_Z,
@@ -810,7 +827,8 @@ pedal_ranges_refresh(struct t150_device *d)
 	d->brake_ofs = brake;
 	d->brake_found = found;
 	d->gas_found = gas;
-	d->ranges_stale = 0;
+
+	ReleaseSRWLockExclusive(&ranges_lock);
 }
 
 /*
@@ -847,9 +865,6 @@ dev_GetDeviceState(IDirectInputDevice8W *self, DWORD len, LPVOID data)
 	HRESULT hr;
 
 	hr = IDirectInputDevice8_GetDeviceState(d->inner, len, data);
-	if (hr == DI_OK && d->ranges_stale && pedals_wanted(d) &&
-	    stock_format(d->df_size))
-		pedal_ranges_refresh(d);
 	if (hr == DI_OK && pedals_apply(d, len)) {
 		LONG *brake = (LONG *)((char *)data + d->brake_ofs);
 		LONG *gas = (LONG *)((char *)data + OFS_Z);
@@ -891,11 +906,7 @@ dev_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 	 * here is a relabel, a change on one pedal reported as a change on
 	 * the other, and the inversion mirrors the value inside the
 	 * destination axis's range, matching what GetDeviceState returns.
-	 */
-	if (d->ranges_stale && pedals_wanted(d) && stock_format(d->df_size))
-		pedal_ranges_refresh(d);
-
-	/*
+	 *
 	 * The caller chose the element size and DirectInput accepts the DX3
 	 * one, four DWORDs with no uAppData, which is eight bytes shorter
 	 * than the struct this parameter is typed as. Indexing that type
@@ -944,7 +955,7 @@ dev_SetDataFormat(IDirectInputDevice8W *self, LPCDIDATAFORMAT df)
 	hr = IDirectInputDevice8_SetDataFormat(d->inner, df);
 	if (hr == DI_OK && df != NULL) {
 		d->df_size = df->dwDataSize;
-		d->ranges_stale = 1;
+		pedal_ranges_refresh(d);
 		if (pedals_wanted(d) && !stock_format(df->dwDataSize))
 			t150_log("custom data format (%lu bytes), pedals "
 			    "left as the wheel reports them\n",
@@ -1456,7 +1467,6 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, const GUID *product,
 	d->brake_full = brake_percent(v);
 
 	/* DirectInput's default axis range, replaced by asking dinput. */
-	d->ranges_stale = 1;
 	d->brake_found = d->gas_found = 1;
 	d->brake_ofs = is_t150(product) ? OFS_Y : OFS_RX;
 	d->range_min[PEDAL_BRAKE] = 0;

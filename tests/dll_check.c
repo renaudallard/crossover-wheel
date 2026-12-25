@@ -671,6 +671,7 @@ static DWORD fake_axes;		/* a bit for each offset that has an axis */
 static LONG fake_state[8];	/* what each axis reads, by offset over four */
 static DWORD fake_event;	/* the offset the one buffered event is on */
 static LONG fake_min, fake_max = 1000;
+static IDirectInputDevice8W *fake_reader;	/* read during a range change */
 
 static ULONG WINAPI
 fake_Release(IDirectInputDevice8W *self)
@@ -692,6 +693,29 @@ fake_GetProperty(IDirectInputDevice8W *self, REFGUID prop,
 		return DIERR_OBJECTNOTFOUND;
 	r->lMin = fake_min;
 	r->lMax = fake_max;
+
+	return DI_OK;
+}
+
+/*
+ * With a reader, another thread's read of the wheel comes in here, after the
+ * game asked for the change and before it is made.
+ */
+static HRESULT WINAPI
+fake_SetProperty(IDirectInputDevice8W *self, REFGUID prop,
+    LPCDIPROPHEADER hdr)
+{
+	const DIPROPRANGE *r = (const DIPROPRANGE *)hdr;
+	DIJOYSTATE2 js;
+
+	(void)self;
+	if (prop != DIPROP_RANGE)
+		return DIERR_UNSUPPORTED;
+	if (fake_reader != NULL)
+		(void)IDirectInputDevice8_GetDeviceState(fake_reader,
+		    sizeof(js), &js);
+	fake_min = r->lMin;
+	fake_max = r->lMax;
 
 	return DI_OK;
 }
@@ -737,6 +761,7 @@ fake_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 static IDirectInputDevice8WVtbl fake_vtbl = {
 	.Release = fake_Release,
 	.GetProperty = fake_GetProperty,
+	.SetProperty = fake_SetProperty,
 	.SetDataFormat = fake_SetDataFormat,
 	.GetDeviceState = fake_GetDeviceState,
 	.GetDeviceData = fake_GetDeviceData
@@ -962,6 +987,42 @@ test_brake(void)
 }
 
 /*
+ * A game may change the range at any time, and read the wheel on another
+ * thread meanwhile. The corrections are in the new range either way.
+ */
+static void
+test_range_change(void)
+{
+	IDirectInputDevice8W *dev;
+	DIPROPRANGE r;
+
+	if ((dev = wrap_fake(&fake_wheels[2], "invert", "50")) == NULL)
+		return;
+	memset(&r, 0, sizeof(r));
+	r.diph.dwSize = sizeof(r);
+	r.diph.dwHeaderSize = sizeof(DIPROPHEADER);
+	r.diph.dwHow = DIPH_DEVICE;
+
+	/* The brake a fifth of the way down each time, so 40% and mirrored. */
+	fake_state[3] = 800;
+	check_axis(dev, "before a range change", 12, 12, 400);
+
+	r.lMax = 200;
+	(void)IDirectInputDevice8_SetProperty(dev, DIPROP_RANGE, &r.diph);
+	fake_state[3] = 160;
+	check_axis(dev, "after a range change", 12, 12, 80);
+
+	r.lMax = 1000;
+	fake_reader = dev;
+	(void)IDirectInputDevice8_SetProperty(dev, DIPROP_RANGE, &r.diph);
+	fake_reader = NULL;
+	fake_state[3] = 800;
+	check_axis(dev, "after a read during a range change", 12, 12, 400);
+
+	(void)IDirectInputDevice8_Release(dev);
+}
+
+/*
  * The device level status is a table of rules rather than two constants.
  *
  * DIGFFS_EMPTY says the device holds no effects and was set on every answer,
@@ -1088,6 +1149,7 @@ main(int argc, char *argv[])
 	test_stable_instance();
 	test_pedals();
 	test_brake();
+	test_range_change();
 	test_force_feedback_state();
 	test_setting_beside_the_endpoint();
 

@@ -147,7 +147,6 @@ struct t150_device {
 	int			 brake_found;	/* the brake is there */
 	int			 gas_found;	/* and the accelerator */
 	DWORD			 brake_ofs;	/* the brake in the state, by wheel */
-	int			 ranges_stale;	/* re-ask dinput before mirroring */
 	DWORD			 df_size;	/* dwDataSize of the game's data format */
 	LONG			 range_min[2];	/* dinput's range, brake then gas */
 	LONG			 range_max[2];
