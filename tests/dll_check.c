@@ -19,6 +19,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -665,12 +666,14 @@ test_load(const char *path)
 
 /*
  * A wheel under the wrapper, for the pedal corrections: which offsets have
- * an axis, what each reads, the range they are in, and one buffered event.
+ * an axis, what each reads and in which range, and the buffered events.
  */
 static DWORD fake_axes;		/* a bit for each offset that has an axis */
 static LONG fake_state[8];	/* what each axis reads, by offset over four */
-static DWORD fake_event;	/* the offset the one buffered event is on */
-static LONG fake_min, fake_max = 1000;
+static LONG fake_min[8], fake_max[8];
+static DWORD fake_events;	/* a bit for each offset that has an event */
+static HRESULT fake_answer;	/* what reading the events returns */
+static DWORD fake_size;		/* of the game's data format */
 static IDirectInputDevice8W *fake_reader;	/* read during a range change */
 
 static ULONG WINAPI
@@ -691,8 +694,8 @@ fake_GetProperty(IDirectInputDevice8W *self, REFGUID prop,
 	if (prop != DIPROP_RANGE || hdr->dwHow != DIPH_BYOFFSET ||
 	    hdr->dwObj >= 32 || !(fake_axes & (1u << hdr->dwObj)))
 		return DIERR_OBJECTNOTFOUND;
-	r->lMin = fake_min;
-	r->lMax = fake_max;
+	r->lMin = fake_min[hdr->dwObj / 4];
+	r->lMax = fake_max[hdr->dwObj / 4];
 
 	return DI_OK;
 }
@@ -707,6 +710,7 @@ fake_SetProperty(IDirectInputDevice8W *self, REFGUID prop,
 {
 	const DIPROPRANGE *r = (const DIPROPRANGE *)hdr;
 	DIJOYSTATE2 js;
+	DWORD i;
 
 	(void)self;
 	if (prop != DIPROP_RANGE)
@@ -714,8 +718,11 @@ fake_SetProperty(IDirectInputDevice8W *self, REFGUID prop,
 	if (fake_reader != NULL)
 		(void)IDirectInputDevice8_GetDeviceState(fake_reader,
 		    sizeof(js), &js);
-	fake_min = r->lMin;
-	fake_max = r->lMax;
+	for (i = 0; i < 8; i++)
+		if (hdr->dwHow == DIPH_DEVICE || hdr->dwObj == i * 4) {
+			fake_min[i] = r->lMin;
+			fake_max[i] = r->lMax;
+		}
 
 	return DI_OK;
 }
@@ -724,7 +731,7 @@ static HRESULT WINAPI
 fake_SetDataFormat(IDirectInputDevice8W *self, LPCDIDATAFORMAT df)
 {
 	(void)self;
-	(void)df;
+	fake_size = df->dwDataSize;
 
 	return DI_OK;
 }
@@ -748,14 +755,20 @@ static HRESULT WINAPI
 fake_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
     LPDIDEVICEOBJECTDATA data, LPDWORD inout, DWORD flags)
 {
-	(void)self;
-	(void)len;
-	(void)flags;
-	data->dwOfs = fake_event;
-	data->dwData = (DWORD)fake_state[fake_event / 4];
-	*inout = 1;
+	DWORD ofs, n = 0;
 
-	return DI_OK;
+	(void)self;
+	(void)flags;
+	for (ofs = 0; ofs < 32 && n < *inout; ofs += 4)
+		if (fake_events & (1u << ofs)) {
+			DWORD *ev = (DWORD *)((char *)data + n++ * len);
+
+			ev[0] = ofs;
+			ev[1] = (DWORD)fake_state[ofs / 4];
+		}
+	*inout = n;
+
+	return fake_answer;
 }
 
 static IDirectInputDevice8WVtbl fake_vtbl = {
@@ -797,19 +810,51 @@ static const struct fake_wheel {
 };
 #define FAKE_WHEELS	(sizeof(fake_wheels) / sizeof(fake_wheels[0]))
 
+/* What a game does to the wrapper: say its data format, and set a range. */
+static void
+set_format(IDirectInputDevice8W *dev, DWORD size)
+{
+	DIDATAFORMAT df;
+
+	memset(&df, 0, sizeof(df));
+	df.dwSize = sizeof(df);
+	df.dwDataSize = size;
+	(void)IDirectInputDevice8_SetDataFormat(dev, &df);
+}
+
+static void
+set_range(IDirectInputDevice8W *dev, DWORD how, DWORD ofs, LONG min, LONG max)
+{
+	DIPROPRANGE r;
+
+	memset(&r, 0, sizeof(r));
+	r.diph.dwSize = sizeof(r);
+	r.diph.dwHeaderSize = sizeof(DIPROPHEADER);
+	r.diph.dwHow = how;
+	r.diph.dwObj = ofs;
+	r.lMin = min;
+	r.lMax = max;
+	(void)IDirectInputDevice8_SetProperty(dev, DIPROP_RANGE, &r.diph);
+}
+
 /*
- * The wrapper a game would get over that wheel, in the stock format, with the
- * two settings as a bottle would have them. NULL is a bottle without one.
+ * The wrapper a game would get over that wheel, whose axes all go from 0 to
+ * 1000, in the stock format and with the two settings as a bottle would have
+ * them. NULL is a bottle without one.
  */
 static IDirectInputDevice8W *
 wrap_fake(const struct fake_wheel *w, const char *pedals, const char *brake)
 {
 	static IDirectInputDevice8W fake = { &fake_vtbl };
 	IDirectInputDevice8W *dev;
-	DIDATAFORMAT df;
 	void *out;
+	size_t i;
 
 	fake_axes = w->axes;
+	for (i = 0; i < 8; i++) {
+		fake_min[i] = 0;
+		fake_max[i] = 1000;
+	}
 	(void)SetEnvironmentVariableA("T150_PEDALS", pedals);
 	(void)SetEnvironmentVariableA("T150_BRAKE", brake);
 	if (t150_device_wrap(&fake, 1, w->product, &out) != DI_OK) {
@@ -820,10 +865,7 @@ wrap_fake(const struct fake_wheel *w, const char *pedals, const char *brake)
 	(void)SetEnvironmentVariableA("T150_BRAKE", NULL);
 
 	dev = out;
-	memset(&df, 0, sizeof(df));
-	df.dwSize = sizeof(df);
-	df.dwDataSize = sizeof(DIJOYSTATE2);
-	(void)IDirectInputDevice8_SetDataFormat(dev, &df);
+	set_format(dev, sizeof(DIJOYSTATE2));
 
 	return dev;
 }
@@ -840,12 +882,12 @@ check_axis(IDirectInputDevice8W *dev, const char *what, DWORD ofs, DWORD to,
 
 	(void)snprintf(name, sizeof(name), "%s, axis %lu in the state", what,
 	    (unsigned long)ofs);
-	(void)IDirectInputDevice8_GetDeviceState(dev, sizeof(js), &js);
+	(void)IDirectInputDevice8_GetDeviceState(dev, fake_size, &js);
 	check_i32(name, ((LONG *)&js)[to / 4], want);
 
 	(void)snprintf(name, sizeof(name), "%s, axis %lu in an event", what,
 	    (unsigned long)ofs);
-	fake_event = ofs;
+	fake_events = AXIS(ofs);
 	(void)IDirectInputDevice8_GetDeviceData(dev, sizeof(ev), &ev, &n, 0);
 	check_u32(name, ev.dwOfs, to);
 	check_i32(name, (LONG)ev.dwData, want);
@@ -964,6 +1006,7 @@ test_brake(void)
 		{ "70%", 750, 750 },
 		{ "half", 750, 750 }
 	};
+	IDirectInputDevice8W *dev;
 	size_t i, j;
 
 	for (i = 0; i < FAKE_WHEELS; i++) {
@@ -978,12 +1021,14 @@ test_brake(void)
 	}
 
 	/* The widest range there is, where the sum does not fit in a LONG. */
-	fake_min = -2147483647 - 1;
-	fake_max = 2147483647;
-	check_brake(&fake_wheels[2], "", "10", 0, fake_min);
-	check_brake(&fake_wheels[2], "", "50", fake_max, fake_max);
-	fake_min = 0;
-	fake_max = 1000;
+	if ((dev = wrap_fake(&fake_wheels[2], "", "10")) == NULL)
+		return;
+	set_range(dev, DIPH_DEVICE, 0, LONG_MIN, LONG_MAX);
+	fake_state[3] = 0;
+	check_axis(dev, "the widest range, half pressed", 12, 12, LONG_MIN);
+	fake_state[3] = LONG_MAX;
+	check_axis(dev, "the widest range, released", 12, 12, LONG_MAX);
+	(void)IDirectInputDevice8_Release(dev);
 }
 
 /*
@@ -994,30 +1039,101 @@ static void
 test_range_change(void)
 {
 	IDirectInputDevice8W *dev;
-	DIPROPRANGE r;
 
 	if ((dev = wrap_fake(&fake_wheels[2], "invert", "50")) == NULL)
 		return;
-	memset(&r, 0, sizeof(r));
-	r.diph.dwSize = sizeof(r);
-	r.diph.dwHeaderSize = sizeof(DIPROPHEADER);
-	r.diph.dwHow = DIPH_DEVICE;
 
 	/* The brake a fifth of the way down each time, so 40% and mirrored. */
 	fake_state[3] = 800;
 	check_axis(dev, "before a range change", 12, 12, 400);
 
-	r.lMax = 200;
-	(void)IDirectInputDevice8_SetProperty(dev, DIPROP_RANGE, &r.diph);
+	set_range(dev, DIPH_DEVICE, 0, 0, 200);
 	fake_state[3] = 160;
 	check_axis(dev, "after a range change", 12, 12, 80);
 
-	r.lMax = 1000;
 	fake_reader = dev;
-	(void)IDirectInputDevice8_SetProperty(dev, DIPROP_RANGE, &r.diph);
+	set_range(dev, DIPH_DEVICE, 0, 0, 1000);
 	fake_reader = NULL;
 	fake_state[3] = 800;
 	check_axis(dev, "after a read during a range change", 12, 12, 400);
+
+	/* One pedal's alone, so that neither is worked out in the other's. */
+	set_range(dev, DIPH_BYOFFSET, GAS, 0, 200);
+	fake_state[GAS / 4] = 150;
+	check_axis(dev, "the other pedal's range changed", 12, 12, 400);
+	check_axis(dev, "its own range changed", GAS, GAS, 50);
+
+	(void)IDirectInputDevice8_Release(dev);
+}
+
+/*
+ * A game may read several events at once, in the short elements of DirectX 3,
+ * and be told that some before them were lost. Each is corrected where it
+ * lies, and nothing is written past the last.
+ */
+static void
+test_events(void)
+{
+	union {
+		DIDEVICEOBJECTDATA	 first;
+		DWORD			 field[3][4];
+	} ev;
+	IDirectInputDevice8W *dev;
+	DWORD n = 3;
+	HRESULT hr;
+
+	if ((dev = wrap_fake(&fake_wheels[2], "invert", "")) == NULL)
+		return;
+	fake_state[GAS / 4] = 640;
+	fake_state[3] = 750;
+	fake_events = AXIS(GAS) | AXIS(12);
+	fake_answer = DI_BUFFEROVERFLOW;
+	/* One of the brake's past the last, which has to stay as it is. */
+	memset(&ev, 0, sizeof(ev));
+	ev.field[2][0] = 12;
+	ev.field[2][1] = 640;
+	hr = IDirectInputDevice8_GetDeviceData(dev, sizeof(ev.field[0]),
+	    &ev.first, &n, 0);
+	fake_answer = DI_OK;
+
+	check_u32("lost events, the answer", (uint32_t)hr,
+	    (uint32_t)DI_BUFFEROVERFLOW);
+	check_u32("short events, how many", n, 2);
+	check_u32("the first short event, its axis", ev.field[0][0], GAS);
+	check_i32("the first short event", (LONG)ev.field[0][1], 360);
+	check_u32("the second short event, its axis", ev.field[1][0], 12);
+	check_i32("the second short event", (LONG)ev.field[1][1], 250);
+	check_u32("past the last short event, its axis", ev.field[2][0], 12);
+	check_u32("past the last short event", ev.field[2][1], 640);
+
+	(void)IDirectInputDevice8_Release(dev);
+}
+
+/*
+ * In a data format of the game's own an offset means what the game said, so
+ * nothing is corrected there. A stock one after it is, and so is one after a
+ * format that had no pedals, whose answer must not stick.
+ */
+static void
+test_formats(void)
+{
+	const struct fake_wheel *w = &fake_wheels[2];
+	IDirectInputDevice8W *dev;
+
+	if ((dev = wrap_fake(w, "invert", "")) == NULL)
+		return;
+	fake_state[3] = 750;
+
+	set_format(dev, 64);
+	check_axis(dev, "in a format of the game's own", 12, 12, 750);
+	set_format(dev, sizeof(DIJOYSTATE));
+	check_axis(dev, "in a stock format after it", 12, 12, 250);
+
+	fake_axes = AXIS(0);
+	set_format(dev, sizeof(DIJOYSTATE2));
+	fake_axes = w->axes;
+	set_format(dev, sizeof(DIJOYSTATE2));
+	check_axis(dev, "in a format after one with no pedals", 12, 12, 250);
 
 	(void)IDirectInputDevice8_Release(dev);
 }
@@ -1150,6 +1266,8 @@ main(int argc, char *argv[])
 	test_pedals();
 	test_brake();
 	test_range_change();
+	test_events();
+	test_formats();
 	test_force_feedback_state();
 	test_setting_beside_the_endpoint();
 
