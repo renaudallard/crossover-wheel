@@ -851,6 +851,30 @@ brake_scale(const struct t150_device *d, LONG v)
 	return (LONG)(out < min ? min : out);
 }
 
+/*
+ * A swapped pedal's value in the range of the place it goes to, which a game
+ * may have set apart from the other's. Its travel is counted down from the
+ * top as the brake's is, so released and fully pressed stay exact. Past
+ * either end, as an event from before a change of range can be, is that end.
+ */
+static LONG
+pedal_move(const struct t150_device *d, int from, int to, LONG v)
+{
+	LONGLONG down = (LONGLONG)d->range_max[from] - v;
+	LONGLONG have = (LONGLONG)d->range_max[from] - d->range_min[from];
+	LONGLONG want = (LONGLONG)d->range_max[to] - d->range_min[to];
+
+	/* A range of one value has no travel in it, and reads released. */
+	if (down <= 0 || have == 0)
+		return d->range_max[to];
+	if (down >= have)
+		return d->range_min[to];
+
+	/* Unsigned, for two ranges of 32 bits multiply into all 64. */
+	return (LONG)(d->range_max[to] -
+	    (LONGLONG)((ULONGLONG)down * (ULONGLONG)want / (ULONGLONG)have));
+}
+
 /* Mirror a value inside the range DirectInput reports for that axis. */
 static LONG
 pedal_flip(const struct t150_device *d, int axis, LONG v)
@@ -874,9 +898,10 @@ dev_GetDeviceState(IDirectInputDevice8W *self, DWORD len, LPVOID data)
 		if (!d->gas_found)
 			return hr;
 		if (d->pedal_swap) {
-			LONG tmp = *brake;
+			LONG tmp = pedal_move(d, PEDAL_BRAKE, PEDAL_GAS,
+			    *brake);
 
-			*brake = *gas;
+			*brake = pedal_move(d, PEDAL_GAS, PEDAL_BRAKE, *gas);
 			*gas = tmp;
 		}
 		if (d->pedal_invert) {
@@ -904,8 +929,8 @@ dev_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 	/*
 	 * Buffered events carry the offset the value belongs to, so the swap
 	 * here is a relabel, a change on one pedal reported as a change on
-	 * the other, and the inversion mirrors the value inside the
-	 * destination axis's range, matching what GetDeviceState returns.
+	 * the other and in its range, and the inversion mirrors the value
+	 * inside that same range, matching what GetDeviceState returns.
 	 *
 	 * The caller chose the element size and DirectInput accepts the DX3
 	 * one, four DWORDs with no uAppData, which is eight bytes shorter
@@ -933,10 +958,14 @@ dev_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 			if (!d->gas_found)
 				continue;
 			if (d->pedal_swap) {
-				axis = axis == PEDAL_BRAKE ? PEDAL_GAS :
+				int to = axis == PEDAL_BRAKE ? PEDAL_GAS :
 				    PEDAL_BRAKE;
-				*ofs = axis == PEDAL_BRAKE ? d->brake_ofs :
+
+				*val = (DWORD)pedal_move(d, axis, to,
+				    (LONG)*val);
+				*ofs = to == PEDAL_BRAKE ? d->brake_ofs :
 				    OFS_Z;
+				axis = to;
 			}
 			if (d->pedal_invert)
 				*val = (DWORD)pedal_flip(d, axis, (LONG)*val);

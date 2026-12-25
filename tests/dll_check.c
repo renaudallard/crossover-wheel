@@ -1067,6 +1067,69 @@ test_range_change(void)
 }
 
 /*
+ * Swapped pedals whose ranges differ: each is read in the range of the place
+ * it lands in. Worked out by hand, a released pedal being at the top.
+ */
+static void
+test_swapped_ranges(void)
+{
+	static const struct {
+		const char	*pedals;
+		const char	*percent;
+		LONG		 brake[3];	/* range, then what it reads */
+		LONG		 gas[3];
+		LONG		 at_gas;	/* what the game then reads */
+		LONG		 at_brake;
+	} t[] = {
+		/* A quarter and a half of the way down, then mirrored. */
+		{ "swap", "", { 0, 1000, 750 }, { 0, 200, 100 }, 150, 500 },
+		{ "swap", "50", { 0, 1000, 750 }, { 0, 200, 100 }, 100, 500 },
+		{ "full", "", { 0, 1000, 750 }, { 0, 200, 150 }, 50, 250 },
+		{ "swap", "", { -1000, 1000, 500 }, { 0, 200, 150 }, 150, 500 },
+		{ "full", "", { -1000, 1000, 500 }, { 0, 200, 150 }, 50, -500 },
+		/* Released and fully pressed, one of each. */
+		{ "swap", "", { 0, 1000, 1000 }, { 0, 200, 0 }, 200, 0 },
+		{ "swap", "", { 0, 1000, 0 }, { 0, 200, 200 }, 0, 1000 },
+		/* Past the ends, as an event from before a range change is. */
+		{ "swap", "", { 0, 1000, -5 }, { 0, 200, 300 }, 0, 1000 },
+		{ "swap", "", { 0, 1000, 1005 }, { 0, 200, -5 }, 200, 0 },
+		/* A range of one value has no travel in it, so released. */
+		{ "swap", "", { 0, 1000, 500 }, { 7, 7, 5 }, 7, 1000 },
+		/* The two widest that differ, a step from fully pressed. */
+		{ "swap", "", { LONG_MIN, LONG_MAX - 1, LONG_MIN + 1 },
+		    { LONG_MIN, LONG_MAX, LONG_MIN + 1 },
+		    LONG_MIN + 2, LONG_MIN + 1 }
+	};
+	const struct fake_wheel *w;
+	IDirectInputDevice8W *dev;
+	char name[96];
+	size_t i, j;
+
+	for (i = 0; i < FAKE_WHEELS; i++) {
+		w = &fake_wheels[i];
+		if (!(w->axes & AXIS(GAS)))
+			continue;
+		for (j = 0; j < sizeof(t) / sizeof(t[0]); j++) {
+			dev = wrap_fake(w, t[j].pedals, t[j].percent);
+			if (dev == NULL)
+				return;
+			set_range(dev, DIPH_BYOFFSET, w->brake, t[j].brake[0],
+			    t[j].brake[1]);
+			set_range(dev, DIPH_BYOFFSET, GAS, t[j].gas[0],
+			    t[j].gas[1]);
+			fake_state[w->brake / 4] = t[j].brake[2];
+			fake_state[GAS / 4] = t[j].gas[2];
+			(void)snprintf(name, sizeof(name),
+			    "%s, swapped ranges %lu", w->name,
+			    (unsigned long)j);
+			check_axis(dev, name, w->brake, GAS, t[j].at_gas);
+			check_axis(dev, name, GAS, w->brake, t[j].at_brake);
+			(void)IDirectInputDevice8_Release(dev);
+		}
+	}
+}
+
+/*
  * A game may read several events at once, in the short elements of DirectX 3,
  * and be told that some before them were lost. Each is corrected where it
  * lies, and nothing is written past the last.
@@ -1266,6 +1329,7 @@ main(int argc, char *argv[])
 	test_pedals();
 	test_brake();
 	test_range_change();
+	test_swapped_ranges();
 	test_events();
 	test_formats();
 	test_force_feedback_state();
