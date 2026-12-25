@@ -446,11 +446,12 @@ A37 and E9.
 **Does not work: force feedback, because the T150 brings no PID
 descriptor.** Wine's DirectInput sets `DIDC_FORCEFEEDBACK` only from a
 Physical Interface Device collection it finds in a descriptor, and the
-T150's declares none. This is precise, not general: a wheelbase that does
-carry a PID collection, a Simucube, gets native untranslated force feedback
-in CrossOver on macOS today through the hidraw path, which is why four of
-them are on CodeWeavers' allowlist (RESEARCH.md B12). The Fanatec entry on
-that list is a set of ClubSport pedals, which render nothing. The T150
+T150's declares none. This is precise, not general: by CrossOver's source, a
+wheelbase that does carry a PID collection should get native untranslated
+force feedback on macOS through the hidraw path, which CodeWeavers' allowlist
+already selects for four Simucube models (RESEARCH.md B12). No such wheelbase
+has been tested here. The Fanatec entry on that list is a set of ClubSport
+pedals, which render nothing. The T150
 gets no force feedback from that path, because the descriptor the path
 carries is the wheel's own, which has no PID collection (RESEARCH.md B1 and
 A40). On the SDL path it arrives without one as well: the SDL backend
@@ -1213,8 +1214,9 @@ overrides both the per-device `Hidraw` value under
 set, winebus also never starts its IOHID bus, so every device whose only copy
 would have come from that bus is missing from the bottle. A pad SDL enumerates
 as well stays, through SDL's copy instead, but loses what only the hidraw route
-gives it: for a wheelbase that carries its own PID collection that is native
-force feedback (RESEARCH.md B12), and the T150's own report descriptor, which
+gives it: for a wheelbase that carries its own PID collection that should be
+native force feedback, by the source and not yet tested on one (RESEARCH.md
+B12), and the T150's own report descriptor, which
 A37 measured all thirteen buttons through, arrives by that route too once the
 per-device value above is set or the `EnableHidraw` list names it; without
 either, the T150 takes SDL whatever hidraw is set to. `--keep-hidraw`, or

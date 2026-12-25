@@ -1,4 +1,4 @@
-.Dd December 13, 2026
+.Dd December 25, 2026
 .Dt CROSSOVER-WHEEL 7
 .Os
 .Sh NAME
@@ -45,9 +45,10 @@ RESEARCH.md A25 and B12.
 Force feedback itself is missing for a structural reason: the wheel's
 descriptor contains no Physical Interface Device collection, and Wine
 performs no force feedback translation of its own on macOS. A wheelbase
-that brings its own PID collection needs no translation and already works
-through CrossOver's hidraw path; the T150 brings none, which is the gap
-this project fills. RESEARCH.md B12.
+that brings its own PID collection needs no translation and, by CrossOver's
+source, should work through its hidraw path, which has not been tested here
+on one; the T150 brings none, which is the gap this project fills.
+RESEARCH.md B12.
 .Pp
 Rather than trying to present a force feedback device to macOS, which is
 blocked by restricted entitlements no free path can obtain,
