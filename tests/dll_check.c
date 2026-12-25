@@ -665,16 +665,42 @@ test_load(const char *path)
 }
 
 /*
- * A wheel under the wrapper, for the pedal corrections: which offsets have
- * an axis, what each reads and in which range, and the buffered events.
+ * A wheel under the wrapper, for the pedal corrections: which axes it has,
+ * each known by the offset it has in a stock format, what each reads and in
+ * which range, and the buffered events. Where each one really goes is for the
+ * game's data format to say, matched the way DirectInput does it.
  */
 static DWORD fake_axes;		/* a bit for each offset that has an axis */
+static DWORD fake_place[8];	/* where the game's format puts each */
 static LONG fake_state[8];	/* what each axis reads, by offset over four */
 static LONG fake_min[8], fake_max[8];
 static DWORD fake_events;	/* a bit for each offset that has an event */
 static HRESULT fake_answer;	/* what reading the events returns */
 static DWORD fake_size;		/* of the game's data format */
+static const DIDATAFORMAT *fake_format;	/* the last one it was given */
+static const DIDATAFORMAT *fake_game;	/* the one the game is setting */
 static IDirectInputDevice8W *fake_reader;	/* read during a range change */
+
+#define AXIS(ofs)	(1u << (ofs))
+#define NOWHERE		0xffffffffu
+
+static const GUID * const stock_names[8] = {
+	&GUID_XAxis, &GUID_YAxis, &GUID_ZAxis, &GUID_RxAxis, &GUID_RyAxis,
+	&GUID_RzAxis, &GUID_Slider, &GUID_Slider
+};
+
+/* The axis the game's format has at an offset, or 8 for none. */
+static DWORD
+fake_at(DWORD ofs)
+{
+	DWORD i;
+
+	for (i = 0; i < 8; i++)
+		if (fake_place[i] == ofs)
+			break;
+
+	return i;
+}
 
 static ULONG WINAPI
 fake_Release(IDirectInputDevice8W *self)
@@ -689,13 +715,13 @@ fake_GetProperty(IDirectInputDevice8W *self, REFGUID prop,
     LPDIPROPHEADER hdr)
 {
 	DIPROPRANGE *r = (DIPROPRANGE *)hdr;
+	DWORD i = fake_at(hdr->dwObj);
 
 	(void)self;
-	if (prop != DIPROP_RANGE || hdr->dwHow != DIPH_BYOFFSET ||
-	    hdr->dwObj >= 32 || !(fake_axes & (1u << hdr->dwObj)))
+	if (prop != DIPROP_RANGE || hdr->dwHow != DIPH_BYOFFSET || i == 8)
 		return DIERR_OBJECTNOTFOUND;
-	r->lMin = fake_min[hdr->dwObj / 4];
-	r->lMax = fake_max[hdr->dwObj / 4];
+	r->lMin = fake_min[i];
+	r->lMax = fake_max[i];
 
 	return DI_OK;
 }
@@ -719,7 +745,7 @@ fake_SetProperty(IDirectInputDevice8W *self, REFGUID prop,
 		(void)IDirectInputDevice8_GetDeviceState(fake_reader,
 		    sizeof(js), &js);
 	for (i = 0; i < 8; i++)
-		if (hdr->dwHow == DIPH_DEVICE || hdr->dwObj == i * 4) {
+		if (hdr->dwHow == DIPH_DEVICE || hdr->dwObj == fake_place[i]) {
 			fake_min[i] = r->lMin;
 			fake_max[i] = r->lMax;
 		}
@@ -727,11 +753,119 @@ fake_SetProperty(IDirectInputDevice8W *self, REFGUID prop,
 	return DI_OK;
 }
 
+/*
+ * The name of an axis is all the wrapper may change in a game's data format:
+ * not the name of anything else, and not where or what anything is.
+ */
+static void
+check_passed_on(const DIDATAFORMAT *df, const DIDATAFORMAT *game)
+{
+	const DIOBJECTDATAFORMAT *a, *b;
+	DWORD i, j;
+
+	if (df->dwSize != game->dwSize || df->dwObjSize != game->dwObjSize ||
+	    df->dwFlags != game->dwFlags ||
+	    df->dwDataSize != game->dwDataSize ||
+	    df->dwNumObjs != game->dwNumObjs) {
+		fail("a data format was passed on in another shape");
+		return;
+	}
+	for (i = 0; i < df->dwNumObjs; i++) {
+		a = &df->rgodf[i];
+		b = &game->rgodf[i];
+		for (j = 0; j < 8; j++)
+			if (b->pguid != NULL &&
+			    IsEqualGUID(b->pguid, stock_names[j]))
+				break;
+		if (a->dwOfs != b->dwOfs || a->dwType != b->dwType ||
+		    a->dwFlags != b->dwFlags ||
+		    (j == 8 && a->pguid != b->pguid))
+			fail("more than an axis name changed in a format");
+	}
+}
+
 static HRESULT WINAPI
 fake_SetDataFormat(IDirectInputDevice8W *self, LPCDIDATAFORMAT df)
 {
+	const DIOBJECTDATAFORMAT *o;
+	DWORD i, j;
+
 	(void)self;
+	fake_format = df;
+	if (df == NULL)
+		return E_POINTER;
+	if (fake_game != NULL)
+		check_passed_on(df, fake_game);
+	if (df->dwSize != sizeof(*df) || df->dwObjSize != sizeof(*o) ||
+	    (df->rgodf == NULL && df->dwNumObjs != 0))
+		return DIERR_INVALIDPARAM;
+	for (i = 0; i < 8; i++)
+		fake_place[i] = NOWHERE;
+	for (j = 0; j < df->dwNumObjs; j++) {
+		o = &df->rgodf[j];
+		for (i = 0; i < 8; i++)
+			if ((fake_axes & AXIS(i * 4)) &&
+			    fake_place[i] == NOWHERE &&
+			    (o->dwType & DIDFT_AXIS) != 0 &&
+			    (o->pguid == NULL ||
+			    IsEqualGUID(o->pguid, stock_names[i])) &&
+			    (DIDFT_GETINSTANCE(o->dwType) == 0xffff ||
+			    DIDFT_GETINSTANCE(o->dwType) == i))
+				break;
+		if (i < 8)
+			fake_place[i] = o->dwOfs;
+		else if (!(o->dwType & DIDFT_OPTIONAL))
+			return DIERR_INVALIDPARAM;
+	}
 	fake_size = df->dwDataSize;
+
+	return DI_OK;
+}
+
+/* One of its axes as DirectInput describes it, in the A or the W form. */
+static void
+fake_object(DIDEVICEOBJECTINSTANCEW *o, DWORD size, DWORD i)
+{
+	memset(o, 0, size);
+	o->dwSize = size;
+	o->guidType = *stock_names[i];
+	o->dwOfs = i * 4;
+	o->dwType = DIDFT_ABSAXIS | DIDFT_MAKEINSTANCE(i);
+}
+
+static DWORD fake_object_size = sizeof(DIDEVICEOBJECTINSTANCEW);
+
+static HRESULT WINAPI
+fake_EnumObjects(IDirectInputDevice8W *self,
+    LPDIENUMDEVICEOBJECTSCALLBACKW cb, LPVOID ref, DWORD flags)
+{
+	DIDEVICEOBJECTINSTANCEW o;
+	DWORD i;
+
+	(void)self;
+	if (flags != DIDFT_ALL && !(flags & DIDFT_AXIS))
+		return DI_OK;
+	for (i = 0; i < 8; i++) {
+		if (!(fake_axes & AXIS(i * 4)))
+			continue;
+		fake_object(&o, fake_object_size, i);
+		if (cb(&o, ref) != DIENUM_CONTINUE)
+			break;
+	}
+
+	return DI_OK;
+}
+
+static HRESULT WINAPI
+fake_GetObjectInfo(IDirectInputDevice8W *self, LPDIDEVICEOBJECTINSTANCEW o,
+    DWORD obj, DWORD how)
+{
+	DWORD i = fake_at(obj);
+
+	(void)self;
+	if (how != DIPH_BYOFFSET || i == 8)
+		return DIERR_OBJECTNOTFOUND;
+	fake_object(o, o->dwSize, i);
 
 	return DI_OK;
 }
@@ -740,13 +874,13 @@ static HRESULT WINAPI
 fake_GetDeviceState(IDirectInputDevice8W *self, DWORD len, LPVOID data)
 {
 	LONG *axis = data;
-	DWORD ofs;
+	DWORD i;
 
 	(void)self;
 	memset(data, 0, len);
-	for (ofs = 0; ofs < 32; ofs += 4)
-		if (fake_axes & (1u << ofs))
-			axis[ofs / 4] = fake_state[ofs / 4];
+	for (i = 0; i < 8; i++)
+		if (fake_place[i] != NOWHERE)
+			axis[fake_place[i] / 4] = fake_state[i];
 
 	return DI_OK;
 }
@@ -755,16 +889,16 @@ static HRESULT WINAPI
 fake_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
     LPDIDEVICEOBJECTDATA data, LPDWORD inout, DWORD flags)
 {
-	DWORD ofs, n = 0;
+	DWORD i, n = 0;
 
 	(void)self;
 	(void)flags;
-	for (ofs = 0; ofs < 32 && n < *inout; ofs += 4)
-		if (fake_events & (1u << ofs)) {
+	for (i = 0; i < 8 && n < *inout; i++)
+		if ((fake_events & AXIS(i * 4)) && fake_place[i] != NOWHERE) {
 			DWORD *ev = (DWORD *)((char *)data + n++ * len);
 
-			ev[0] = ofs;
-			ev[1] = (DWORD)fake_state[ofs / 4];
+			ev[0] = fake_place[i];
+			ev[1] = (DWORD)fake_state[i];
 		}
 	*inout = n;
 
@@ -773,6 +907,8 @@ fake_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 
 static IDirectInputDevice8WVtbl fake_vtbl = {
 	.Release = fake_Release,
+	.EnumObjects = fake_EnumObjects,
+	.GetObjectInfo = fake_GetObjectInfo,
 	.GetProperty = fake_GetProperty,
 	.SetProperty = fake_SetProperty,
 	.SetDataFormat = fake_SetDataFormat,
@@ -786,7 +922,6 @@ static IDirectInputDevice8WVtbl fake_vtbl = {
  * on Rx or Rz, by the route in. The accelerator is Z on all of them but a T150
  * straight from HID, which has it on Rz, where the proxy does not look.
  */
-#define AXIS(ofs)	(1u << (ofs))
 #define XYZ		(AXIS(0) | AXIS(4) | AXIS(8))
 #define GAS		8
 
@@ -811,15 +946,54 @@ static const struct fake_wheel {
 #define FAKE_WHEELS	(sizeof(fake_wheels) / sizeof(fake_wheels[0]))
 
 /* What a game does to the wrapper: say its data format, and set a range. */
-static void
-set_format(IDirectInputDevice8W *dev, DWORD size)
+static HRESULT
+say_format(IDirectInputDevice8W *dev, DWORD size, DIOBJECTDATAFORMAT *obj,
+    DWORD n)
 {
 	DIDATAFORMAT df;
+	HRESULT hr;
 
 	memset(&df, 0, sizeof(df));
 	df.dwSize = sizeof(df);
+	df.dwObjSize = sizeof(*obj);
+	df.dwFlags = DIDF_ABSAXIS;
 	df.dwDataSize = size;
-	(void)IDirectInputDevice8_SetDataFormat(dev, &df);
+	df.dwNumObjs = n;
+	df.rgodf = obj;
+	fake_game = &df;
+	hr = IDirectInputDevice8_SetDataFormat(dev, &df);
+	fake_game = NULL;
+
+	return hr;
+}
+
+/*
+ * The axes of a stock format, whatever the size, one of its buttons, which it
+ * asks for without a name, and its first hat.
+ */
+static void
+set_format(IDirectInputDevice8W *dev, DWORD size)
+{
+	DIOBJECTDATAFORMAT obj[10];
+	DWORD i;
+
+	for (i = 0; i < 8; i++) {
+		obj[i].pguid = stock_names[i];
+		obj[i].dwOfs = i * 4;
+		obj[i].dwType = DIDFT_OPTIONAL | DIDFT_AXIS |
+		    DIDFT_ANYINSTANCE;
+		obj[i].dwFlags = DIDOI_ASPECTPOSITION;
+	}
+	obj[8].pguid = NULL;
+	obj[8].dwOfs = DIJOFS_BUTTON(0);
+	obj[8].dwType = DIDFT_OPTIONAL | DIDFT_BUTTON | DIDFT_ANYINSTANCE;
+	obj[8].dwFlags = 0;
+	obj[9].pguid = &GUID_POV;
+	obj[9].dwOfs = DIJOFS_POV(0);
+	obj[9].dwType = DIDFT_OPTIONAL | DIDFT_POV | DIDFT_ANYINSTANCE;
+	obj[9].dwFlags = 0;
+	if (say_format(dev, size, obj, 10) != DI_OK)
+		fail("a stock data format was refused");
 }
 
 static void
@@ -1202,6 +1376,356 @@ test_formats(void)
 }
 
 /*
+ * Where the pedals of each of those wheels are in a bottle, and where Windows
+ * has them: the brake, the accelerator and the third pedal.
+ */
+static const struct {
+	DWORD	 here[3];
+	DWORD	 there[3];
+} layouts[FAKE_WHEELS] = {
+	{ { 4, 8, 12 }, { 4, 20, 24 } },
+	{ { 4, 20, 24 }, { 4, 20, 24 } },
+	{ { 12, 8, 4 }, { 20, 4, 24 } },
+	{ { 20, 8, 4 }, { 20, 4, 24 } },
+	{ { 12, 8, 4 }, { 20, 4, 24 } },
+	{ { 20, 8, 4 }, { 20, 4, 24 } }
+};
+
+/* What the wrapper lists: the axis under each name, and how many in all. */
+struct listing {
+	DWORD	 type[8];	/* its dwType, by the name's place */
+	DWORD	 n;
+	DWORD	 size;
+};
+
+static BOOL CALLBACK
+note_listed(LPCDIDEVICEOBJECTINSTANCEW o, LPVOID ref)
+{
+	struct listing *l = ref;
+	DWORD i;
+
+	for (i = 0; i < 7; i++)
+		if (IsEqualGUID(&o->guidType, stock_names[i]))
+			l->type[i] = o->dwType;
+	l->n++;
+	l->size = o->dwSize;
+
+	return DIENUM_CONTINUE;
+}
+
+/*
+ * The names a game is given for the axes, listed and asked for one by one,
+ * each with the number its axis has in the bottle, for that is what a game
+ * hands back. The steering is always X and the only one that takes a force.
+ */
+static void
+check_names(IDirectInputDevice8W *dev, const char *what, size_t wheel,
+    int windows)
+{
+	const DWORD *here = layouts[wheel].here;
+	const DWORD *name = windows ? layouts[wheel].there : here;
+	DWORD want[8] = { 0 }, i;
+	DIDEVICEOBJECTINSTANCEW o;
+	struct listing l;
+	char say[160];
+	HRESULT hr;
+
+	want[0] = DIDFT_ABSAXIS | DIDFT_FFACTUATOR | DIDFT_MAKEINSTANCE(0);
+	for (i = 0; i < 3; i++)
+		want[name[i] / 4] = DIDFT_ABSAXIS |
+		    DIDFT_MAKEINSTANCE(here[i] / 4);
+
+	memset(&l, 0, sizeof(l));
+	(void)IDirectInputDevice8_EnumObjects(dev, note_listed, &l,
+	    DIDFT_AXIS);
+	(void)snprintf(say, sizeof(say), "%s, how many axes are listed", what);
+	check_u32(say, l.n, 4);
+	(void)snprintf(say, sizeof(say), "%s, the size of what is listed",
+	    what);
+	check_u32(say, l.size, fake_object_size);
+	for (i = 0; i < 7; i++) {
+		(void)snprintf(say, sizeof(say), "%s, listed under name %lu",
+		    what, (unsigned long)i);
+		check_u32(say, l.type[i], want[i]);
+
+		memset(&o, 0, sizeof(o));
+		o.dwSize = fake_object_size;
+		hr = IDirectInputDevice8_GetObjectInfo(dev, &o, i * 4,
+		    DIPH_BYOFFSET);
+		(void)snprintf(say, sizeof(say), "%s, asked for at %lu", what,
+		    (unsigned long)i * 4);
+		check_u32(say, hr == DI_OK ? o.dwType : 0, want[i]);
+		if (hr == DI_OK && !IsEqualGUID(&o.guidType, stock_names[i]))
+			fail(say);
+	}
+
+	memset(&l, 0, sizeof(l));
+	(void)IDirectInputDevice8_EnumObjects(dev, note_listed, &l,
+	    DIDFT_FFACTUATOR);
+	(void)snprintf(say, sizeof(say), "%s, the axes that take a force",
+	    what);
+	check_u32(say, l.n, 1);
+	check_u32(say, l.type[0], want[0]);
+}
+
+/* Nothing but the wheel's own axes in the state, at the places they have. */
+static void
+check_empty(IDirectInputDevice8W *dev, const char *what, const DWORD *used,
+    size_t n)
+{
+	DIJOYSTATE2 js;
+	char say[160];
+	DWORD i;
+	size_t j;
+
+	(void)IDirectInputDevice8_GetDeviceState(dev, fake_size, &js);
+	for (i = 0; i < 8; i++) {
+		for (j = 0; j < n && used[j] != i * 4; j++)
+			;
+		if (j < n)
+			continue;
+		(void)snprintf(say, sizeof(say), "%s, nothing at %lu", what,
+		    (unsigned long)i * 4);
+		check_i32(say, ((LONG *)&js)[i], 0);
+	}
+}
+
+/* The four axes of a wheel where Windows has them, each with its value. */
+static void
+check_layout(IDirectInputDevice8W *dev, const char *what, size_t wheel)
+{
+	const DWORD *here = layouts[wheel].here;
+	const DWORD *there = layouts[wheel].there;
+	const DWORD used[] = { 0, there[0], there[1], there[2] };
+	int k;
+
+	check_axis(dev, what, 0, 0, fake_state[0]);
+	for (k = 0; k < 3; k++)
+		check_axis(dev, what, here[k], there[k],
+		    fake_state[here[k] / 4]);
+	check_empty(dev, what, used, 4);
+}
+
+/*
+ * The Windows layout: every pedal of every wheel where a game's own profile
+ * looks for it, in the state, in the events and for a range set by offset,
+ * in the stock formats and in one that only shares their offsets. The brake
+ * can still be full early, in its new place.
+ */
+static void
+test_windows_layout(void)
+{
+	static const DWORD sizes[] = { sizeof(DIJOYSTATE2),
+	    sizeof(DIJOYSTATE), 64 };
+	const DWORD *here, *there;
+	IDirectInputDevice8W *dev;
+	char name[96];
+	size_t i, wheel;
+	int k;
+
+	for (wheel = 0; wheel < FAKE_WHEELS; wheel++) {
+		here = layouts[wheel].here;
+		there = layouts[wheel].there;
+		for (i = 0; i < 8; i++)
+			fake_state[i] = 100 + (LONG)i * 10;
+
+		dev = wrap_fake(&fake_wheels[wheel], "windows", "");
+		if (dev == NULL)
+			return;
+		for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+			(void)snprintf(name, sizeof(name),
+			    "%s, Windows layout, %lu bytes",
+			    fake_wheels[wheel].name, (unsigned long)sizes[i]);
+			set_format(dev, sizes[i]);
+			check_layout(dev, name, wheel);
+			check_names(dev, name, wheel, 1);
+			fake_object_size = sizeof(DIDEVICEOBJECTINSTANCEA);
+			check_names(dev, name, wheel, 1);
+			fake_object_size = sizeof(DIDEVICEOBJECTINSTANCEW);
+		}
+
+		/* A range set where the game has a pedal is that pedal's. */
+		for (k = 0; k < 3; k++) {
+			set_range(dev, DIPH_BYOFFSET, there[k], 0, 200 + k);
+			check_i32("a range set in the Windows layout",
+			    fake_max[here[k] / 4], 200 + k);
+		}
+		check_i32("the steering's range beside it", fake_max[0], 1000);
+		(void)IDirectInputDevice8_Release(dev);
+
+		dev = wrap_fake(&fake_wheels[wheel], "windows", "50");
+		if (dev == NULL)
+			return;
+		(void)snprintf(name, sizeof(name),
+		    "%s, Windows layout, brake \"50\"",
+		    fake_wheels[wheel].name);
+		fake_state[here[0] / 4] = 750;
+		check_axis(dev, name, here[0], there[0], 500);
+		for (k = 1; k < 3; k++)
+			check_axis(dev, name, here[k], there[k],
+			    fake_state[here[k] / 4]);
+		set_range(dev, DIPH_BYOFFSET, there[0], 0, 200);
+		fake_state[here[0] / 4] = 150;
+		check_axis(dev, name, here[0], there[0], 100);
+		(void)IDirectInputDevice8_Release(dev);
+	}
+}
+
+/*
+ * The Windows layout in a game's own data format: one with offsets of its
+ * own, and one made of what the wheel is listed as having. The two names these
+ * wheels do not have on Windows come first in the one, so that neither can
+ * take a pedal from the name it belongs under.
+ */
+static void
+test_windows_own_format(void)
+{
+	static const DWORD own_name[] = { 8, 12, 24, 20, 4, 0 };
+	static const DWORD own_ofs[] = { 16, 20, 0, 4, 8, 12 };
+	DIOBJECTDATAFORMAT obj[8];
+	IDirectInputDevice8W *dev;
+	const DWORD *here, *there;
+	DWORD used[4], i, n;
+	struct listing l;
+	char name[96];
+	size_t wheel;
+	int k;
+
+	memset(obj, 0, sizeof(obj));
+	for (i = 0; i < 8; i++)
+		fake_state[i] = 100 + (LONG)i * 10;
+
+	for (wheel = 0; wheel < FAKE_WHEELS; wheel++) {
+		here = layouts[wheel].here;
+		there = layouts[wheel].there;
+		dev = wrap_fake(&fake_wheels[wheel], "windows", "");
+		if (dev == NULL)
+			return;
+
+		(void)snprintf(name, sizeof(name),
+		    "%s, Windows layout, a format of the game's own",
+		    fake_wheels[wheel].name);
+		for (i = 0; i < 6; i++) {
+			obj[i].pguid = stock_names[own_name[i] / 4];
+			obj[i].dwOfs = own_ofs[i];
+			obj[i].dwType = DIDFT_OPTIONAL | DIDFT_AXIS |
+			    DIDFT_ANYINSTANCE;
+		}
+		if (say_format(dev, 40, obj, 6) != DI_OK)
+			fail(name);
+		for (i = 0; i < 6; i++)
+			for (k = 0; k < 3; k++)
+				if (own_name[i] == there[k]) {
+					check_axis(dev, name, here[k],
+					    own_ofs[i],
+					    fake_state[here[k] / 4]);
+					used[k] = own_ofs[i];
+				}
+		check_axis(dev, name, 0, 12, fake_state[0]);
+		used[3] = 12;
+		check_empty(dev, name, used, 4);
+		if (obj[0].pguid != stock_names[2])
+			fail("the game's own data format was written to");
+
+		memset(&l, 0, sizeof(l));
+		(void)IDirectInputDevice8_EnumObjects(dev, note_listed, &l,
+		    DIDFT_AXIS);
+		for (i = n = 0; i < 7; i++)
+			if (l.type[i] != 0) {
+				obj[n].pguid = stock_names[i];
+				obj[n].dwOfs = i * 4;
+				obj[n++].dwType = l.type[i] &
+				    ~(DWORD)DIDFT_FFACTUATOR;
+			}
+		(void)snprintf(name, sizeof(name),
+		    "%s, Windows layout, a format of what is listed",
+		    fake_wheels[wheel].name);
+		if (say_format(dev, 40, obj, n) != DI_OK)
+			fail(name);
+		check_layout(dev, name, wheel);
+
+		/* None of them has a Z on Windows, so to need one fails. */
+		obj[0].pguid = &GUID_ZAxis;
+		obj[0].dwType = DIDFT_AXIS | DIDFT_ANYINSTANCE;
+		check_u32("a format that has to have a Z",
+		    (uint32_t)say_format(dev, 40, obj, 1),
+		    (uint32_t)DIERR_INVALIDPARAM);
+		(void)IDirectInputDevice8_Release(dev);
+	}
+}
+
+/* Without the layout the names are the bottle's, whatever else is set. */
+static void
+test_names_left_alone(void)
+{
+	static const char * const words[] = { "", "swap", "invert", "full" };
+	IDirectInputDevice8W *dev;
+	char name[96];
+	size_t i, wheel;
+
+	for (wheel = 0; wheel < FAKE_WHEELS; wheel++)
+		for (i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+			dev = wrap_fake(&fake_wheels[wheel], words[i], "");
+			if (dev == NULL)
+				return;
+			(void)snprintf(name, sizeof(name),
+			    "%s, pedals \"%s\"", fake_wheels[wheel].name,
+			    words[i]);
+			check_names(dev, name, wheel, 0);
+			(void)IDirectInputDevice8_Release(dev);
+		}
+}
+
+/*
+ * A data format DirectInput refuses is still for it to refuse, so it gets the
+ * game's own and nothing reads what that claims to hold.
+ */
+static void
+test_bad_formats(void)
+{
+	static const struct {
+		const char	*what;
+		DWORD		 size, obj_size, n;
+		int		 objects;
+		HRESULT		 want;
+	} t[] = {
+		{ "a short data format", sizeof(DIDATAFORMAT) - 4,
+		    sizeof(DIOBJECTDATAFORMAT), 1, 1, DIERR_INVALIDPARAM },
+		{ "a data format of short objects", sizeof(DIDATAFORMAT),
+		    sizeof(DIOBJECTDATAFORMAT) - 4, 1, 1, DIERR_INVALIDPARAM },
+		{ "a data format whose objects are missing",
+		    sizeof(DIDATAFORMAT), sizeof(DIOBJECTDATAFORMAT), 1, 0,
+		    DIERR_INVALIDPARAM },
+		{ "a data format of nothing", sizeof(DIDATAFORMAT),
+		    sizeof(DIOBJECTDATAFORMAT), 0, 1, DI_OK }
+	};
+	DIOBJECTDATAFORMAT x = { &GUID_XAxis, 0, DIDFT_AXIS |
+	    DIDFT_ANYINSTANCE, 0 };
+	IDirectInputDevice8W *dev;
+	DIDATAFORMAT df;
+	size_t i;
+
+	if ((dev = wrap_fake(&fake_wheels[2], "windows", "")) == NULL)
+		return;
+	check_u32("no data format",
+	    (uint32_t)IDirectInputDevice8_SetDataFormat(dev, NULL),
+	    (uint32_t)E_POINTER);
+	for (i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		memset(&df, 0, sizeof(df));
+		df.dwSize = t[i].size;
+		df.dwObjSize = t[i].obj_size;
+		df.dwNumObjs = t[i].n;
+		df.rgodf = t[i].objects ? &x : NULL;
+		check_u32(t[i].what,
+		    (uint32_t)IDirectInputDevice8_SetDataFormat(dev, &df),
+		    (uint32_t)t[i].want);
+		if (fake_format != &df)
+			fail(t[i].what);
+	}
+	(void)IDirectInputDevice8_Release(dev);
+}
+
+/*
  * The device level status is a table of rules rather than two constants.
  *
  * DIGFFS_EMPTY says the device holds no effects and was set on every answer,
@@ -1274,6 +1798,7 @@ test_setting_beside_the_endpoint(void)
 {
 	char dir[MAX_PATH], ep[MAX_PATH], pedals[MAX_PATH], v[8];
 	char brake[MAX_PATH];
+	IDirectInputDevice8W *dev;
 	DWORD n = GetTempPathA(sizeof(dir), dir);
 
 	if (n == 0 || n >= sizeof(dir) ||
@@ -1303,7 +1828,21 @@ test_setting_beside_the_endpoint(void)
 	    strlen(v) >= sizeof(v))
 		fail("a long setting overran its buffer");
 
-	/* The wrapper takes one from there, and a bottle's own over it. */
+	/* The wrapper takes one from there, whole, and only a whole one. */
+	fake_state[GAS / 4] = 640;
+	write_file(pedals, "windows\r\n");
+	if ((dev = wrap_fake(&fake_wheels[2], NULL, "")) != NULL) {
+		check_axis(dev, "the menu's Windows layout", GAS, 4, 640);
+		(void)IDirectInputDevice8_Release(dev);
+	}
+	write_file(pedals, "windowsandmore\n");
+	if ((dev = wrap_fake(&fake_wheels[2], NULL, "")) != NULL) {
+		check_axis(dev, "a word that only starts like it", GAS, GAS,
+		    640);
+		(void)IDirectInputDevice8_Release(dev);
+	}
+
+	/* And a bottle's own over it. */
 	write_file(brake, "50\r\n");
 	check_brake(&fake_wheels[2], "", NULL, 750, 500);
 	check_brake(&fake_wheels[2], "", "80", 800, 750);
@@ -1332,6 +1871,10 @@ main(int argc, char *argv[])
 	test_swapped_ranges();
 	test_events();
 	test_formats();
+	test_windows_layout();
+	test_windows_own_format();
+	test_names_left_alone();
+	test_bad_formats();
 	test_force_feedback_state();
 	test_setting_beside_the_endpoint();
 

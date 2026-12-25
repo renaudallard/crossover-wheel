@@ -329,9 +329,13 @@ Pedals and Brake applied by the daemon rather than kept by the wheel:
   damper, each from 100% down to off. Friction and inertia go with the
   damper, which is what both wheels render for them. Like Strength, they
   scale what the game asks for.
-- **Pedals** swaps or inverts the accelerator and the brake for a game that
-  assumes the common layout and cannot rebind them; most games are better
-  left at *As the wheel reports them*. See the proxy's environment below.
+- **Pedals**: *Windows layout* puts each pedal on the axis it has on Windows,
+  for a game that comes with its own profile for the wheel. *Swapped* and
+  *Inverted* act on the accelerator and the brake, for a game that assumes the
+  common layout and cannot rebind them. A game that has you press the pedals
+  to bind them is better left at *As the wheel reports them*. The choice is
+  for every game, and pedals bound under one are wrong under another. See the
+  proxy's environment below.
 - **Brake** gives full braking at 90%, 80%, 70% or 60% of the pedal's travel,
   for a brake that is heavy to push all the way. A game with a brake
   saturation setting of its own does the same, so use one of the two.
@@ -1299,10 +1303,26 @@ assumes the convention and cannot rebind. The proxy logs its version and
 these settings when it wraps the wheel.
 
 On a G923 or a G29 the same words act on the accelerator and the brake and
-leave the clutch alone. None of them gives a game's own profile for these
-wheels the layout it has on Windows, so bind the pedals by pressing them.
-Both are worked out from the wheels' descriptors and have not been tried on
-either ([`docs/RESEARCH.md`](docs/RESEARCH.md) G17).
+leave the clutch alone. That is worked out from the wheels' descriptors and
+has not been tried on either ([`docs/RESEARCH.md`](docs/RESEARCH.md) G17).
+
+`windows` is for a game that comes with its own profile for the wheel and
+looks for the pedals where Windows has them:
+
+| | accelerator | brake | clutch |
+|---|---|---|---|
+| G923, G29 | Y | Rz | first slider |
+| T150 | Rz | Y | first slider |
+
+A bottle has most of them on other axes, so without it such a profile for a
+G923 or a G29 finds the clutch where it looks for the accelerator. It holds
+for every game that shares the setting: one whose pedals were bound before can
+look for the accelerator on an axis that is gone, which reads as pressed or
+half pressed, until they are bound again. The G29's layout is the one games
+ship for it, and the G923's is taken to be the same. The T150's is the least
+certain: the one usable source found for it has the accelerator and the clutch
+the other way round. No wheel has been tried with it
+([`docs/RESEARCH.md`](docs/RESEARCH.md) G19).
 
 `T150_BRAKE` ends the brake's travel early: at `70` the game reads full
 braking at 70% of it, and in proportion before that. It takes a whole number
@@ -1318,8 +1338,9 @@ is written into a bottle. A bottle whose own settings name `T150_PEDALS` or
 they take effect from the next game started with the daemon running; without
 it the proxy leaves the wheel alone. A bottle's proxy from before a row
 ignores it until *Update the install in* has brought that bottle up to date.
-Neither reaches a game that reads the wheel in a data format of its own, and
-the proxy's log says so when one does.
+A game that reads the wheel in a data format of its own gets the Windows
+layout, but not the other corrections or *Brake*, and the proxy's log says so
+when one does.
 
 **Check the install without a game:**
 

@@ -1208,8 +1208,9 @@ static const struct {
 	} rows[PROXY_ROWS];
 } proxySettings[] = {
 	[PROXY_PEDALS] = { @"pedals",
-	    @"For a game that cannot rebind them; from the next game", {
+	    @"For a game that gets them wrong; from the next game", {
 		{ nil, @"As the wheel reports them" },
+		{ @"windows", @"Windows layout" },
 		{ @"swap", @"Swapped" },
 		{ @"invert", @"Inverted" },
 		{ @"full", @"Swapped and inverted" }

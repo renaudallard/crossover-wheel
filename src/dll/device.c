@@ -16,9 +16,13 @@
  * for a game that assumes the convention and cannot rebind: swap for the
  * labels, invert for the rest position, full for both. A37 is the
  * measurement of what is actually wrong with the descriptor. On a G923 or a
- * G29 the words act on the accelerator and the brake and leave the clutch
+ * G29 these three act on the accelerator and the brake and leave the clutch
  * alone; the mescon driver's wiki reports a G923 also rests a released pedal
  * at logical maximum, and none of it was measured on either. RESEARCH.md G17.
+ *
+ * The fourth word, windows, is for a game with a profile of its own for the
+ * wheel. It moves no value: every axis, the clutch's too, goes by the name it
+ * has on Windows. RESEARCH.md G19.
  *
  * T150_BRAKE is opt-in too, for a person rather than for a game: it makes the
  * brake read fully pressed before the end of its travel, for a pedal that is
@@ -230,8 +234,10 @@ from_iface(IDirectInputDevice8W *p)
  * on Z where games expect the opposite. The inversion corrects the rest
  * position: the firmware reports a released pedal at logical max, so a game
  * reads the throttle as held open and the car drives itself, which test
- * 20's video shows happening. Together they present a T150's pedals the way
- * its vendor's driver does on Windows.
+ * 20's video shows happening.
+ *
+ * On Windows these wheels do neither. What they do there is the Windows
+ * layout further down, which goes by the names of the axes instead.
  */
 /*
  * Where a T150's pedals sit in the state struct, which is not where the
@@ -459,10 +465,47 @@ dev_GetCapabilities(IDirectInputDevice8W *self, LPDIDEVCAPS caps)
  * both and the name that follows them is copied verbatim.
  */
 struct enum_objects {
+	const struct t150_device	*d;
 	LPDIENUMDEVICEOBJECTSCALLBACKW	 cb;
 	void				*ref;
 	int				 only_ff;
 };
+
+/*
+ * The name one of the wheel's axes has on Windows, given the one it has in a
+ * bottle, or that same one where they agree or the layout is not asked for.
+ *
+ * A game that comes with a profile for the wheel looks for the pedals where
+ * Windows has them. For a G923 and a G29 that is the accelerator on Y, the
+ * brake on Rz and the clutch on the first slider, where Logitech's driver
+ * puts them, and for a T150 the places in its own descriptor: the brake on
+ * Y, the accelerator on Rz and a third pedal on the slider. In a bottle SDL
+ * hands the axes over in order and Wine names them X, Y, Z and Rx. Straight
+ * from HID they keep the descriptor's names, so there a T150 has nothing to
+ * change and the other two have their brake on Rz already. RESEARCH.md G19.
+ */
+static const GUID *
+windows_name(const struct t150_device *d, const GUID *axis)
+{
+	if (!d->windows)
+		return axis;
+
+	if (is_t150(&d->product)) {
+		if (IsEqualGUID(axis, &GUID_ZAxis))
+			return &GUID_RzAxis;
+		if (IsEqualGUID(axis, &GUID_RxAxis))
+			return &GUID_Slider;
+	} else {
+		if (IsEqualGUID(axis, &GUID_YAxis))
+			return &GUID_Slider;
+		if (IsEqualGUID(axis, &GUID_ZAxis))
+			return &GUID_YAxis;
+		if (IsEqualGUID(axis, &GUID_RxAxis))
+			return &GUID_RzAxis;
+	}
+
+	return axis;
+}
 
 static int
 is_wheel_axis(const DIDEVICEOBJECTINSTANCEW *o)
@@ -481,13 +524,18 @@ static BOOL CALLBACK
 enum_objects_thunk(LPCDIDEVICEOBJECTINSTANCEW o, LPVOID ref)
 {
 	struct enum_objects *c = ref;
+	const GUID *name = windows_name(c->d, &o->guidType);
+	int wheel = is_wheel_axis(o);
 	DIDEVICEOBJECTINSTANCEW tmp;
 
-	if (!is_wheel_axis(o))
-		return c->only_ff ? DIENUM_CONTINUE : c->cb(o, c->ref);
+	if (!wheel && c->only_ff)
+		return DIENUM_CONTINUE;
 
-	/* Anything larger than this build knows about is passed as it came. */
-	if (o->dwSize > sizeof(tmp))
+	/*
+	 * One there is nothing to say about is passed as it came, and so is
+	 * anything larger than this build knows about.
+	 */
+	if ((!wheel && name == &o->guidType) || o->dwSize > sizeof(tmp))
 		return c->cb(o, c->ref);
 
 	/*
@@ -500,7 +548,9 @@ enum_objects_thunk(LPCDIDEVICEOBJECTINSTANCEW o, LPVOID ref)
 	 */
 	memset(&tmp, 0, sizeof(tmp));
 	memcpy(&tmp, o, o->dwSize);
-	mark_actuator(&tmp);
+	if (wheel)
+		mark_actuator(&tmp);
+	tmp.guidType = *name;
 
 	return c->cb(&tmp, c->ref);
 }
@@ -516,6 +566,7 @@ dev_EnumObjects(IDirectInputDevice8W *self, LPDIENUMDEVICEOBJECTSCALLBACKW cb,
 		return IDirectInputDevice8_EnumObjects(INNER(self), cb, ref,
 		    flags);
 
+	c.d = from_iface(self);
 	c.cb = cb;
 	c.ref = ref;
 
@@ -815,14 +866,15 @@ pedal_ranges_refresh(struct t150_device *d)
 			found = pedal_range(d, PEDAL_BRAKE, brake);
 		}
 	}
-	gas = pedal_range(d, PEDAL_GAS, OFS_Z);
+	gas = pedal_range(d, PEDAL_GAS, d->gas_ofs);
 
 	/* Say it once per change of answer rather than at every call. */
 	if (found != d->brake_found || gas != d->gas_found ||
 	    brake != d->brake_ofs)
 		t150_log("brake %s at offset %lu, accelerator %s at offset "
-		    "%u, swap and invert %s\n", found ? "found" : "absent",
-		    (unsigned long)brake, gas ? "found" : "absent", OFS_Z,
+		    "%lu, swap and invert %s\n", found ? "found" : "absent",
+		    (unsigned long)brake, gas ? "found" : "absent",
+		    (unsigned long)d->gas_ofs,
 		    found && gas ? "possible" : "not possible");
 	d->brake_ofs = brake;
 	d->brake_found = found;
@@ -891,7 +943,7 @@ dev_GetDeviceState(IDirectInputDevice8W *self, DWORD len, LPVOID data)
 	hr = IDirectInputDevice8_GetDeviceState(d->inner, len, data);
 	if (hr == DI_OK && pedals_apply(d, len)) {
 		LONG *brake = (LONG *)((char *)data + d->brake_ofs);
-		LONG *gas = (LONG *)((char *)data + OFS_Z);
+		LONG *gas = (LONG *)((char *)data + d->gas_ofs);
 
 		*brake = brake_scale(d, *brake);
 		/* That needs only the brake, and the rest both pedals. */
@@ -948,7 +1000,7 @@ dev_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 
 			if (*ofs == d->brake_ofs)
 				axis = PEDAL_BRAKE;
-			else if (*ofs == OFS_Z)
+			else if (*ofs == d->gas_ofs)
 				axis = PEDAL_GAS;
 			else
 				continue;
@@ -964,7 +1016,7 @@ dev_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 				*val = (DWORD)pedal_move(d, axis, to,
 				    (LONG)*val);
 				*ofs = to == PEDAL_BRAKE ? d->brake_ofs :
-				    OFS_Z;
+				    d->gas_ofs;
 				axis = to;
 			}
 			if (d->pedal_invert)
@@ -975,19 +1027,98 @@ dev_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 	return hr;
 }
 
+/* The names an axis can have, for the set of those the wheel has here. */
+static const GUID * const axis_names[] = {
+	&GUID_XAxis, &GUID_YAxis, &GUID_ZAxis, &GUID_RxAxis, &GUID_RyAxis,
+	&GUID_RzAxis, &GUID_Slider
+};
+#define AXIS_NAMES	(sizeof(axis_names) / sizeof(axis_names[0]))
+
+static BOOL CALLBACK
+note_axis(LPCDIDEVICEOBJECTINSTANCEW o, LPVOID ref)
+{
+	DWORD *have = ref;
+	size_t i;
+
+	for (i = 0; i < AXIS_NAMES; i++)
+		if (IsEqualGUID(&o->guidType, axis_names[i]))
+			*have |= (DWORD)1 << i;
+
+	return DIENUM_CONTINUE;
+}
+
+/*
+ * The name the wheel has here for the axis Windows calls want. A name it has
+ * here for some other axis becomes one nothing has, so that a game looking
+ * for it finds no axis, as on Windows.
+ */
+static const GUID *
+bottle_name(const struct t150_device *d, DWORD have, const GUID *want)
+{
+	static const GUID nothing = { 0, 0, 0, { 0 } };
+	size_t i;
+
+	for (i = 0; i < AXIS_NAMES; i++)
+		if ((have & (DWORD)1 << i) != 0 &&
+		    IsEqualGUID(windows_name(d, axis_names[i]), want))
+			return axis_names[i];
+
+	return windows_name(d, want) == want ? want : &nothing;
+}
+
+/*
+ * The game's data format, with each axis asked for by the name it has here.
+ * DirectInput then puts every pedal where the game expects it on Windows, in
+ * the state, in the events and for whatever is asked by offset, and does so
+ * in a format of the game's own as in a stock one.
+ */
+static HRESULT
+set_windows_format(struct t150_device *d, LPCDIDATAFORMAT df)
+{
+	DIDATAFORMAT mine;
+	DIOBJECTDATAFORMAT *obj;
+	DWORD have = 0, i;
+	HRESULT hr;
+
+	/* One with nothing to rename, or that DirectInput will refuse. */
+	if (df == NULL || df->dwSize != sizeof(mine) ||
+	    df->dwObjSize != sizeof(*obj) || df->dwNumObjs == 0 ||
+	    df->rgodf == NULL)
+		return IDirectInputDevice8_SetDataFormat(d->inner, df);
+
+	if (FAILED(hr = IDirectInputDevice8_EnumObjects(d->inner, note_axis,
+	    &have, DIDFT_AXIS)))
+		return hr;
+	if ((obj = calloc(df->dwNumObjs, sizeof(*obj))) == NULL)
+		return DIERR_OUTOFMEMORY;
+
+	memcpy(obj, df->rgodf, df->dwNumObjs * sizeof(*obj));
+	for (i = 0; i < df->dwNumObjs; i++)
+		if (obj[i].pguid != NULL)
+			obj[i].pguid = bottle_name(d, have, obj[i].pguid);
+
+	mine = *df;
+	mine.rgodf = obj;
+	hr = IDirectInputDevice8_SetDataFormat(d->inner, &mine);
+	free(obj);
+
+	return hr;
+}
+
 static HRESULT WINAPI
 dev_SetDataFormat(IDirectInputDevice8W *self, LPCDIDATAFORMAT df)
 {
 	struct t150_device *d = from_iface(self);
 	HRESULT hr;
 
-	hr = IDirectInputDevice8_SetDataFormat(d->inner, df);
+	hr = d->windows ? set_windows_format(d, df) :
+	    IDirectInputDevice8_SetDataFormat(d->inner, df);
 	if (hr == DI_OK && df != NULL) {
 		d->df_size = df->dwDataSize;
 		pedal_ranges_refresh(d);
 		if (pedals_wanted(d) && !stock_format(df->dwDataSize))
-			t150_log("custom data format (%lu bytes), pedals "
-			    "left as the wheel reports them\n",
+			t150_log("custom data format (%lu bytes), the "
+			    "pedals' values left as they are\n",
 			    (unsigned long)df->dwDataSize);
 	}
 
@@ -1014,9 +1145,13 @@ dev_GetObjectInfo(IDirectInputDevice8W *self, LPDIDEVICEOBJECTINSTANCEW obj,
 
 	hr = IDirectInputDevice8_GetObjectInfo(INNER(self), obj, how, flags);
 
-	/* The same axis EnumObjects marks, for a caller that asks directly. */
-	if (hr == DI_OK && obj != NULL && is_wheel_axis(obj))
-		mark_actuator(obj);
+	/* What EnumObjects says of it, for a caller that asks directly. */
+	if (hr == DI_OK && obj != NULL) {
+		if (is_wheel_axis(obj))
+			mark_actuator(obj);
+		obj->guidType = *windows_name(from_iface(self),
+		    &obj->guidType);
+	}
 
 	return hr;
 }
@@ -1456,7 +1591,7 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, const GUID *product,
     void **out)
 {
 	struct t150_device *d;
-	char v[8];
+	char v[16];
 
 	if ((d = calloc(1, sizeof(*d))) == NULL)
 		return E_OUTOFMEMORY;
@@ -1482,7 +1617,8 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, const GUID *product,
 	 * forwards input untouched, and the corrections are there for a game
 	 * that assumes the common convention and offers no way to rebind:
 	 * swap for the labels, invert for the rest position, full for both.
-	 * RESEARCH.md A41.
+	 * RESEARCH.md A41. The Windows layout is a choice for the same reason:
+	 * it moves the pedals of a game that has them bound already.
 	 */
 	read_setting("T150_PEDALS", "pedals", v, sizeof(v));
 	if (strcmp(v, "swap") == 0)
@@ -1491,6 +1627,8 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, const GUID *product,
 		d->pedal_invert = 1;
 	else if (strcmp(v, "full") == 0)
 		d->pedal_swap = d->pedal_invert = 1;
+	else if (strcmp(v, "windows") == 0)
+		d->windows = 1;
 
 	read_setting("T150_BRAKE", "brake", v, sizeof(v));
 	d->brake_full = brake_percent(v);
@@ -1498,6 +1636,7 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, const GUID *product,
 	/* DirectInput's default axis range, replaced by asking dinput. */
 	d->brake_found = d->gas_found = 1;
 	d->brake_ofs = is_t150(product) ? OFS_Y : OFS_RX;
+	d->gas_ofs = !d->windows ? OFS_Z : is_t150(product) ? OFS_RZ : OFS_Y;
 	d->range_min[PEDAL_BRAKE] = 0;
 	d->range_max[PEDAL_BRAKE] = 65535;
 	d->range_min[PEDAL_GAS] = 0;
@@ -1508,9 +1647,10 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, const GUID *product,
 	 * doing to the pedals, because test 20 was spent unable to tell two
 	 * proxy versions apart from their logs.
 	 */
-	t150_log("proxy %s, pedal swap %s, invert %s, brake full at %d%%\n",
-	    T150_PROXY_VERSION, d->pedal_swap ? "on" : "off",
-	    d->pedal_invert ? "on" : "off", d->brake_full);
+	t150_log("proxy %s, pedal swap %s, invert %s, Windows layout %s, "
+	    "brake full at %d%%\n", T150_PROXY_VERSION,
+	    d->pedal_swap ? "on" : "off", d->pedal_invert ? "on" : "off",
+	    d->windows ? "on" : "off", d->brake_full);
 
 	*out = d;
 

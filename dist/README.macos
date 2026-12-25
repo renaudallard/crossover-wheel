@@ -162,14 +162,17 @@ vibrations, spring and damper on their own, down to off. Its Rev lights rows
 choose how a G923's or a G29's rev lights fill: a bar from half the redline,
 or shift lights near the redline, and whether the full strip flashes at the
 redline. All of these take effect at once, during a game too. Its Pedals rows
-swap or invert the accelerator and the brake, for a game that cannot rebind
-them, and its Brake rows give full braking before the end of the pedal's
-travel, for a brake that is heavy to push all the way. Those two take effect
-from the next game you start.
+put the pedals where they are on Windows, or swap or invert the accelerator
+and the brake for a game that cannot rebind them, and its Brake rows give full
+braking before the end of the pedal's travel, for a brake that is heavy to
+push all the way. Those two take effect from the next game you start, and in
+every game.
 
 On a G923 or a G29, bind the pedals in the game by pressing them. A game's
-own profile for these wheels is made for the layout they have on Windows,
-and no Pedals row gives it that.
+own profile for these wheels is made for the layout they have on Windows: to
+use one, choose Windows layout under Pedals first. A game whose pedals you
+bound by pressing them can then read the accelerator as pressed, so set Pedals
+back before you play that one, or bind them again.
 
 TWO THINGS macOS WILL DO TO YOU
 

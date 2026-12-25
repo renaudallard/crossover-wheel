@@ -1123,11 +1123,12 @@ convention games and presets are built for, the G29 family and the
 corrected T300RS layout hid-tmff2 ships, is the opposite: **Y gas, Rz
 brake**. So a stock game brakes on the accelerator and reads the brake,
 resting at 1023, as a throttle held open, which is tests 16 and 17's
-"accelerates alone" and "accelerator is brake" in one mislabel. On
-Windows the vendor driver relabels the fields; in the bottle the proxy
-now does, swapping the Y and Rz values in the stock joystick data formats
-and relabelling buffered events to match. `T150_PEDALS=raw` turns it off,
-and a custom data format is left untouched with a log line saying so.
+"accelerates alone" and "accelerator is brake" in one mislabel. The vendor
+driver was taken to relabel the fields on Windows, which G19 finds no sign of
+for the brake; in the bottle the proxy now does, swapping the Y and Rz values
+in the stock joystick data formats and relabelling buffered events to match.
+`T150_PEDALS=raw` turns it off, and a custom data format is left untouched
+with a log line saying so.
 
 **The buttons are whole.** On the hidraw route the tester named every
 one: both paddles, the PS-layout face buttons, Share and Options, R2, L2,
@@ -3896,13 +3897,14 @@ source; no wheel has confirmed it.
   touches nothing. By the same reading a T150 straight from HID has its
   accelerator on Rz, where the proxy does not look, so there its corrections
   stay off.
-- **No correction gives the layout a game expects of these wheels.** On
-  Windows, programs written against Logitech's SDK read the accelerator on Y,
-  the brake on Rz and the clutch on the first slider. In a bottle a game's
-  own profile for either wheel would find the clutch where it expects the
-  accelerator, and no slider at all. Binding the pedals by pressing them
-  gets round that. The walk in `probe_dinput` would name the axis each pedal
-  moves, but the probe takes nothing but a T150.
+- **Neither gives the layout a game expects of these wheels.** On Windows,
+  programs written against Logitech's SDK read the accelerator on Y, the
+  brake on Rz and the clutch on the first slider. In a bottle a game's own
+  profile for either wheel would find the clutch where it expects the
+  accelerator, and no slider at all. Binding the pedals by pressing them gets
+  round that, and G19's layout is for a game where that is no use. The walk
+  in `probe_dinput` would name the axis each pedal moves, but the probe takes
+  nothing but a T150.
 
 > The G923's descriptor from two owners at `046d:c266`: issue 67 of mescon's
 > logitech-trueforce-linux-driver, and issue 8 of sonik-br's
@@ -3953,3 +3955,66 @@ been tried with it.
 > (the slider's curve and its capture). OpenGHub, Slyvan25/OpenGHub,
 > `docs/wheels.md:54-63` and `:72-75` (the pedal panel). new-lg4ff pull
 > request 146 (a G29's pedals at rest, by what inverting them gives).
+
+**G19. The layout on Windows, and the choice that gives it in a bottle.** A
+game's own profile for a wheel looks for each pedal on the axis Windows has
+it on. `T150_PEDALS=windows`, the menu's *Windows layout*, puts them there.
+The layouts come from what games and tools ship; no wheel has been tried
+with it.
+
+- **A G29.** The accelerator on Y, the brake on Rz and the clutch on the
+  first slider. American Truck Simulator's own presets have them on `y`,
+  `rz` and `sl1`, and count sliders from one. Content Manager's file for the
+  wheel has them at 1, 5 and 6. A cabinet tool's list from a PC with G HUB
+  has an object called Accelerator at offset 4, one called Brake at 20 and
+  the clutch at 24. G17's plugin reads the same three. The wheel itself
+  declares Z, Rz and Y, so the renaming is Logitech's driver's. A G25 and a
+  G27 have the clutch on the second slider.
+- **A G923.** Taken to be the same as a G29's. It declares its pedals in the
+  same bytes (G17) and is read through the same SDK. RetroBat's mapping for
+  TeknoParrot has it on Y and Rz too, but so does its entry for a wheel it does
+  not know, so that says little.
+- **A T150.** The brake on Y, the accelerator on Rz and a third pedal on the
+  slider, as its descriptor has them (A37). This is the least certain of the
+  three. The one usable source that names the wheel's DirectInput axes is
+  Content Manager's file. It had this layout for two weeks in 2018, and since
+  then the accelerator on the slider and the clutch on Rz, changed by the same
+  contributor with no reason given. If that is right, the accelerator is on
+  the wrong axis here.
+  - For the layout chosen: Content Manager has it for a T300RS and a T500RS,
+    and Rewired's raw input map of a T300RS has the same axes, so that wheel
+    has them under the same names in both.
+  - Rewired's map of the T150 has these axes too, but only for raw input, and
+    for a G27 that is not what DirectInput has.
+  - RetroBat has the accelerator on Y and the brake on Z for all nine of its
+    Thrustmaster wheels, the T300RS and the T500RS among them, and says some
+    of its profiles were never tried on the wheel. It is left out.
+  - The rest have the brake on Y, so nothing shows the vendor's driver
+    relabelling it, as A37 had it.
+- **How the proxy does it.** No value is moved. A game's data format says by
+  name which axis it wants at each offset, so the proxy passes it on with the
+  names the bottle has, and DirectInput puts each pedal in its place: in the
+  state, in the events and for a property set by offset, in a format of the
+  game's own as well. The axes are listed under their Windows names too, for
+  a game that looks for an axis before it reads one, as that simulator's
+  `<1>.y?0` does. Their numbers stay the bottle's, for a game hands those
+  back to name the same axis. A name the wheel has only in a bottle, such as
+  Z, finds nothing.
+- **What was checked.** The proxy over the DirectInput of Wine 11.0, whose
+  `device.c` and `joystick_hid.c` are the ones in CrossOver 26.3.0, with a
+  stand-in for each of the three wheels by each route in: the state, the
+  events, ranges and dead zones set by offset, and the names, in both stock
+  formats and in one of a game's own. That is neither a wheel nor a game.
+
+> IDeserveToBeWrited/defATS at 8c4bb6a, `def/def/default_input_setup.sii`,
+> `:503-545` and `:1037-1047` (a G29's), `:586-597` and `:1059-1069` (a
+> G27's). gro-ove/actools-data, `Controllers/`: `C24F046D`, `C29B046D`,
+> `C299046D`, `B66E044F` and `B65E044F`, and `B677044F` at d090b75 and at
+> a6333be, the T150 before and after. jlvandusen/ZStudio-ArcadeMaster at
+> e7d7014, `tools/wheelmap/profiles/G29.json`, marked unconfirmed for nobody
+> pressed a pedal. MaturuturuStudios/Drop at fd269b0, Rewired's
+> `ThrustMasterT150.asset`, `ThrustmasterT300RS_PS3.asset` and
+> `LogitechG27.asset`; the axis numbers are read off its DualShock 4 and
+> Extreme 3D Pro. RetroBat-Official/retrobat at fa66f68,
+> `system/resources/inputmapping/wheels/teknoparrot_wheels.yml`. CrossOver
+> 26.3.0's dinput, `device.c:231-310` and `:792-812`.
