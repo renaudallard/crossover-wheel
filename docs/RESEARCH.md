@@ -2493,8 +2493,7 @@ that brings a PID descriptor, and the chain is already verified piecewise
 in this file.** Piecewise only: no wheelbase with a PID collection has been
 tried here, so the whole chain is unmeasured. An earlier draft of B11 said
 Wine force feedback on macOS "is none". That is wrong as a general
-statement, and the correction matters because it explains CodeWeavers'
-hidraw allowlist and strengthens the B10 knob.
+statement, and the correction matters because it strengthens the B10 knob.
 
 The chain, every link measured or read from CrossOver 26.3.0's source:
 
@@ -2510,10 +2509,10 @@ So a wheelbase whose firmware carries a real PID collection, routed
 through the hidraw bus, should get **native, untranslated DirectInput force
 feedback** in CrossOver on macOS: dinput builds PID reports, hidclass
 hands them to winebus, `bus_iohid` writes them with the same call this
-project's daemon uses. That is why `is_hidraw_enabled()`'s allowlist reads
-like a sim rig catalogue, four Simucube models, Fanatec ClubSport pedals,
-VKB sticks: those are PID devices, and hidraw is CodeWeavers' supported
-path for them.
+project's daemon uses. `is_hidraw_enabled()`'s allowlist, which CrossOver
+takes unchanged from Wine 11.0, has four Simucube models, Fanatec ClubSport
+pedals and VKB sticks on it. It does not say which of them carry a PID
+collection.
 
 Three consequences:
 
@@ -2524,13 +2523,13 @@ Three consequences:
   the T300RS. The proxy and daemon remain the only route for them, and the
   niche is real but narrower than "no force feedback in CrossOver on
   macOS": it is force feedback for wheels PID left behind.
-- **The B10 `Hidraw` knob is not a hack but CodeWeavers' own wheel path**,
-  missing only the allowlist entry for `044f:b677`. Which also suggests
-  the durable fix to offer upstream: CodeWeavers adding the T150 to the
-  same list its T-Rudder and T.16000M siblings are already on. Both need
-  hidraw on: in a bottle where `DisableHidraw` is set, as this project's
-  installer sets it by default, neither the knob nor a list entry routes
-  the wheel (A25).
+- **The B10 `Hidraw` knob is not a hack but Wine's own route for listed
+  devices**, missing only the allowlist entry for `044f:b677`. Which also
+  suggests the durable fix to offer upstream: adding the T150 to the same
+  list its T-Rudder and T.16000M siblings are already on. Both need hidraw
+  on: in a bottle where `DisableHidraw` is set, as this project's installer
+  sets it by default, neither the knob nor a list entry routes the wheel
+  (A25).
 - **If Thrustmaster firmware ever exposed a PID mode, this project would
   be obsolete for it.** It does not; that is D6 and C5's territory and
   nothing new.

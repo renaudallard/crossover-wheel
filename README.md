@@ -448,7 +448,7 @@ descriptor.** Wine's DirectInput sets `DIDC_FORCEFEEDBACK` only from a
 Physical Interface Device collection it finds in a descriptor, and the
 T150's declares none. This is precise, not general: by CrossOver's source, a
 wheelbase that does carry a PID collection should get native untranslated
-force feedback on macOS through the hidraw path, which CodeWeavers' allowlist
+force feedback on macOS through the hidraw path, which Wine's allowlist
 already selects for four Simucube models (RESEARCH.md B12). No such wheelbase
 has been tested here. The Fanatec entry on that list is a set of ClubSport
 pedals, which render nothing. The T150
