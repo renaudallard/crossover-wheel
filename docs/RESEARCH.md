@@ -2488,12 +2488,13 @@ commit.
 > The audit ran 52 agents over six surfaces against CrossOver 26.3.0's own
 > Wine sources and SDL 2.30.12, and refuted 20 of its 45 findings.
 
-**B12. CrossOver on macOS does deliver game force feedback, for hardware
+**B12. CrossOver on macOS should deliver game force feedback, for hardware
 that brings a PID descriptor, and the chain is already verified piecewise
-in this file.** An earlier draft of B11 said Wine force feedback on macOS
-"is none". That is wrong as a general statement, and the correction
-matters because it explains CodeWeavers' hidraw allowlist and strengthens
-the B10 knob.
+in this file.** Piecewise only: no wheelbase with a PID collection has been
+tried here, so the whole chain is unmeasured. An earlier draft of B11 said
+Wine force feedback on macOS "is none". That is wrong as a general
+statement, and the correction matters because it explains CodeWeavers'
+hidraw allowlist and strengthens the B10 knob.
 
 The chain, every link measured or read from CrossOver 26.3.0's source:
 
@@ -2506,7 +2507,7 @@ The chain, every link measured or read from CrossOver 26.3.0's source:
   descriptor and speaks PID output reports to it (B4).
 
 So a wheelbase whose firmware carries a real PID collection, routed
-through the hidraw bus, gets **native, untranslated DirectInput force
+through the hidraw bus, should get **native, untranslated DirectInput force
 feedback** in CrossOver on macOS: dinput builds PID reports, hidclass
 hands them to winebus, `bus_iohid` writes them with the same call this
 project's daemon uses. That is why `is_hidraw_enabled()`'s allowlist reads
@@ -2516,13 +2517,13 @@ path for them.
 
 Three consequences:
 
-- **"Whatever FF Wine supports" on macOS means: full pass-through for PID
-  hardware, nothing for descriptor-less wheels.** The T150 declares no PID
-  collection, which is this project's founding measurement, so it can
-  never get force feedback that way, and neither can the T300RS. The
-  proxy and daemon remain the only route for them, and the niche is real
-  but narrower than "no force feedback in CrossOver on macOS": it is force
-  feedback for wheels PID left behind.
+- **"Whatever FF Wine supports" on macOS should mean: full pass-through for
+  PID hardware routed over hidraw, nothing for descriptor-less wheels.** The
+  T150 declares no PID collection, which is this project's founding
+  measurement, so it can never get force feedback that way, and neither can
+  the T300RS. The proxy and daemon remain the only route for them, and the
+  niche is real but narrower than "no force feedback in CrossOver on
+  macOS": it is force feedback for wheels PID left behind.
 - **The B10 `Hidraw` knob is not a hack but CodeWeavers' own wheel path**,
   missing only the allowlist entry for `044f:b677`. Which also suggests
   the durable fix to offer upstream: CodeWeavers adding the T150 to the
