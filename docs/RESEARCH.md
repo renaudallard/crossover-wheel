@@ -1341,6 +1341,10 @@ effects stopped, autocenter zero, wheel limp. The enable flag is not sent
 with it because A15 measured it a no-op; only the force decides the
 strength.
 
+> **It has been sent since 0.1.40.** The daemon has held the wheel's input open
+> since 0.1.37, and with it open the flag should be what decides whether the
+> spring survives (A15). How strong it is remains up to the force.
+
 Worth noting what this cost. The scrub was added to fix a real problem, a
 wheel inherited mid-runaway, and it introduced a smaller one by adopting
 half of the safe state rather than all of it. The session's panic had the
