@@ -11,23 +11,30 @@ detail.
 Give a **Thrustmaster T150** working force feedback in games running under
 **CrossOver** on macOS, with nothing installed system wide: no kext, no
 DriverKit system extension, no SIP change, no AMFI change, no system
-extension approval, and ideally no root.
+extension approval, and ideally no root. The same goes for two Logitech
+wheels that speak the classic Logitech protocol, the **G923 PlayStation
+edition** and the **G29** (RESEARCH.md section G).
 
 The target is **macOS 26 or newer on Apple Silicon**. Bottles are x86_64
 under Rosetta 2 today, so the proxy is an x86_64 PE. CrossOver 27 is Apple
 Silicon only, drops 32-bit bottles and uses ARM64EC, which still loads an
 x86_64 PE, so ARM64EC is a later second target and i386 is never one.
 
-In scope: force feedback for in-bottle DirectInput 8 games, in-bottle SDL
-games, and the wheel's own settings through a command line tool.
+In scope: force feedback for in-bottle DirectInput 8 games and in-bottle SDL
+games, the wheel's own settings through a command line tool, and the rev
+lights of the two Logitech wheels.
 
-Out of scope, both deliberately: other wheels, and in-bottle XInput. XInput
-is not a judgement call, it is closed. winebus only tags a device XInput
-capable when `is_xbox_gamepad()` matches, which requires vendor `0x045e`, so
-a T150 can never appear there; and XInput carries two rumble motors and no
-force feedback effects at all. Faking it would give a game a phantom gamepad
-that duplicates the steering axis and lures it away from the DirectInput
-device that is the only real path.
+Out of scope, both deliberately: the other Thrustmaster wheels and the
+Logitech wheels that speak HID++, the G923 Xbox edition and the G920 among
+them; and in-bottle XInput. Any other wheel is the author's call. XInput is not
+a judgement call, it is closed: it carries two rumble motors and no force
+feedback effects at all. None of the three wheels gets there in any case. By
+its source, CrossOver 26.3.0's winebus offers XInput only Microsoft's pads,
+what SDL takes for a game controller and not a wheel, and what has six axes
+and at least fourteen buttons. SDL lists all three as wheels, and they have
+four axes (RESEARCH.md A18, G17). Faking XInput would give a game a phantom
+gamepad that duplicates the steering axis and lures it away from the
+DirectInput device that is the only real path.
 
 Native macOS games are a footnote rather than a scope. No public macOS API
 drives an arbitrary HID wheel: `ForceFeedback.framework` reaches only devices
@@ -87,7 +94,7 @@ RESEARCH.md.
 | Never seize the HID device | B6 |
 | No PID descriptor anywhere in this project | B4, D6 |
 | C throughout, no Swift | user's call |
-| T150 only | user's call |
+| Which wheels: the T150, the G923 PlayStation edition and the G29 | user's call |
 | Downgrade unsupported effects rather than refusing them | PROTOCOL.md |
 | The proxy installs into the bottle's `system32`, not a game directory | section 7, M4 |
 | It exports `DllGetClassObject` as well as `DirectInput8Create` | section 7, M4 |
@@ -96,12 +103,16 @@ RESEARCH.md.
 
 ## 5. Current state
 
-**The goal is met.** A game drives the wheel: Assetto Corsa, on hardware, with
-force feedback its tester compares to the same wheel on Windows under
-Thrustmaster's own drivers. Nothing is installed system wide, nothing needs
-root, and `crossover-wheel.app` does the whole install from one download.
+**The goal is met on the T150.** A game drives the wheel: Assetto Corsa, on
+hardware, with force feedback its tester compares to the same wheel on
+Windows under Thrustmaster's own drivers. Nothing is installed system wide,
+nothing needs root, and `crossover-wheel.app` does the whole install from one
+download. The G923 PlayStation edition has been tested and works too, with no
+measurement recorded and its rev lights not confirmed. The G29's support is
+written and tested in simulation, and has never run on one.
 
-What is left is short and is listed in the README under "What is left". This
+What is left is short and is listed in the README under "What is left". What
+to measure first on the two Logitech wheels is in [PROBES.md](PROBES.md). This
 section is the map of the parts.
 
 Implemented and working:
@@ -116,7 +127,9 @@ Implemented and working:
 - `src/lib/proto.c` : M2, the DLL to daemon codec.
 - `src/t150d/` : M2, the daemon. Socket, session, slot table, downgrades,
   ramp slicing and the watchdog. Driven by `tests/daemon_check.c` in
-  simulated time and by `tests/socket_check.c` over a real socket.
+  simulated time and by `tests/socket_check.c` over a real socket. Each wheel
+  has its own `wheel_*.c` there, and [ARCHITECTURE.md](ARCHITECTURE.md) says
+  what the Logitech two share.
 - `src/dll/` : M4, the proxy. Cross builds to an x86_64 PE with the right
   exports and no import of `dinput8` to recurse into. It loads in a real
   bottle, wraps the wheel, and a game drives force feedback through it.
@@ -248,9 +261,9 @@ owns the socket and the endpoint file; `backend_fake.c` logs what a wheel
 would have received.
 
 Two decisions worth knowing before extending it. A per-effect gain is folded
-into the magnitude, because the wheel has one device gain and no per-slot
+into the magnitude, because a T150 has one device gain and no per-slot
 one. A ramp is uploaded as a constant at its start value and re-sent every
-20ms as it slides, which is the only way the wheel can express one.
+20ms as it slides, which is the only way a T150 can express one.
 *Done:* `daemon_check` drives every rule in simulated time against the
 golden vectors, and `socket_check` runs the real daemon, speaks the protocol
 over loopback, then goes quiet with the socket still open and watches the
@@ -258,7 +271,7 @@ wheel get released.
 
 **M3. macOS HID backend. Written.** `src/t150d/hid_darwin.c` does the device
 matching, the non-seizing open, the output writes and the hot plug, and
-replays the wheel's input open after a re-acquire because a replugged wheel
+replays a T150's input open after a re-acquire because a replugged one
 forgets. `src/probe/common.c` was left where it is rather than promoted: the
 probes enumerate, read and drop, while the daemon has to hold a device across
 a replug, so sharing the code would have meant sharing the wrong lifecycle.
@@ -291,8 +304,8 @@ PE. `make dll` builds it and its test. Assetto Corsa creates its effects
 through it on real hardware and the wheel renders them.
 
 It wraps `IDirectInput8`, `IDirectInputDevice8` and `IDirectInputEffect`, and
-only for the one device whose product id is the wheel's: everything else is
-handed to the builtin unwrapped, so nothing else in the bottle pays for this
+only for a device whose product id is one of the three wheels': everything else
+is handed to the builtin unwrapped, so nothing else in the bottle pays for this
 DLL existing. `GetCapabilities` gains the force feedback flags, `EnumDevices`
 under `DIEDFL_FORCEFEEDBACK` enumerates a second time to smuggle the wheel in
 when Wine left it out, and `CreateEffect` returns an effect that talks to the
