@@ -3698,8 +3698,8 @@ sha256_of(NSData *d)
 				 * assume: a checksum file written on any other
 				 * machine may carry a carriage return, and
 				 * failing to match there would refuse an
-				 * update that is perfectly good and say the
-				 * release publishes no checksum.
+				 * update that is perfectly good and say its
+				 * checksum could not be read.
 				 */
 				if (name.length > 0 &&
 				    ![line containsString:name])
@@ -3731,12 +3731,16 @@ sha256_of(NSData *d)
 		 * built it.
 		 */
 		if (want == nil) {
+			NSString *why = sumsURL == nil ?
+			    @"That release publishes no checksum" :
+			    @"The checksum of that release could not be read";
+
 			[self afterDialogs:^{
-				[self updateFailed:@"That release publishes no "
-				    "checksum, so the download was not "
-				    "verified and nothing was changed. "
-				    "Download it yourself from the releases "
-				    "page if you want it."];
+				[self updateFailed:[NSString stringWithFormat:
+				    @"%@, so the download was not verified and "
+				    "nothing was changed. Check for updates "
+				    "again later, or download it yourself from "
+				    "the releases page.", why]];
 			}];
 			return;
 		}
