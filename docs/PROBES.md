@@ -304,7 +304,7 @@ has to lead every sequence here.
 It is not undone by the tool exiting, by the device being captured and
 released, or by another process opening and closing the wheel's HID node:
 only `42 00` ends it, which is why every run here has to finish with the
-cleanup block below. Test 13 left a sine playing for half a session because
+cleanup block below. Test 13 left a periodic playing for half a session because
 nothing sent the close. RESEARCH.md A28 and A30. `probe_intr -O` sends the
 open on its own and `-C` the close.
 
