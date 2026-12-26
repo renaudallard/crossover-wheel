@@ -3493,6 +3493,20 @@ version_number(NSString *v)
 	CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
+/*
+ * What an answer holds under a key, or nil when it is missing or of another
+ * kind. The answer comes from the network, and an object of another kind taken
+ * for a string or a list ends the application.
+ */
+static id
+member(id from, NSString *key, Class kind)
+{
+	id v = [from isKindOfClass:[NSDictionary class]] ?
+	    [from objectForKey:key] : nil;
+
+	return [v isKindOfClass:kind] ? v : nil;
+}
+
 - (void)lookForUpdate:(BOOL)announce
 {
 	NSString *mine = [[NSBundle mainBundle]
@@ -3506,25 +3520,22 @@ version_number(NSString *v)
 	[[[NSURLSession sharedSession] dataTaskWithRequest:req
 	    completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
 		(void)r;
-		NSString *latest = nil;
+		id j = d == nil ? nil : [NSJSONSerialization
+		    JSONObjectWithData:d options:0 error:NULL];
+		NSString *latest = member(j, @"tag_name", [NSString class]);
 		NSString *dmg = nil, *sums = nil;
 
-		if (d != nil) {
-			id j = [NSJSONSerialization JSONObjectWithData:d
-			    options:0 error:NULL];
-			if ([j isKindOfClass:[NSDictionary class]]) {
-				latest = [j objectForKey:@"tag_name"];
-				for (id a in [j objectForKey:@"assets"]) {
-					NSString *n = [a objectForKey:@"name"];
-					NSString *u = [a objectForKey:
-					    @"browser_download_url"];
+		for (id a in member(j, @"assets", [NSArray class])) {
+			NSString *n = member(a, @"name", [NSString class]);
+			NSString *u = member(a, @"browser_download_url",
+			    [NSString class]);
 
-					if ([n hasSuffix:@".dmg"])
-						dmg = u;
-					else if ([n isEqualToString:@"SHA256SUMS"])
-						sums = u;
-				}
-			}
+			if (u == nil || [NSURL URLWithString:u] == nil)
+				continue;
+			if ([n hasSuffix:@".dmg"])
+				dmg = u;
+			else if ([n isEqualToString:@"SHA256SUMS"])
+				sums = u;
 		}
 		if ([latest hasPrefix:@"v"])
 			latest = [latest substringFromIndex:1];
