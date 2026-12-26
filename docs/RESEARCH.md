@@ -949,8 +949,8 @@ time, and all worked.** Test 13 again.
 - `t150d -v` found the wheel, opened it unprivileged and printed its three
   startup lines. On interrupt, its safe state did something better than any
   staged test: it ended a runaway effect it had never been told about. The
-  panic only stops slots in the daemon's own table and this sine was in none
-  of them, so what stopped the rendering was the `42 00` its session end
+  panic only stops slots in the daemon's own table and this periodic was in
+  none of them, so what stopped the rendering was the `42 00` its session end
   sends. A rescue by close, on hardware, of exactly the failure A30
   describes.
 
@@ -963,7 +963,7 @@ commit twice rather than editing it, so square and triangle are still open.
 > and `0x4021` the triangle (A40).
 
 **A32. Driving the wheel into its stops moves its idea of centre.** After
-the runaway sine had worked against the left stop for a long stretch, the
+the runaway periodic had worked against the left stop for a long stretch, the
 wheel came to rest "not at position 0... only the more nearby from the max
 left": it straightened itself to a centre that was visibly wrong. The T150
 has no absolute reference, it calibrates by sweeping its end stops at
