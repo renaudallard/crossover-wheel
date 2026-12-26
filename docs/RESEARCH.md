@@ -32,8 +32,9 @@ exists to catch, and it has caught it more often than it has prevented it.
 
 **A1. macOS enumerates the wheel as an ordinary joystick with nothing
 installed.** Its descriptor contains a Generic Desktop / Joystick application
-collection with a 16-bit X axis, 8-bit Y, Rz and slider, thirteen buttons and
-a hat, so the steering and pedals already reach games.
+collection with four 16-bit axes, X over the whole range and Y, Rz and a slider
+up to 1023, thirteen buttons and a hat, so the steering and pedals already
+reach games.
 
 **The buttons were lost for a long time and A21 showed the wheel was not
 to blame.** They are declared, they change on the interrupt IN pipe when

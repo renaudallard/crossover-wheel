@@ -123,10 +123,11 @@ The original derivation, which the measurement confirms:
 ```
 
 The descriptor also declares a Generic Desktop Joystick application
-collection with a 16-bit X axis, an 8-bit Y, Rz and slider, thirteen buttons
-and a hat, which is why macOS already exposes the wheel as a working
-joystick with nothing installed. There is no Physical Interface Device
-collection anywhere in it, which is why games see no force feedback.
+collection with four 16-bit axes, X over the whole range and Y, Rz and a slider
+up to 1023, thirteen buttons and a hat, which is why macOS already exposes the
+wheel as a working joystick with nothing installed. There is no Physical
+Interface Device collection anywhere in it, which is why games see no force
+feedback.
 
 **Resolved: the firmware accepts both.** The descriptor declares a 14-byte
 output report, and the Linux driver ignores the HID layer entirely, writing
