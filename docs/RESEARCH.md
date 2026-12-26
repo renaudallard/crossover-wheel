@@ -1482,6 +1482,10 @@ saturation is the one genuine unknown left: the descriptor declares 0 to
 reproduce observed traffic and may still be a driver-side ratio rather than
 a firmware limit.
 
+> **Wrong about the gain.** This project folds a per-effect gain into the
+> magnitudes too, in `scale_effect()`, and did when this was written. Only the
+> device gain has a packet of its own.
+
 > `2026_TTRS_1.exe`, InstallShield v31, extracted with `unshield` built from
 > source. `FFB_Drivers_Win10/amd64/tmPID64.DLL` and `tmHidUsb.sys`, the
 > latter's descriptor at file `0x81670` and effect type table at `0x81548`.
