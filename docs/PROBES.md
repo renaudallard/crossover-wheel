@@ -511,7 +511,7 @@ application may well have switched it first.
 ## Question 7: does the daemon reach the wheel?
 
 **Half answered by test 13.** The daemon found the wheel, opened it
-unprivileged, printed all three lines below, and on Ctrl-C its shutdown
+unprivileged, printed its startup lines, and on Ctrl-C its shutdown
 stopped a runaway effect the probes had left playing, which proves its
 packets reach the wheel. It has since rendered effects a client asked for, a
 constant force and a damper that were both felt, and then the same for a real
@@ -525,13 +525,15 @@ inherited mid-runaway goes quiet at startup rather than at shutdown. The
 autocenter release is not optional there, since closing the input re-arms
 the wheel's own centring spring and leaves it stiff (A42).
 
-Put the wheel in firmware mode first, as in question 2, then:
+A wheel in boot mode needs no switching first, since the daemon does that
+itself:
 
 ```sh
 ./build/bin/crossover-wheeld -v
 ```
 
 ```
+crossover-wheeld: wheel autocentre released: sent
 crossover-wheeld: wheel 044f:b677 open
 crossover-wheeld: listening on 127.0.0.1:<port>, endpoint .../t150ffb/endpoint
 crossover-wheeld: backend macOS HID
@@ -542,8 +544,8 @@ something else is wrong.
 
 | Outcome | Meaning |
 | --- | --- |
-| The three lines above | The backend found the wheel and opened it. |
-| `no wheel yet, will keep looking` | Not an error. It is absent, or still at the boot id. Run `probe_intr -I` and it is picked up within half a second. |
+| The four lines above | The backend found the wheel and opened it. |
+| `no wheel yet, will keep looking` | Not an error. If a line above it says the wheel was switched out of boot mode, it is picked up a few seconds later. If not, it is absent, its selector is at PS4, or the switch failed and a line says how. |
 | `cannot open the wheel 044f:b677: ...` with `something has seized it` | Another process holds the wheel exclusively. Nothing in this project does that; find what does. |
 | The wheel vanishes from CrossOver when the daemon starts | Stop. The non-seizing open is the assumption the whole design rests on, and it has failed. |
 
