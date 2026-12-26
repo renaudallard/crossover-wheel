@@ -133,9 +133,10 @@ DLL_DEPS   = $(DLL_SRCS) src/dll/proxy.h src/dll/dinput8.def src/lib/le.h \
 # so a release stamped in here made every release a new proxy: 0.3.0 and 0.3.1
 # have not one commit between them under src/dll, and the menu still offered to
 # replace the one in the bottle, the install still replaced it, and nothing
-# about the game changed. This changes when the proxy changes and at no other
-# time. Empty as well as failed becomes "unknown": git log succeeds and prints
-# nothing for a checkout with no history for those paths.
+# about the game changed. This changes when a commit touches that list, which
+# one that only changes a comment in a shared header does too. Empty as well as
+# failed becomes "unknown": git log succeeds and prints nothing for a checkout
+# with no history for those paths.
 #
 # The stamp alone did not make two builds equal. The linker also writes the
 # time of the link into the PE header and the export table, so a release that

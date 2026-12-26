@@ -265,23 +265,28 @@ bottle the game is in, and one press does every one of them, one after
 another. It leaves each bottle's hidraw setting as that bottle has it. It
 stops at the first that fails and says which were not tried.
 
-**The row only appears when the bottle really needs it.** It used to appear
-after every application update, for two reasons. The proxy carried a build
-string that was the release: 0.3.0 and 0.3.1 have not one commit between them
-under `src/dll`, and the menu still offered to replace the one in the bottle,
-the install still replaced it, and nothing about the game changed. The string
-now names the last commit that touched what the proxy is built from. And the
-linker wrote the time of each build into the file, so a proxy built from the
-same source still differed in a few bytes and the row came back anyway, as it
-did from 0.3.3 to 0.3.4. The proxy is now linked without that time, and CI
-checks that two builds come out the same, so releases that leave the proxy
-alone ship the same bytes as long as the compiler that builds them stays the
-same. The first release built that way, 0.3.10, still differed from the proxy
-already in bottles, so it offered the row once more. The other reason the row
-appears is the bottle's environment: a bottle installed before
-`SDL_JOYSTICK_MFI` was added holds the current proxy and still needs that
-line. Apart from a change of compiler, when the row appears the update is
-one.
+**The row appears when the bottle needs it, with two exceptions below.** It
+used to appear after every application update, for two reasons. The proxy
+carried a build string that was the release: 0.3.0 and 0.3.1 have not one
+commit between them under `src/dll`, and the menu still offered to replace the
+one in the bottle, the install still replaced it, and nothing about the game
+changed. The string now names the last commit that touched what the proxy is
+built from. And the linker wrote the time of each build into the file, so a
+proxy built from the same source still differed in a few bytes and the row
+came back anyway, as it did from 0.3.3 to 0.3.4. The proxy is now linked
+without that time, and CI checks that two builds come out the same, so
+releases that leave the proxy alone ship the same bytes as long as the
+compiler that builds them stays the same. The first release built that way,
+0.3.10, still differed from the proxy already in bottles, so it offered the
+row once more. The other reason the row appears is the bottle's environment: a
+bottle installed before `SDL_JOYSTICK_MFI` was added holds the current proxy
+and still needs that line.
+
+The exceptions are a change of compiler, and a commit that touches what the
+proxy is built from without changing what the proxy does, such as a comment in
+a header it shares with the daemon. The build string then names that commit, so
+the file is another one and the row appears once. That is the case from 0.4.7
+to 0.5.0.
 
 **Two settings the wheel keeps for itself** are in that menu too, because no
 game can ask for either as you want it. DirectInput has no property for a
