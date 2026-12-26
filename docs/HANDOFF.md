@@ -71,13 +71,19 @@ crossover-wheeld              macOS daemon, unprivileged, no entitlement
 the wheel
 ```
 
-The wheel keeps reaching the game through the normal path for input, because
-that already works (RESEARCH.md A1, B1). Only the force feedback output
-channel is missing, because the wheel's descriptor has no PID collection and
-Wine adds none of its own on macOS (RESEARCH.md B3, B4). A wheelbase that
-does carry a PID collection should get native force feedback through
-CrossOver's hidraw path once it is routed there, by the source and not yet
-tested on one (B12); this project exists for the wheels that do not.
+The wheel keeps reaching the game through the normal path for input, which is
+winebus's SDL backend, because on macOS 26 that already works for a T150 once
+the install has set the bottle up for it (RESEARCH.md B8, B11, A35, A43). For
+the two Logitech wheels no measurement of it is recorded (G6, G15). On macOS 27
+a T150 went missing from the bottle. It has been seen there since (B10, B14),
+but nothing confirms that what the install adds is the reason (E9). Where the
+wheel arrives, only the force feedback output channel is missing, because the
+SDL backend gives a device a PID collection only when SDL calls it haptic,
+which takes a macOS driver, and the wheel's own descriptor has none either
+(RESEARCH.md B3, B4, B9, A40, G11, G13). A wheelbase that does carry a PID
+collection should get native force feedback through CrossOver's hidraw path
+once it is routed there, by the source and not yet tested on one (B12); this
+project exists for the wheels that do not.
 
 Consequences worth internalising, because they are what make this design
 small: there is no synthetic HID device, no report descriptor to build or
@@ -103,17 +109,18 @@ RESEARCH.md.
 
 ## 5. Current state
 
-**The goal is met on the T150.** A game drives the wheel: Assetto Corsa, on
-hardware, with force feedback its tester compares to the same wheel on
-Windows under Thrustmaster's own drivers. Nothing is installed system wide,
+**The goal is met on the T150, on macOS 26.** A game drives the wheel: Assetto
+Corsa, on hardware, with force feedback its tester compares to the same wheel
+on Windows under Thrustmaster's own drivers. Nothing is installed system wide,
 nothing needs root, and `crossover-wheel.app` does the whole install from one
 download. The G923 PlayStation edition has been tested and works too, with no
 measurement recorded and its rev lights not confirmed. The G29's support is
 written and tested in simulation, and has never run on one.
 
-What is left is short and is listed in the README under "What is left". What
-to measure first on the two Logitech wheels is in [PROBES.md](PROBES.md). This
-section is the map of the parts.
+What is left is short and is listed in the README under "What is left"; where
+macOS 27 stands is in section 3 and RESEARCH.md E9. What to measure first on
+the two Logitech wheels is in [PROBES.md](PROBES.md). This section is the map
+of the parts.
 
 Implemented and working:
 
@@ -392,14 +399,13 @@ The author's global instructions apply. The project-specific ones:
 - Keep as much as possible buildable and testable on Linux. `include/` and
   the encoders are portable by design; that is deliberate, not incidental.
 - `make strict` is what CI runs. Keep it clean.
-- The probe sources cannot be compiled on Linux. If you change them,
-  type-check against stub headers before claiming they build, and say plainly
-  that CI is the first real compile. `make check-mac` does exactly that for
-  the two that matter most, `src/mac/t150menu.m` and
-  `src/t150d/hid_darwin.c`, against `tests/stubs`; it needs clang. The rest,
-  `src/probe/*` and `src/mac/bootswitch.c`, still have nothing but reading,
-  because their IOKit surface would have to be guessed at and a wrong guess
-  gives a false pass.
+- The macOS only sources cannot be compiled on Linux: the application, the
+  daemon's HID backend, the boot switch, both command line tools and the four
+  probes. If you change one, run `make check-mac` before claiming it builds,
+  and say plainly that CI is the first real compile. It type-checks all of
+  them against the stub headers in `tests/stubs`, and needs clang. A stub that
+  has drifted from the real header gives a false pass; `tests/stubs/README`
+  says which ones to watch.
 - Never claim the wheel works without a physical observation from the Mac. A
   successful return code is not an observation.
 - Update `README.md` and the man pages in the same commit as the change they
@@ -424,5 +430,5 @@ The author's global instructions apply. The project-specific ones:
 | `include/t150/encode.h` | normalized effects to wheel packets |
 | `src/lib/` | the portable half: the encoders and the protocol codec |
 | `src/t150d/` | the daemon, and `man/crossover-wheeld.8` for how to run it |
-| `src/probe/` | the three gate measurement tools |
+| `src/probe/` | the four measurement tools |
 | `tests/` | what CI can check without a Mac or a wheel |
