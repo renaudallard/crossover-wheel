@@ -39,7 +39,7 @@
   The Logitech G923 PlayStation edition is tested and works. Support for the
   Logitech G29 is written and has not yet run on one.<br/>
   No kext, no DriverKit system extension, no SIP change, no AMFI change, no
-  system extension approval, and no password.
+  system extension approval, and nothing that runs as root.
 </p>
 
 ---
@@ -89,11 +89,15 @@ of this has been measured on, and the measurements are the design.
 [releases page](https://github.com/renaudallard/crossover-wheel/releases),
 open it, and **drag the app onto the Applications shortcut** next to it.
 
-Then launch it from Applications. **The first launch needs a right-click:**
-choose Open rather than double-clicking, and confirm. macOS marks everything a
-browser downloads and asks about anything not signed by a paid developer
-identity. That is once, ever, and **no password is needed at any point** —
-nothing is installed outside your own account.
+Then launch it from Applications. **macOS blocks the first launch**, because it
+marks everything a browser downloads and nothing here is signed by a paid
+developer identity. Right-click Open stopped getting past that in macOS 15.
+Press **Done** in the warning, not Move to Trash. Then open System Settings,
+Privacy and Security, scroll down, press **Open Anyway** and confirm with your
+login password. The button is there for about an hour after the launch that was
+blocked. You do this once, and the application itself never asks for a
+password. Apart from the application, nothing is installed outside your own
+account.
 
 When it opens it asks which CrossOver bottle your game is in, and puts the
 proxy there, along with the registry override and the two settings without
@@ -235,8 +239,8 @@ none of its dialogs is open. Installing one downloads the disk image, checks
 it against the checksum published beside it under that image's own name and
 refuses to go on without one, verifies its signature and that it identifies
 itself as this application, then replaces itself and starts again. Nothing it
-downloads carries the quarantine flag a browser sets, so an update needs none
-of the right-click Open and dragging the first install did. The old copy is
+downloads carries the quarantine flag a browser sets, so an update needs
+neither the Open Anyway nor the dragging the first install did. The old copy is
 moved aside and only removed once the new one is in place, so a failure leaves
 the version you had rather than nothing at all. An update and an install into
 a bottle never run at the same time, since the install runs from inside the
@@ -381,11 +385,10 @@ it, because a terminal already holds that permission.
 
 **If macOS says the app is damaged**, the copy you have is older than 0.1.34.
 That message means the bundle carried no signature at all, and it is a dead
-end: no button, and right-click Open does nothing for it. The bundle is
-ad-hoc signed now, which turns it into the ordinary unverified-developer
-dialog that right-click Open does answer. Ad-hoc is not a paid identity and
-never clears Gatekeeper by itself; that is the one thing missing, and it costs
-$99 a year.
+end: it has no button to go on. The bundle is ad-hoc signed now, which turns
+it into the ordinary warning about an unverified developer, and Open Anyway
+does answer that one. Ad-hoc is not a paid identity and never clears
+Gatekeeper by itself; that is the one thing missing, and it costs $99 a year.
 
 ### From a source tree, or without the installer
 
@@ -641,7 +644,7 @@ hand at release time.
 
 **The `.dmg` is the only thing to download.** Everything is inside it,
 including the proxy that goes into the bottle, because that bottle is on the
-same Mac. Nothing needs to be kept afterwards, and nothing asks for a
+same Mac. Nothing needs to be kept afterwards, and nothing in it asks for a
 password: the application is the only thing installed, into Applications, by
 you dragging it there.
 
@@ -666,10 +669,10 @@ shasum -a 256 -c SHA256SUMS --ignore-missing
 ```
 
 **Nothing here is signed by a paid developer identity or notarized.** That is
-why the first launch needs right-click Open. The bundle is ad-hoc signed,
-which is what makes that dialog answerable rather than the dead end macOS
-shows for an unsigned one. Fetching with `curl` rather than a browser avoids
-the mark being set at all.
+why the first launch needs Open Anyway. The bundle is ad-hoc signed, which is
+what makes that warning answerable rather than the dead end macOS shows for an
+unsigned one. Fetching with `curl` rather than a browser avoids the mark being
+set at all.
 
 Two more things will otherwise cost you a session, both of them macOS rather
 than this project:

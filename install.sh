@@ -635,12 +635,11 @@ install_proxy()
 # The application, when there is one beside us.
 ################################################################
 
-# A downloaded app carries com.apple.quarantine, and macOS tells the person
-# it is damaged and offers to move it to the bin: that message means the
-# bundle is quarantined and not signed by a known developer, not that
-# anything is wrong with it, and right-click Open does not get past it.
-# Clearing the attribute is what does. The app cannot do this for itself,
-# which is why it is worth doing from here.
+# A downloaded app carries com.apple.quarantine, and macOS blocks its first
+# launch, because nothing here is signed by a paid developer identity. The
+# person gets past that with Open Anyway in System Settings, or never meets it
+# where the attribute is cleared. The app cannot do this for itself, which is
+# why it is worth doing from here.
 install_app()
 {
 	dst=$HOME/Applications/crossover-wheel.app

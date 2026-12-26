@@ -3309,7 +3309,7 @@ static const struct {
  *
  * The download it fetches carries no quarantine flag, because that is set by
  * whatever downloads a file and this is not a browser. So an update installed
- * here needs none of the right-click Open and drag-to-Applications the first
+ * here needs neither the Open Anyway nor the drag-to-Applications the first
  * install did. That is the whole reason for doing it in place rather than
  * opening the releases page.
  */

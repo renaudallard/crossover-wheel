@@ -4,8 +4,8 @@ Force feedback for a Thrustmaster T150 in games running under CrossOver.
 The Logitech G923 PlayStation edition is tested and works. Support for the
 Logitech G29 is written and has not yet run on one.
 
-No kext, no system extension, no SIP or AMFI change, and no password at any
-point. Everything happens in your own account and the daemon that talks to the
+No kext, no system extension, no SIP or AMFI change, and nothing that runs as
+root. Everything happens in your own account and the daemon that talks to the
 wheel runs unprivileged.
 
 THE SWITCH ON A T150 OR A G29 GOES TO PS3
@@ -37,13 +37,14 @@ INSTALL
 Open the disk image and drag crossover-wheel onto the Applications shortcut
 beside it. Then launch it from Applications.
 
-The first launch only: RIGHT-CLICK the app and choose Open, rather than
-double-clicking, and confirm. macOS marks everything a browser downloads and
-asks about anything not signed by a paid Apple developer account. Nobody has
-paid for one here. You meet that dialog once and never again.
+macOS blocks the first launch, because it marks everything a browser downloads
+and nothing here is signed by a paid Apple developer account. Press DONE in the
+warning, not Move to Trash. Then open System Settings, Privacy and Security,
+scroll down, press OPEN ANYWAY and confirm with your login password. The button
+is there for about an hour after the launch that was blocked. You do this once.
 
-No password is asked for at any point. Nothing is installed outside your own
-account.
+The app itself never asks for a password. Apart from the app, nothing is
+installed outside your own account.
 
 The app then asks which CrossOver bottle your game is in and puts the proxy
 there. That is the only thing it installs: it carries its own copy of the
@@ -185,10 +186,6 @@ session.
 
 Approve the wheel. On an Apple Silicon laptop: System Settings, Privacy and
 Security, Accessories. Until you do, the wheel appears nowhere at all.
-
-These binaries are unsigned and not notarized, so a browser download is
-quarantined and macOS refuses to run it. install.sh clears that flag on
-everything it installs.
 
 AFTER UNPLUGGING AND REPLUGGING
 
