@@ -1,15 +1,18 @@
 # Phase 0: the measurements
 
 Nothing else in this repository was worth writing until these questions were
-answered on real hardware. Most now are. This file is what remains open, and
-the procedure for rerunning what is settled when something changes.
+answered on real hardware. On a T150 they all are now, and this file is the
+procedure for rerunning one when something changes. Still open are the effects
+nobody has felt on a T150, which the README lists, telling the square from the
+triangle, at the end of question 5, and what the two Logitech wheels have to
+show, which has a section for each.
 
 **The questions that decide the project are answered yes.** The wheel obeys
 settings sent through `IOHIDDeviceSetReport`, unprivileged and without taking
 the device from CrossOver, and it renders force feedback the same way once
-`42 04` has opened its input. What is left is whether this project's own code
-can reach it, which is questions 6b, 7 and 8.
-[What is already settled](#what-is-already-settled) says which is which, so
+`42 04` has opened its input. This project's own code does both, for a real
+game too, which is questions 6b, 7 and 8.
+[What is already settled](#what-is-already-settled) lists the answers, so
 nothing here has to be run twice.
 
 **Do them in this order.** The wheel rests holding a full autocenter, which
@@ -116,9 +119,9 @@ false for this wheel**, and A19 is the measurement.
 
 ## The order to run these in
 
-The unanswered questions first. Everything else is a rerun, worth the time
-only when something it depends on has changed, which is how test 13 spent
-most of a session re-proving what was already proven.
+Each of these is a rerun now, worth the time only when something it depends on
+has changed. Test 13 spent most of a session re-proving what was already
+proven.
 
 1. **Question 1**, what macOS publishes. Always.
 2. **Question 2**, the mode switch, if question 1 found `B65D`. `t150boot`,
@@ -126,8 +129,8 @@ most of a session re-proving what was already proven.
 3. **The input path**, solved in test 16 with `SDL_JOYSTICK_HIDAPI=0` in
    the bottle's environment, which belongs in `cxbottle.conf` so it
    cannot be forgotten. RESEARCH.md A35, B10 and B11 if it regresses.
-4. **Question 7**, the daemon on its own backend. Half answered, and the
-   precondition for question 8.
+4. **Question 7**, the daemon on its own backend, which is the precondition
+   for question 8.
 5. **Question 8**, a game reaching the wheel. **Answered: Assetto Corsa
    drives the wheel through the whole chain.** Kept as the procedure for
    any other game, and the cheapest form of it is now the daemon's own log
@@ -509,12 +512,12 @@ application may well have switched it first.
 
 ## Question 7: does the daemon reach the wheel?
 
-**Half answered by test 13.** The daemon found the wheel, opened it
+**Answered.** In test 13 the daemon found the wheel, opened it
 unprivileged, printed its startup lines, and on Ctrl-C its shutdown
 stopped a runaway effect the probes had left playing, which proves its
 packets reach the wheel. It has since rendered effects a client asked for, a
 constant force and a damper that were both felt, and then the same for a real
-game: Assetto Corsa asks and the wheel answers. RESEARCH.md A31 and A43.
+game: Assetto Corsa asks and the wheel answers. RESEARCH.md A31, A43 and A46.
 
 The daemon also scrubs on acquire now: it stops every slot and closes the
 input the moment it takes the wheel, then opens the input again and holds it,
@@ -769,7 +772,7 @@ open`.
 
 ## What the answers decide
 
-Struck through where the wheel has already answered.
+The last column has what a T150 answered.
 
 | Outcome | Consequence | |
 | --- | --- | --- |
@@ -778,11 +781,11 @@ Struck through where the wheel has already answered.
 | `probe_intr -a 0` frees it as well | Both transports reach the firmware, so the interrupt OUT route is a fallback rather than the plan. | **measured** |
 | Neither frees it | The transport is not the problem and the packet layout is. | did not happen |
 | The switch works without `sudo` | The finished tool never needs a password. | **measured**, and `t150boot` is that tool |
-| It moves on an idle desktop but not with a game running | Something in the bottle is seizing the device. Find out what before writing anything. | still untested |
+| It moves on an idle desktop but not with a game running | Something in the bottle is seizing the device. Find out what before writing anything. | did not happen: Assetto Corsa drives it (A46) |
 | Settings work but the force feedback packets do nothing | The transport is fine and the packet layout is wrong. | superseded: it was the missing `42 04`, not the layout (A28) |
 | A contiguous type code plays a waveform | Square or triangle stops being a downgrade. Record which code. | **answered**: `0x4020` square and `0x4021` triangle, both from the vendor's own type table, neither downgraded (A29, A34, A40); `0x4025` is off the end of that table and renders nothing |
 | Buttons change on the IN pipe but CrossOver sees none | An input path problem above USB, in macOS HID, SDL or winebus. Not a force feedback problem. | **measured** |
-| The daemon opens the wheel and CrossOver keeps it | The non-seizing open holds, which is the assumption the whole design rests on. | **measured**: a game reads the wheel through CrossOver while the daemon drives it (A43) |
-| A game's effects reach the wheel and it moves | The project does what it was built for. | **measured**: Assetto Corsa, on a T150 (A43) |
+| The daemon opens the wheel and CrossOver keeps it | The non-seizing open holds, which is the assumption the whole design rests on. | **measured**: a game reads the wheel through CrossOver while the daemon drives it (A46) |
+| A game's effects reach the wheel and it moves | The project does what it was built for. | **measured**: Assetto Corsa, on a T150 (A46) |
 | the switch needs root | One `sudo` per plug-in, and sleep, wake or a replug drops the wheel back to boot mode, so it is a mid-race failure too. | not needed |
 | the switch needs `-s` | Reconsider the design before writing more code. | not needed |
