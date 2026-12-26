@@ -188,8 +188,8 @@ install_binaries()
 	done
 
 	# Downloaded through a browser these are quarantined and macOS refuses
-	# to run them, because they are unsigned and not notarized. Harmless
-	# where there is no quarantine to clear.
+	# to run them, because they are not notarized. Harmless where there is
+	# no quarantine to clear.
 	if command -v xattr >/dev/null 2>&1; then
 		say "  clearing the quarantine"
 		for b in $MACOS_BINARIES; do
