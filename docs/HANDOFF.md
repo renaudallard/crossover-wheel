@@ -210,9 +210,9 @@ CrossOver keeps the wheel throughout. `probe_intr` does the same on the
 interrupt OUT pipe, so both transports reach the firmware. RESEARCH.md A19.
 
 The earlier runs that concluded the opposite were all sending `-A`, the
-autocenter enable flag, which is a no-op on macOS: the effect is active
-whenever no application has the wheel's input open, so the flag changes
-nothing observable and only the force releases the wheel. RESEARCH.md A15.
+autocenter enable flag. It did nothing in them: the effect is active whenever
+no application has the wheel's input open, and none had, so the flag changed
+nothing observable and only the force released the wheel. RESEARCH.md A15.
 C7, which predicted that the HID path could not work at all, is measured
 false for this wheel.
 
@@ -233,9 +233,9 @@ Two traps, and the second one cost this project six sessions:
 - **Release the wheel with `-a 0`, never with `-A`.** The wheel rests holding
   a full autocenter and feels locked, and `-A` only clears a flag that says
   whether the autocenter survives an application opening the input. It does
-  nothing while nothing has the input open, which on macOS is always. Every
-  run that concluded the firmware ignores us was sending it. A wrong "no"
-  here nearly killed a viable project.
+  nothing while nothing has the input open, and on macOS nothing opens it but
+  the daemon and a probe told to. Every run that concluded the firmware
+  ignores us was sending it. A wrong "no" here nearly killed a viable project.
 
 ## 7. Build order after the gate
 

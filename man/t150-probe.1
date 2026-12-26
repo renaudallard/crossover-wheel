@@ -1,4 +1,4 @@
-.Dd August 3, 2026
+.Dd December 26, 2026
 .Dt T150-PROBE 1
 .Os
 .Sh NAME
@@ -192,8 +192,10 @@ is what frees a held wheel.
 Clear the autocenter enable flag. This does
 .Em not
 free a held wheel: the flag only says whether the autocenter survives a
-process opening the wheel's input, and the effect is always active while
-nothing has it open, which on macOS is always. Only the force releases it.
+process opening the wheel's input. While nothing has it open the effect is
+always active, and only the force releases it. On macOS nothing opens it but
+.Xr crossover-wheeld 8
+and a probe told to.
 .It Fl r Ar degrees
 Set the rotation range.
 .It Fl g Ar gain
