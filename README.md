@@ -82,8 +82,8 @@ on a measurement that did not support them.
 
 <img src="dist/icons/crossover-wheel-256.png" alt="" width="96" align="right">
 
-**Needs macOS 26 or newer, on Apple Silicon.** That is the only release any of
-this has been measured on, and the measurements are the design.
+**Needs macOS 26 or newer, on Apple Silicon.** That is the oldest release any
+of this has been measured on, and the measurements are the design.
 
 **One download.** Get `crossover-wheel-<version>.dmg` from the
 [releases page](https://github.com/renaudallard/crossover-wheel/releases),

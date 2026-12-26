@@ -27,12 +27,12 @@ UNAME_S := $(shell uname -s)
 # Saying it to the compiler is what makes it enforce it: an API newer than this
 # becomes a warning, and strict turns that into an error.
 #
-# Twenty six because that is the only release any of this has been measured
-# on, and the measurement is the design. RESEARCH.md B6: macOS 26 added an
-# fClientSeized check to setReport, so a non-seizing write fails the moment
-# anything else seizes the device, and B6 says in as many words that older
-# IOHIDFamily sources are misleading here. The whole non-seizing open rests on
-# that reading. HANDOFF.md and README.md have said "macOS 26 or newer" since
+# Twenty six because that is the oldest release any of this has been measured
+# on, and the measurement is the design. RESEARCH.md B6: setReport has an
+# fClientSeized check, so a non-seizing write fails the moment anything else
+# seizes the device, and the whole non-seizing open rests on that. By its
+# source the check is as old as macOS 13, but nothing before 26 has been tried
+# with a wheel. HANDOFF.md and README.md have said "macOS 26 or newer" since
 # the beginning; this makes the build and the bundle say it too.
 #
 # It was briefly 12, on the narrower ground that kIOMainPortDefault is named
