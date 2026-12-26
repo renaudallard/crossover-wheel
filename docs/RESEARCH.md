@@ -2367,7 +2367,7 @@ the source:
 - The PS3 third-party HIDAPI driver therefore claims a T150 at enumeration,
   "might be supported by this driver, enumerate and find out", and probes
   it with a Sony third-party feature report query, against a wheel whose
-  descriptor declares a one-byte feature report.
+  firmware mode descriptor declares no feature report at all.
 - Meanwhile the IOKit joystick backend's device-arrival callback finds
   `HIDAPI_IsDevicePresent()` true, comments "The HIDAPI driver is taking
   care of this device", and returns without adding it. When HIDAPI's probe
