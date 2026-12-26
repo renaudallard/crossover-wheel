@@ -28,14 +28,16 @@ pid=$3
 
 [ -d "$new" ] || { echo "no new application at $new" >&2; exit 1; }
 
-# Wait for it to quit, but not forever: something has gone wrong if it has not
-# gone in twenty seconds, and swapping a bundle under a running process is how
-# you get a half-updated application.
+# Wait for it to quit. It stops its daemon first, which waits for the wheel to
+# take what is queued for it, and one that goes after this has given up is not
+# opened again. Not forever though: something has gone wrong if it has not gone
+# in ten minutes, and swapping a bundle under a running process is how you get a
+# half-updated application.
 i=0
 while kill -0 "$pid" 2>/dev/null; do
 	i=$((i + 1))
-	if [ "$i" -gt 100 ]; then
-		echo "it is still running after 20s, leaving it alone" >&2
+	if [ "$i" -gt 3000 ]; then
+		echo "it is still running after 10 min, leaving it alone" >&2
 		exit 1
 	fi
 	sleep 0.2

@@ -132,6 +132,32 @@ test_a_swap_that_works()
 	    fail "nothing was put back on screen after a successful swap"
 }
 
+# The application stops its daemon before it goes, and that waits for the wheel.
+# The "sleep" here takes no time and ends the process at the 150th one, which is
+# half a minute of the real one.
+test_it_waits_for_one_that_is_slow_to_quit()
+{
+	build_tree
+	sleep 60 &
+	live=$!
+	cat > "$work/bin/sleep" <<EOF
+#!/bin/sh
+printf x >> "$work/naps"
+[ "\$(wc -c < "$work/naps")" -ne 150 ] || kill $live
+EOF
+	chmod +x "$work/bin/sleep"
+
+	run_update "$work/staged/crossover-wheel.app" \
+	    "$work/apps/crossover-wheel.app" "$live" ||
+	    fail "an application that took its time to quit was given up on"
+	kill "$live" 2>/dev/null
+
+	bundle_is "$work/apps/crossover-wheel.app" new ||
+	    fail "the swap did not wait for an application slow to quit"
+	grep -q "^$work/apps/crossover-wheel.app$" "$work/open.log" ||
+	    fail "nothing was put back on screen after a slow quit"
+}
+
 # The application on another volume, and no room there for the new one. What was
 # copied has to go, and must never be what is put back on screen.
 test_half_a_copy_changes_nothing()
@@ -389,6 +415,7 @@ test_it_waits_for_the_process_to_go()
 }
 
 test_a_swap_that_works
+test_it_waits_for_one_that_is_slow_to_quit
 test_half_a_copy_changes_nothing
 test_a_failed_move_aside_changes_nothing
 test_a_reason_that_cannot_be_written_still_opens_the_application
