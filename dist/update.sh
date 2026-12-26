@@ -40,8 +40,8 @@ while kill -0 "$pid" 2>/dev/null; do
 	sleep 0.2
 done
 
-# The application quit before calling this, so nothing is running and nothing
-# is watching stderr. Every way out from here therefore has to end with an
+# The application has quit by now, so nothing is running and nothing is
+# watching stderr. Every way out from here therefore has to end with an
 # application on screen again, or the person is left with a machine that has
 # the old version on disk, nothing in the menu bar, and no idea why.
 reopen()

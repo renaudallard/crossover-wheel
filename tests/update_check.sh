@@ -3,8 +3,8 @@
 # update_check.sh - drive dist/update.sh against synthetic application bundles.
 #
 # update.sh is the only code in this project whose failure mode is that the
-# person has no application at all. It runs unattended on every user's machine,
-# after the application has already quit, with nothing watching stderr, which
+# person has no application at all. It does its work unattended on every user's
+# machine, once the application has quit, with nothing watching stderr, which
 # is the reason its own comment gives for every exit having to end with
 # something back on screen. It has already had one fault of exactly that shape,
 # and a regression of it is invisible: the swap still works, and only the
