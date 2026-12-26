@@ -3099,8 +3099,14 @@ turned on.
    Apple supports arrive through plain IOKit instead and lose what only
    GameController gave them with HIDAPI off, such as rumble, except that
    with hidraw on DualShock 4 and DualSense ride the IOHID bus (B10), which
-   the line does not touch. Neither the fix nor the cost is measured. Open
-   until the tester reports whether the line brings the wheel back.
+   the line does not touch. Neither the fix nor the cost is measured.
+
+   The wheel has been in the bottle on macOS 27 since, though not every time.
+   The tester's `+hid` traces of 2026-10-04 and 2026-10-06, each a cold start
+   from Terminal, have SDL adding `044f:b677` in the Steam bottle. Earlier on
+   2026-10-04 the tester had seen no controller; where was not recorded. The
+   line was in place all three times, so nothing says yet whether it is why.
+   Open until a run without it does.
 
    > SDL `release-2.30.12`: `src/joystick/darwin/SDL_iokitjoystick.c`
    > `JoystickAlreadyKnown()`, and `GetDeviceInfo()`, which returns before

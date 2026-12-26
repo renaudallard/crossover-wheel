@@ -564,6 +564,12 @@ The goal is met: a game drives the wheel, and the parts that used to need a
 person babysitting them, replug, daemon restarts, boot mode, do it themselves
 now. What follows is what is genuinely unfinished, and it is short.
 
+**macOS 27.** The wheel went missing from the bottle there with nothing else
+changed. The install now writes `SDL_JOYSTICK_MFI=0` for the suspected reason.
+With that line in place, two traces have the wheel in the bottle and one
+report had it missing, so nothing shows yet whether the line helps
+([`docs/RESEARCH.md`](docs/RESEARCH.md) E9).
+
 **The knock at four positions.** With a condition effect running, the wheel
 gives a small knock when it is left standing at 0, 135, 270 and 405 degrees,
 an eighth of its travel apart. This is the wheel and not this software:
