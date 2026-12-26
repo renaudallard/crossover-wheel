@@ -856,8 +856,8 @@ which is the one number that has independent support.
 > **Superseded for the damper by A46.** A damper has since been driven on
 > hardware across its whole coefficient range and judged as a damper, light
 > when the wheel is turned slowly and heavy when it is spun fast, and a
-> damper and a constant have been rendered together. Springs, envelopes,
-> ramps and per-effect gain are still untested.
+> damper and a constant have been rendered together. The sine, both
+> sawtooths, springs, envelopes, ramps and per-effect gain are still untested.
 
 **A29. A28 replicated, two for two, and the force is a force rather than a
 lock.** A single session ran the same upload four times, twice without the
