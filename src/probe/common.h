@@ -1,5 +1,5 @@
 /*
- * common.h - helpers shared by the three probe tools.
+ * common.h - helpers shared by the four probes, t150ctl and t150boot.
  *
  * Copyright (c) 2026 Renaud Allard
  * SPDX-License-Identifier: BSD-2-Clause
