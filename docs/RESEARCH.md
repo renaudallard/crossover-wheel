@@ -3112,8 +3112,9 @@ turned on.
    perfectly well as `dinput8_orig.dll`, and the `dinput8.dll` already in a
    bottle's `system32` is a placeholder that must not be copied. A bottle can
    move the builtin directory with `DllPath` in `cxbottle.conf`, so the
-   installer reads that first and falls back to searching. The check that
-   tells the two apart is the `Wine builtin DLL` signature at byte 64.
+   installer reads that first and falls back to searching, passing over the
+   copy for 32-bit programs. The check that tells the builtin from the
+   placeholder is the `Wine builtin DLL` signature at byte 64.
 9. **Open.** Does macOS 27's GameController framework claim the T150, and is
    that why the wheel is gone from the bottle? Reported on 2026-10-03: on
    macOS 27, with CrossOver 26.3 unchanged, `"SDL_JOYSTICK_HIDAPI" = "0"`

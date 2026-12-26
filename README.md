@@ -1211,7 +1211,8 @@ From a release, the proxy is inside the application, at
 `crossover-wheel.app/Contents/Resources/t150-dinput8.dll`, in place of
 `build/bin/t150-dinput8.dll`. A bottle can move the builtin
 directory with `DllPath` in its `cxbottle.conf`, and
-`find "$CX_ROOT" -name dinput8.dll` says where it went.
+`find "$CX_ROOT" -name dinput8.dll` says where it went. One in `i386-windows`
+is for 32-bit programs, and the proxy cannot load it.
 
 **Copy CrossOver's builtin, and only that, as `dinput8_orig.dll`.** The
 `dinput8.dll` already in `system32` is a placeholder carrying no

@@ -32,11 +32,12 @@ fail()
 
 # A Wine builtin says so in its DOS stub; the proxy is a PE carrying the
 # marker install.sh looks for. Neither has to be a real PE, only to answer the
-# two questions install.sh asks of them.
+# questions install.sh asks of them. $2 is the builtin's machine, as make_pe
+# takes it, and x86_64 when there is none.
 make_builtin()
 {
-	{ printf 'MZ'; printf '\0%.0s' $(seq 1 62); \
-	  printf 'This is a Wine builtin DLL, and not a real one.\n'; } > "$1"
+	machine=${2-'\144\206'}
+	make_pe "$1" "$machine" 'This is a Wine builtin DLL, not a real one.'
 }
 
 make_proxy()
@@ -91,14 +92,15 @@ build_tree()
 }
 
 # A file with just enough PE about it to carry a machine type: the signature
-# offset at byte 60, the signature at 128, and the machine word after it.
+# offset at byte 60, the signature at 128, and the machine word after it. The 64
+# bytes before the signature are the DOS stub, which is $3.
 make_pe()
 {
 	{
 		printf 'MZ'
 		dd if=/dev/zero bs=1 count=58 2>/dev/null
 		printf '\200\000\000\000'
-		dd if=/dev/zero bs=1 count=64 2>/dev/null
+		printf '%-64s' "${3-}"
 		printf 'PE\000\000'
 		printf "$2"
 	} > "$1"
@@ -441,6 +443,40 @@ test_a_32_bit_bottle_is_refused()
 	installed_in alpha && fail "a 32-bit bottle was written to anyway"
 }
 
+# The proxy can hand over to a 64-bit builtin of Wine's and to nothing else. Not
+# to one for 32-bit programs, to one that is cut short before it says what it
+# was built for, or to a DLL that is not Wine's: not from where DllPath points,
+# not when they are all there is, and not in place of the right one, whichever
+# the search meets first.
+test_only_a_64_bit_builtin_is_taken()
+{
+	build_tree alpha
+	wine=$work/cx/lib/wine
+	sys32=$work/bottles/alpha/drive_c/windows/system32
+	mkdir "$wine/i386-windows" "$wine/aarch64-windows" "$wine/cut-short" \
+	    "$wine/not-wine"
+	make_builtin "$wine/i386-windows/dinput8.dll" '\114\001'
+	printf '"DllPath" = "%s"\n' "$wine/i386-windows" \
+	    >> "$work/bottles/alpha/cxbottle.conf"
+	make_pe "$wine/not-wine/dinput8.dll" '\144\206'
+	head -c 128 "$wine/x86_64-windows/dinput8.dll" \
+	    > "$wine/cut-short/dinput8.dll"
+	rm "$wine/x86_64-windows/dinput8.dll"
+
+	run_install "" --no-binaries --no-app &&
+	    fail "a DLL that the proxy cannot hand over to was installed"
+	grep -q "cannot find CrossOver's 64-bit builtin" "$work/out" ||
+	    fail "it did not say that there is no builtin to use"
+	[ -e "$sys32/dinput8_orig.dll" ] &&
+	    fail "such a DLL was copied into the bottle"
+
+	make_builtin "$wine/aarch64-windows/dinput8.dll" '\144\252'
+	run_install "" --no-binaries --no-app ||
+	    fail "the 64-bit builtin beside them was not found"
+	cmp -s "$wine/aarch64-windows/dinput8.dll" "$sys32/dinput8_orig.dll" ||
+	    fail "the builtin installed is not the 64-bit one"
+}
+
 # And the absence of syswow64 says nothing: it is where a prefix keeps its
 # 32-bit DLLs, and a bottle that needs none has none. Refusing on that blocked
 # the install outright for every bottle built without 32-bit support.
@@ -541,6 +577,7 @@ test_the_mfi_setting_is_matched_by_value
 test_hidraw_is_turned_off_in_the_bottle
 test_a_third_party_wrapper_is_never_lost
 test_a_32_bit_bottle_is_refused
+test_only_a_64_bit_builtin_is_taken
 test_a_bottle_without_syswow64_is_still_installed_into
 test_the_application_is_installed_when_it_is_there
 test_the_old_names_are_replaced

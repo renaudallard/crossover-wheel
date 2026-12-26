@@ -300,6 +300,17 @@ choose_bottle()
 	done
 }
 
+# The builtin the proxy can hand over to. A tree may hold one for 32-bit
+# programs too, with the same name and the same marker, and a 64-bit DLL cannot
+# load that.
+is_64bit_builtin()
+{
+	case $(pe_machine "$1") in
+	8664|aa64)	is_wine_builtin "$1" ;;
+	*)		return 1 ;;
+	esac
+}
+
 # CrossOver can move its builtins with DllPath in cxbottle.conf, so look
 # rather than assume.
 find_builtin()
@@ -311,14 +322,14 @@ find_builtin()
 	for c in "$dllpath/dinput8.dll" \
 	    "$CX_ROOT/lib/wine/x86_64-windows/dinput8.dll"; do
 		[ -n "$c" ] || continue
-		if [ -f "$c" ] && is_wine_builtin "$c"; then
+		if [ -f "$c" ] && is_64bit_builtin "$c"; then
 			printf '%s\n' "$c"
 			return 0
 		fi
 	done
 
 	found=$(find "$CX_ROOT" -name dinput8.dll 2>/dev/null | while read -r f; do
-		is_wine_builtin "$f" && { printf '%s\n' "$f"; break; }
+		is_64bit_builtin "$f" && { printf '%s\n' "$f"; break; }
 	done)
 	[ -n "$found" ] || return 1
 	printf '%s\n' "$found"
@@ -470,7 +481,7 @@ install_proxy()
 	check_bottle_env "$bdir/cxbottle.conf"
 
 	if ! builtin=$(find_builtin "$bdir"); then
-		warn "cannot find CrossOver's builtin dinput8.dll under"
+		warn "cannot find CrossOver's 64-bit builtin dinput8.dll under"
 		warn "  $CX_ROOT"
 		app_management_hint
 		die "nothing was changed in the bottle"
