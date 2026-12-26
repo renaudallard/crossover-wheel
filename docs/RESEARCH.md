@@ -434,6 +434,8 @@ The test that would mean something is the whole sequence in **one**
 `probe_intr` capture, because the release re-enumerates the device and an
 uploaded effect is unlikely to survive it.
 
+> **It does survive.** See the note under A20.
+
 A second session ran the effect sequences again and again saw no movement,
 and again sent every packet through `probe_setreport`. That was this
 project's fault, not the tester's: PROBES.md and the README both still
@@ -548,6 +550,9 @@ moment the last packet goes out, and the release is a
 correct upload and a wrong one produce the same silence. `-H` was added to
 hold the device open instead, and no run has yet used it.
 
+> **It does survive.** An effect played on through two capture and release
+> cycles (A30). This run was silent because nothing had sent `42 04` (A28).
+
 **The HID attempt.** The same four effect packets through `probe_setreport`,
 which A19 later showed reaches the firmware. Also silent, and also
 confounded: the last autocenter force sent before it was `40 03 64 00`, and
@@ -613,6 +618,8 @@ to this one: the autocenter was at zero, the gain was set, all six packets
 went out, and the HID path does not re-enumerate the wheel. The one thing it
 does do is close the handle immediately afterwards, and whether an effect
 survives an `IOHIDDeviceClose` is unknown.
+
+> **It does** (A30). Nothing had opened the wheel's input here either (A28).
 
 **The interrupt OUT run alongside it is still not readable**, for a reason
 that is this project's fault again. `-H` reused the reader's own instructions,
@@ -704,6 +711,9 @@ sudo probe_intr -N 32 -H 15 -x "42 04" -x "40 03 00 00" -x "43 60" \
     -x "02 1c 00 00 00 00 00 00 00 46 54" -x "03 0e 00 20" \
     -x "01 00 00 40 ff ff 00 00 00 0e 00 1c 00 00 00" -x "41 00 41 01"
 ```
+
+> **The input stays open** when the tool exits (A30), so this does not need
+> `-H`.
 
 > `hid-t150/hid-t150.c` `t150_init()`, and `hid-t150/input.c`
 > `t150_input_open()` and `t150_input_close()`.

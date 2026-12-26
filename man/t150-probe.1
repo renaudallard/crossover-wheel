@@ -112,9 +112,11 @@ Set the gain in raw hardware units, 0 to 0x80. Full scale is 0x80 and not
 Send a raw payload given as hex, for example
 .Dq 40 11 ff 7f .
 May be given up to eight times, in which case every payload is sent in order
-on the same open handle. A force feedback upload needs exactly that: three
-packets that the wheel correlates through slot keys, then a fourth to start
-the effect, with the autocenter cleared and the gain set ahead of them.
+on the same open handle. A force feedback upload needs exactly that: the
+wheel's input opened with
+.Dq 42 04 ,
+the autocenter cleared and the gain set, then three packets that the wheel
+correlates through slot keys, and a fourth to start the effect.
 .El
 .Pp
 .Nm probe_ep0
@@ -146,10 +148,8 @@ The default is 0x0006, the T150 row.
 .Nm probe_intr
 writes on the interrupt OUT pipe instead of through the HID layer. The wheel
 obeys both, so this is the cross-check and the reader, not the only way in.
-Settings survive the release because the wheel keeps them; an effect does not,
-which is what
-.Fl H
-is for.
+What it writes outlives the release: the wheel keeps its settings, and an
+effect plays on until something stops it or closes the wheel's input.
 Reaching that pipe means capturing the wheel away from macOS, so this tool
 .Em needs root ,
 unlike every other tool here. It captures, writes and hands the wheel back on
@@ -183,7 +183,8 @@ so close what you open, with
 or the wheel keeps rendering whatever was last started.
 .It Fl C
 Close the wheel's input,
-.Dq 42 00 .
+.Dq 42 00 ,
+which ends any effect still playing.
 .It Fl a Ar force
 Autocenter to
 .Ar force ,
@@ -204,10 +205,11 @@ Set the rotation range.
 Set the gain, 0 to 10000.
 .It Fl H Ar seconds
 After writing, hold the wheel this long instead of handing it straight back,
-reading the interrupt IN pipe while it waits. An uploaded effect does not
-survive the release, because the release re-enumerates the wheel, so a force
-feedback test without this cannot show anything however correct its packets
-are.
+reading the interrupt IN pipe while it waits. An effect that moves the wheel
+shows there, as reports that change with nobody touching it.
+It plays on after the release, until something stops it or
+.Fl C
+closes the wheel's input.
 .It Fl R Ar seconds
 Write nothing. Read the interrupt IN pipe instead and print every report that
 differs from the one before, which is how to see what the wheel puts on the
@@ -215,9 +217,8 @@ wire with nothing above the USB layer in the way. A button that produces no
 line here never left the wheel. It ends with a mask of every bit that moved
 at any point, which stays readable when an analogue axis jitters at rest.
 .It Fl x Ar bytes
-Raw hex payload, repeatable. Every packet goes out on one capture, which
-matters for a sequence such as a force feedback upload, because the release
-re-enumerates the wheel.
+Raw hex payload, repeatable up to eight times. Every packet goes out on one
+capture, so one run can open the wheel's input, upload an effect and start it.
 .El
 .Pp
 If it is killed between the capture and the release the wheel stays gone from
@@ -280,10 +281,12 @@ shown to put all thirteen of its buttons on the wire:
 .Pp
 .Dl $ sudo probe_intr -R 15
 .Pp
-Upload an effect and give it ten seconds to do something before the wheel
-goes back:
+Open the wheel's input, upload an effect, read for ten seconds what it does to
+the wheel, then close the input, which ends it:
 .Pp
+.Dl $ sudo probe_intr -O
 .Dl $ sudo probe_intr -N 32 -H 10 -x \(dq02 1c ...\(dq -x \(dq41 00 41 01\(dq
+.Dl $ sudo probe_intr -C
 .Sh SEE ALSO
 .Xr crossover-wheel 7
 .Pp

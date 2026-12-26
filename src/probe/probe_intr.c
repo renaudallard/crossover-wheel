@@ -8,10 +8,10 @@
  *
  * Reaching this pipe from userspace means taking the device away from the HID
  * driver, which is what this does: capture, write, release. That is the price,
- * and it is why the daemon uses the HID path instead. Settings survive the
- * release because the wheel keeps them. An uploaded effect does not, because
- * the release re-enumerates the wheel, so -H holds the device open for a while
- * first and a force feedback test is meaningless without it.
+ * and it is why the daemon uses the HID path instead. What it wrote outlives
+ * the release: the wheel keeps its settings, and an effect plays on until
+ * something stops it or closes the wheel's input, RESEARCH.md A30. -H holds
+ * the device open for a while first, to read what the wheel does meanwhile.
  *
  * Having the device captured also allows the opposite direction: -R reads the
  * interrupt IN pipe, which is the only way to see what the wheel reports
@@ -612,12 +612,11 @@ usage(void)
 	    "  -I           send the initialisation the Linux driver sends on\n"
 	    "               this pipe, then the mode switch, in one capture.\n"
 	    "               Run it on a wheel still at the boot id 0x%04x.\n"
-	    "  -O           open the wheel's input, 42 04. The firmware tracks\n"
-	    "               whether an application has the input open and the\n"
-	    "               autocenter is unconditionally active while none\n"
-	    "               has, so effects may be gated the same way. Combine\n"
-	    "               with -H, or nothing holds the input open\n"
-	    "  -C           close the wheel's input, 42 00\n"
+	    "  -O           open the wheel's input, 42 04. The wheel plays no\n"
+	    "               effect while nothing has it open. It stays open\n"
+	    "               after this tool exits, until -C closes it\n"
+	    "  -C           close the wheel's input, 42 00, which ends any\n"
+	    "               effect still playing\n"
 	    "  -a force     autocenter to force (0..10000) and enable it\n"
 	    "  -A           clear the autocenter enable flag. Note this does\n"
 	    "               not free a held wheel: the autocenter is always\n"
@@ -632,8 +631,8 @@ usage(void)
 	    "               them\n"
 	    "  -H seconds   after writing, hold the wheel this long instead of\n"
 	    "               handing it straight back, reading the IN pipe while\n"
-	    "               it waits. An uploaded effect does not survive the\n"
-	    "               release, so a force feedback test needs this\n"
+	    "               it waits, which shows an effect moving the wheel.\n"
+	    "               The effect plays on after the release\n"
 	    "  -x \"40 04 ..\"  send these raw bytes, repeatable up to %d times\n",
 	    T150_VID, T150_PID_FIRMWARE, T150_PID_BOOT, T150_RANGE_MIN,
 	    T150_RANGE_MAX, READ_SECONDS, MAX_PACKETS);
@@ -902,13 +901,11 @@ main(int argc, char *argv[])
 	}
 
 	/*
-	 * Hold the device rather than handing it straight back. An uploaded
-	 * effect does not survive the release, because the release
-	 * re-enumerates the wheel, so without this an effect that worked
-	 * perfectly would still look like nothing happened. Akellacom's T300RS
-	 * driver keeps its session open for exactly this reason and pumps a
-	 * read while it does; reading the IN pipe here does both jobs at once,
-	 * because a wheel that starts pushing also starts reporting movement.
+	 * Hold the device rather than handing it straight back, and read the
+	 * IN pipe meanwhile: a wheel that starts pushing also starts reporting
+	 * movement, so the reports say whether an effect did anything. The
+	 * effect does not need this. It plays on after the release, which is
+	 * RESEARCH.md A30.
 	 */
 	if (rc == 0 && hold > 0 && act != ACT_INIT) {
 		printf("\nholding the wheel for %lu second(s) before handing "

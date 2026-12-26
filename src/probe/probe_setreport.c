@@ -26,10 +26,10 @@
  *   -n   which HID node to write to, when the wheel publishes more than one.
  *
  * -x is repeatable so a whole sequence lands on one open handle. A force
- * feedback upload is four packets that correlate through slot keys, and
- * whether the wheel keeps an uploaded effect across a close is itself
- * unknown, so sending them in separate runs would confuse a negative result
- * with a lost one.
+ * feedback upload is four packets that correlate through slot keys. An effect
+ * that plays outlives a close, RESEARCH.md A30, but whether half an upload
+ * does has not been measured, so sending them in separate runs would confuse a
+ * negative result with a lost one.
  *
  * The device is opened with kIOHIDOptionsTypeNone, never with
  * kIOHIDOptionsTypeSeizeDevice, so a running game keeps receiving input.
