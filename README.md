@@ -602,9 +602,11 @@ a wheel. Springs, envelopes, ramps and per-effect gain are checked against
 Thrustmaster's own Windows driver byte for byte (A40) and have still never
 touched hardware. `probe_setreport -x` plays any of them in one line.
 
-**Telling `0x4020` from `0x4021` back to back**, which is the last waveform
-question. `0x4025` is settled: it renders nothing, because the vendor's own
-effect table has no ninth entry.
+**Playing `0x4020` and `0x4021` back to back**, the one check left on which is
+which. Thrustmaster's own table has the first as the square and the second as
+the triangle (A40), and each has moved a wheel, but nobody has felt one right
+after the other. `0x4025` is settled: it renders nothing, because that table
+has no ninth entry.
 
 **Not blocking, and not planned:** an ARM64EC build for CrossOver 27's
 bottles, and an SCS telemetry plugin, which is the only route by which a
@@ -1477,11 +1479,11 @@ downgraded rather than refused, because a game that gets a refusal from
   wire constant here comes from**. This project did not work the T150's
   protocol out; it read it there, checked it against Thrustmaster's own
   Windows driver, and found four things to correct
-  ([`docs/RESEARCH.md`](docs/RESEARCH.md) A40). The exceptions are the
-  waveform type codes, which appear in neither driver: `0x4020` and `0x4021`
-  were inferred from being contiguous with the codes that are known, and one
-  of them was then confirmed to oscillate on hardware. Which is square and
-  which is triangle is still open.
+  ([`docs/RESEARCH.md`](docs/RESEARCH.md) A40). The exceptions are two
+  waveform type codes that neither Linux driver has: `0x4020` and `0x4021`
+  were inferred from being contiguous with the codes that are known, and both
+  have since oscillated on hardware. The effect table in Thrustmaster's driver
+  says which is which: `0x4020` is the square and `0x4021` the triangle.
 
 Work on other wheels, including the commercial product that ships this same
 architecture, is in [`docs/RESEARCH.md`](docs/RESEARCH.md) section F.

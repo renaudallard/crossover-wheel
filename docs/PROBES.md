@@ -424,11 +424,11 @@ Feel it, then stop it:
 
 For the remaining comparison, run it once with `20 40` and once with
 `21 40` as those two bytes, changing nothing else and stopping each one.
-The same shape twice means `0x4021` is another sine and both downgrades
-stand; a steady linear sweep on one of them means it is the triangle and
-the triangle downgrade can go. When you are done, close the input with the
-cleanup line above, and remember the wheel may need a replug before its
-centre can be trusted.
+By the vendor's table the first is the square, which holds one way and then
+the other, and the second the triangle, which sweeps steadily between the two.
+The same shape twice would mean the table was misread. When you are done,
+close the input with the cleanup line above, and remember the wheel may need a
+replug before its centre can be trusted.
 
 ---
 
