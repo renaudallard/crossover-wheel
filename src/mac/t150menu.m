@@ -155,7 +155,7 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 @property (strong) NSMenuItem *autoUpdateItem;
 /* The version to offer, or nil when there is none: see noteAnswer. */
 @property (copy) NSString *offeredVersion;
-/* And the row that offers it, and says when an update is downloading. */
+/* And the row that offers it, and says what a download is up to. */
 @property (strong) NSMenuItem *updateItem;
 @property (strong) NSMenuItem *checkItem;
 /* Asks hourly whether an automatic check is due. */
@@ -806,7 +806,16 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	self.updateItem.hidden = !self.downloading && ![self updateOffered];
 	self.updateItem.enabled = !self.downloading;
 	self.checkItem.enabled = !self.downloading;
-	if (self.downloading)
+	/*
+	 * An update cannot go in while a dialog is up, whether it has been
+	 * downloaded yet or not (see afterDialogs), and that dialog can be
+	 * behind another application's windows. So the row asks for it to be
+	 * closed.
+	 */
+	if (self.downloading && NSApp.modalWindow != nil)
+		self.updateItem.title =
+		    @"Close this app's message window to update";
+	else if (self.downloading)
 		self.updateItem.title = @"Downloading an update…";
 	else if ([self updateOffered])
 		self.updateItem.title = [NSString stringWithFormat:

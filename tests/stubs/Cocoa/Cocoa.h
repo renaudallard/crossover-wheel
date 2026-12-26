@@ -535,6 +535,7 @@ extern NSString * const NSPasteboardTypeString;
 - (void)activateIgnoringOtherApps:(BOOL)f;
 - (void)terminate:(id)s;
 - (void)run;
+@property (readonly, strong) NSWindow *modalWindow;
 @end
 extern NSApplication *NSApp;
 #define NSApplicationActivationPolicyAccessory ((NSInteger)1)
