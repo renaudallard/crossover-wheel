@@ -25,7 +25,7 @@ work=$root/tmp/update_check.$$
 script=$root/dist/update.sh
 failures=0
 
-trap 'chmod u+w "$work"/*/ 2>/dev/null; rm -rf "$work"' EXIT INT TERM
+trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT INT TERM
 
 fail()
 {
@@ -33,7 +33,7 @@ fail()
 	failures=$((failures + 1))
 }
 
-# Two cases below force a failed move in by taking write permission off a
+# Three cases below force a failure by taking write permission off a
 # directory, and root ignores directory write permission, so there they would
 # report a failure of update.sh where the only thing that failed is the way
 # the case sets itself up. Skipped out loud rather than left to pass or fail
@@ -191,6 +191,64 @@ test_a_stale_copy_and_a_failed_move_in_still_restore_the_application()
 	    fail "the old application came back nested inside its own path"
 }
 
+# The old copy can hold something this user may not delete. The new application
+# is in place by then, so it has to be opened all the same, and the copy that
+# stays must not stop the next update, which has to clear it once it can.
+test_an_old_copy_that_cannot_be_deleted()
+{
+	if [ "$as_root" = 1 ]; then
+		skip "an old copy that cannot be deleted: root can delete it"
+		return
+	fi
+
+	build_tree
+	app=$work/apps/crossover-wheel.app
+	previous=$app.crossover-wheel-previous
+	chmod a-w "$app/Contents"
+
+	run_update "$work/staged/crossover-wheel.app" "$app" "$(dead_pid)" ||
+	    fail "a swap that left the old copy behind reported failure"
+	[ -d "$previous" ] ||
+	    fail "the old copy could be deleted, so this case tests nothing"
+	bundle_is "$app" new ||
+	    fail "the new application is not in place of one that stays"
+	grep -q "^$app$" "$work/open.log" ||
+	    fail "nothing was put back on screen when the old copy stayed"
+
+	: > "$work/open.log"
+	make_bundle "$work/staged/crossover-wheel.app" newer
+	run_update "$work/staged/crossover-wheel.app" "$app" "$(dead_pid)" ||
+	    fail "a copy that cannot be deleted stopped the next update"
+	bundle_is "$app" newer ||
+	    fail "the next update did not get past the copy that stayed"
+	grep -q "^$app$" "$work/open.log" ||
+	    fail "nothing was put back on screen after the next update"
+	[ ! -e "$previous.1" ] ||
+	    fail "the next update left a copy of its own behind"
+
+	# Again with a failed move in, which must bring back the application
+	# and not the copy that stayed.
+	: > "$work/open.log"
+	make_bundle "$work/staged/crossover-wheel.app" newest
+	chmod a-w "$work/staged"
+	run_update "$work/staged/crossover-wheel.app" "$app" "$(dead_pid)" &&
+	    fail "a failed move in beside a copy that stayed reported success"
+	chmod u+w "$work/staged"
+	bundle_is "$app" newer ||
+	    fail "a failed move in did not bring back the application"
+	grep -q "^$app$" "$work/open.log" ||
+	    fail "nothing was put back on screen beside a copy that stayed"
+
+	chmod u+w "$previous/Contents"
+	make_bundle "$previous.1" stale
+	run_update "$work/staged/crossover-wheel.app" "$app" "$(dead_pid)" ||
+	    fail "an update that can clear the copies reported failure"
+	bundle_is "$app" newest ||
+	    fail "the update that can clear the copies did not go in"
+	[ ! -e "$previous" ] && [ ! -e "$previous.1" ] ||
+	    fail "copies that can be deleted again were left behind"
+}
+
 # Nothing to install is not a reason to touch what is there.
 test_a_missing_new_application_changes_nothing()
 {
@@ -246,6 +304,7 @@ test_a_swap_that_works
 test_a_failed_move_in_puts_the_old_one_back
 test_a_stale_previous_copy_does_not_block_the_swap
 test_a_stale_copy_and_a_failed_move_in_still_restore_the_application
+test_an_old_copy_that_cannot_be_deleted
 test_a_missing_new_application_changes_nothing
 test_the_arguments_are_checked
 test_it_waits_for_the_process_to_go

@@ -51,7 +51,15 @@ reopen()
 	open "$1" || :
 }
 
-rm -rf "$old"
+# An earlier update can have left its old copy behind. mv would move into that
+# directory rather than replace it, so if it cannot be deleted this one takes
+# the next free name.
+rm -rf "$old" "$old".* || :
+n=0
+while [ -e "$old" ]; do
+	n=$((n + 1))
+	old=$target.crossover-wheel-previous.$n
+done
 
 if [ -d "$target" ] && ! mv "$target" "$old"; then
 	echo "cannot move the old application aside" >&2
@@ -69,7 +77,9 @@ if ! mv "$new" "$target"; then
 	exit 1
 fi
 
-rm -rf "$old"
+# The new one is in, so an old one that cannot be deleted changes nothing. The
+# next update tries again.
+rm -rf "$old" || :
 
 # Nothing downloaded by the application carries the quarantine flag a browser
 # sets, so this one opens without any of the dialogs the first install needed.
