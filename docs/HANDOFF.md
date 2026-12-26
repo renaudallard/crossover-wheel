@@ -427,10 +427,17 @@ The author's global instructions apply. The project-specific ones:
 | `docs/PROTOCOL.md` | the T150 wire protocol, and what in it is still unconfirmed |
 | `docs/ARCHITECTURE.md` | the design and the rejected alternative |
 | `include/t150/t150.h` | wire constants, each traced to a cited source |
+| `include/t150/g923.h`, `include/t150/g29.h` | the ids, range and mode switch of the two Logitech wheels |
+| `include/t150/revs.h` | an engine's revs, for the rev lights |
 | `include/t150/effect.h` | the normalized effect model the DLL sends |
 | `include/t150/proto.h` | the DLL to daemon wire protocol |
 | `include/t150/encode.h` | normalized effects to wheel packets |
-| `src/lib/` | the portable half: the encoders and the protocol codec |
+| `src/lib/` | the portable half: the encoders, the protocol codec and the engine's revs |
 | `src/t150d/` | the daemon, and `man/crossover-wheeld.8` for how to run it |
+| `src/dll/` | the proxy, cross built to an x86_64 PE |
+| `src/mac/` | the application, and the boot switch code it shares with the daemon, `t150boot` and two probes |
+| `src/tools/` | `t150ctl`, `t150boot`, and `probe_dinput`, which runs in the bottle |
 | `src/probe/` | the four measurement tools |
 | `tests/` | what CI can check without a Mac or a wheel |
+| `install.sh`, `dist/` | the install, the self-update, and what is packed with the binaries |
+| `man/` | the man pages |
