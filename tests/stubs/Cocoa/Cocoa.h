@@ -302,6 +302,10 @@ extern NSRunLoopMode const NSRunLoopCommonModes;
 @interface NSURLResponse : NSObject
 @end
 
+@interface NSHTTPURLResponse : NSURLResponse
+@property (readonly) NSInteger statusCode;
+@end
+
 @interface NSURLSessionTask : NSObject
 - (void)resume;
 @end

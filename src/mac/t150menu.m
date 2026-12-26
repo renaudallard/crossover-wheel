@@ -3672,12 +3672,24 @@ sha256_of(NSData *d)
 
 	[[[NSURLSession sharedSession] dataTaskWithURL:u
 	    completionHandler:^(NSData *img, NSURLResponse *r, NSError *e) {
-		(void)r;
+		NSInteger status = [r isKindOfClass:[NSHTTPURLResponse class]] ?
+		    ((NSHTTPURLResponse *)r).statusCode : 0;
+		NSString *failed = nil;
 
-		if (img == nil || img.length == 0) {
+		/* An error can bring a page of its own, which is no image. */
+		if (e != nil)
+			failed = e.localizedDescription;
+		else if (status != 200)
+			failed = [NSString stringWithFormat:
+			    @"GitHub answered the download with error %ld, so "
+			    "nothing was changed. Check for updates again "
+			    "later.", (long)status];
+		else if (img.length == 0)
+			failed = @"The download was empty.";
+
+		if (failed != nil) {
 			[self afterDialogs:^{
-				[self updateFailed:e != nil ? e.localizedDescription
-				    : @"The download was empty."];
+				[self updateFailed:failed];
 			}];
 			return;
 		}
