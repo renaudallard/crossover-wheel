@@ -473,9 +473,16 @@ typedef NSUInteger NSLineBreakMode;
 @property (readonly) NSArray<NSMenuItem *> *itemArray;
 @end
 
+typedef enum : NSUInteger {
+	NSNoImage = 0,
+	NSImageOnly = 1,
+	NSImageLeft = 2
+} NSCellImagePosition;
+
 @interface NSStatusBarButton : NSObject
 @property (strong) NSImage *image;
 @property (copy) NSString *title;
+@property NSCellImagePosition imagePosition;
 @end
 
 @interface NSStatusItem : NSObject

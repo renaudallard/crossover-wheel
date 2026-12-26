@@ -221,25 +221,29 @@ for here is the session you are about to describe.
 
 **Updates install themselves.** With *Check for updates automatically* ticked
 in the menu, which it is unless you untick it, the application looks for a new
-release every time it starts and then once a day for as long as it runs, and
-says nothing unless there is one. A daily check that could not reach the
-releases page is tried again within the hour. Unticked, it never asks by itself. *Check for
-updates* asks on demand either way, and does answer when there is nothing new. Installing
-one downloads the disk image, checks it against the checksum published beside
-it under that image's own name and refuses to go on without one, verifies its
-signature and that it identifies itself as this application,
-then replaces itself and starts again. Nothing it downloads carries
-the quarantine flag a browser sets, so an update needs none of the right-click
-Open and dragging the first install did. The old copy is moved aside and only
-removed once the new one is in place, so a failure leaves the version you had
-rather than nothing at all. An update and an install into a bottle never run
-at the same time, since the install runs from inside the application the
-update replaces: whichever is asked for second says so and does not start. A
-daemon the menu started stops for the swap and
-starts again in whichever copy comes back; it used to stay stopped, so a game
-launched after an update got no force feedback, and one that lists only force
-feedback devices did not see the wheel at all. One that *Start at login* runs
-belongs to launchd and is not touched.
+release every time it starts, when you tick it, and then once a day for as
+long as it runs, and says nothing unless there is one. When there is, the menu
+bar icon gets a small arrow and the menu a row, *Version … is available*, and
+pressing that row asks whether to install it. It used to ask by itself, in a
+dialog that could open behind the windows of whatever was in front. An
+automatic check that could not reach the releases page is tried again within
+the hour. Unticked, it never asks by itself and shows neither the arrow nor
+the row. *Check for updates* asks on demand either way, and does answer when
+there is nothing new. Installing one downloads the disk image, checks it
+against the checksum published beside it under that image's own name and
+refuses to go on without one, verifies its signature and that it identifies
+itself as this application, then replaces itself and starts again. Nothing it
+downloads carries the quarantine flag a browser sets, so an update needs none
+of the right-click Open and dragging the first install did. The old copy is
+moved aside and only removed once the new one is in place, so a failure leaves
+the version you had rather than nothing at all. An update and an install into
+a bottle never run at the same time, since the install runs from inside the
+application the update replaces: whichever is asked for second says so and
+does not start. A daemon the menu started stops for the swap and starts again
+in whichever copy comes back; it used to stay stopped, so a game launched
+after an update got no force feedback, and one that lists only force feedback
+devices did not see the wheel at all. One that *Start at login* runs belongs
+to launchd and is not touched.
 
 **Going back to an older release is not supported.** Switch *Start at login*
 off before trying it: an older version does not know the login item under the

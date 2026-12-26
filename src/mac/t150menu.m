@@ -39,12 +39,10 @@
 #include "t150/t150.h"
 
 /*
- * The automatic update check, see autoUpdate: the defaults it keeps, the
- * least time between two checks, and how often the timer asks whether that
- * has passed.
+ * The automatic update check, see autoUpdate: the default it keeps, how long
+ * an answer is good for, and how often the timer asks whether that has passed.
  */
 #define AUTO_UPDATE_KEY		@"checkUpdatesAutomatically"
-#define LAST_CHECK_KEY		@"lastUpdateCheck"
 #define UPDATE_DAY_SECS		(24.0 * 60.0 * 60.0)
 #define UPDATE_POLL_SECS	(60.0 * 60.0)
 
@@ -155,8 +153,14 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 @property (strong) NSMenuItem *runItem;
 @property (strong) NSMenuItem *loginItem;
 @property (strong) NSMenuItem *autoUpdateItem;
-/* Asks hourly whether a day has passed since the last automatic check. */
+/* The version to offer, or nil when there is none: see noteAnswer. */
+@property (copy) NSString *offeredVersion;
+/* And the row that offers it. */
+@property (strong) NSMenuItem *updateItem;
+/* Asks hourly whether an automatic check is due. */
 @property (strong) NSTimer *updateTimer;
+/* When a check was last answered, or 0 while an automatic one is not. */
+@property (assign) double lastAnswer;
 /*
  * A setting changed while a game held the wheel, which the daemon takes only
  * when it is restarted, and that waits for the game to let go.
@@ -189,10 +193,6 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
  * daemon that is already being stopped or started.
  */
 @property (assign) unsigned int waiting;
-/* An automatic check is asking, or its answer is on the screen. */
-@property (assign) BOOL autoChecking;
-/* When it started asking, for a manual check answered meanwhile. */
-@property (assign) double autoStarted;
 @property (strong) NSMenuItem *rotationItem;
 @property (strong) NSTimer *watch;
 @property (assign) BOOL clientConnected;
@@ -564,6 +564,13 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 
 	[m addItem:[NSMenuItem separatorItem]];
 
+	/* The same as "Check for updates", so it offers what is newest now. */
+	self.updateItem = [[NSMenuItem alloc] initWithTitle:@""
+	    action:@selector(checkForUpdates:) keyEquivalent:@""];
+	self.updateItem.target = self;
+	self.updateItem.hidden = YES;
+	[m addItem:self.updateItem];
+
 	self.proxyItem = [[NSMenuItem alloc] initWithTitle:@""
 	    action:@selector(updateProxy:) keyEquivalent:@""];
 	self.proxyItem.target = self;
@@ -618,10 +625,10 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	}];
 	/*
 	 * And while a dialog is up, which is a mode of its own that a timer
-	 * scheduled as above never fires in. The daily update check can put
-	 * one up with nobody at the machine, and a wheel plugged in under it
-	 * hours later would otherwise wait at its boot id until somebody
-	 * answered. Nothing the watch does puts up a dialog of its own.
+	 * scheduled as above never fires in. One can be left open with nobody
+	 * at the machine, and a wheel plugged in under it hours later would
+	 * otherwise wait at its boot id until somebody answered. Nothing the
+	 * watch does puts up a dialog of its own.
 	 */
 	[[NSRunLoop mainRunLoop] addTimer:self.watch
 	    forMode:NSRunLoopCommonModes];
@@ -701,6 +708,8 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
  *
  * Falls back to text if the bundle has no icons, so a build without them is
  * still usable rather than invisible.
+ *
+ * An arrow beside it says that the menu has a new version to offer.
  */
 - (void)showGlyph:(BOOL)running
 {
@@ -714,16 +723,21 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 		name = @"t150-connectedTemplate";
 
 	NSImage *img = [NSImage imageNamed:name];
+	NSString *mark = [self updateOffered] ? @"↑" : @"";
 
 	if (img == nil) {
 		self.item.button.image = nil;
-		self.item.button.title = running ? @"◉ T150" : @"○ T150";
+		self.item.button.imagePosition = NSNoImage;
+		self.item.button.title = [NSString stringWithFormat:
+		    @"%@ T150%@", running ? @"◉" : @"○", mark];
 		return;
 	}
 
 	img.template = YES;
-	self.item.button.title = @"";
+	self.item.button.title = mark;
 	self.item.button.image = img;
+	self.item.button.imagePosition = mark.length > 0 ? NSImageLeft :
+	    NSImageOnly;
 }
 
 - (void)refresh
@@ -786,6 +800,11 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	self.runItem.enabled = !elsewhere;
 	self.runItem.title = elsewhere ? @"The daemon is already running"
 	    : (running ? @"Stop the daemon" : @"Start the daemon");
+
+	self.updateItem.hidden = ![self updateOffered];
+	if ([self updateOffered])
+		self.updateItem.title = [NSString stringWithFormat:
+		    @"Version %@ is available…", self.offeredVersion];
 
 	/*
 	 * Only when there is one, because a row that is always there is a row
@@ -1520,13 +1539,26 @@ static const struct {
 		    NSControlStateValueOn : NSControlStateValueOff;
 }
 
+/*
+ * Every dialog goes through here. This application is rarely the active one,
+ * and a dialog it opens while another is can stay behind that one's windows,
+ * where nobody answers it. No check for updates is answered while it is up.
+ * Asking to come forward is all there is: macOS may still say no.
+ */
+- (NSInteger)ask:(NSAlert *)a
+{
+	[NSApp activateIgnoringOtherApps:YES];
+
+	return [a runModal];
+}
+
 - (void)note:(NSString *)text
 {
 	NSAlert *a = [[NSAlert alloc] init];
 
 	a.messageText = text;
 	[a addButtonWithTitle:@"OK"];
-	[a runModal];
+	(void)[self ask:a];
 }
 
 #pragma mark - the daemon
@@ -3277,20 +3309,33 @@ static const struct {
  */
 - (void)checkForUpdates:(id)sender
 {
-	[self lookForUpdate:sender != nil];
+	(void)sender;
+
+	/*
+	 * At the click, and not only when the answer is there to be shown:
+	 * macOS decides whether to grant this, and goes by what the person
+	 * has just done.
+	 */
+	[NSApp activateIgnoringOtherApps:YES];
+	[self lookForUpdate:YES];
 }
 
 /*
- * The automatic check: at every launch, and then whenever a day has passed
- * since the last one, never more often. On unless somebody turns it off,
- * because that is what every release before the option did at launch. Off,
- * nothing here asks the network anything by itself, and "Check for updates"
- * still answers when asked.
+ * The automatic check: at every launch, when it is switched on, and then
+ * whenever a day has passed since the last one that was answered. On unless
+ * somebody turns it off, because that is what every release before the option
+ * did at launch. Off, nothing here asks the network anything by itself, and
+ * "Check for updates" still answers when asked.
  *
- * The day is measured on the wall clock and kept across launches, so a
- * machine that sleeps is checked when it wakes and the hour comes round
- * rather than a day of running time later. A clock set back counts as a day
- * having passed, so one wrong date cannot stop the checks for good.
+ * It never puts up a dialog. It did, out of nowhere and with some other
+ * application in front, where it could stay unseen, and a check by hand had
+ * no answer either until it was closed. What it finds is a row in the menu
+ * and a mark on the icon, and the dialog is for whoever presses the row.
+ *
+ * The day is measured on the wall clock, so a machine that sleeps is checked
+ * when it wakes and the hour comes round rather than a day of running time
+ * later. A clock set back counts as a day having passed, so one wrong date
+ * cannot stop the checks for good.
  */
 - (BOOL)autoUpdate
 {
@@ -3303,41 +3348,32 @@ static const struct {
 }
 
 /*
- * A check counts once it has had an answer and that answer has been dealt
- * with: the time is written after any dialog it put up is closed. Written
- * when it was asked, a dialog left open for a day was answered and at once
- * shown again, because the hourly timer cannot fire while a dialog is up and
- * fires the moment it closes; and a check made while the network was down
- * counted as the day's. One that failed is tried again the next hour.
+ * The time of the last answer is forgotten first, so that a check that fails
+ * is made again at the next hour. One that failed at launch used to wait until
+ * a day after the last one that had worked, and a launch at login can come
+ * before the network does.
  */
 - (void)autoLookForUpdate
 {
-	self.autoChecking = YES;
-	self.autoStarted = (double)time(NULL);
+	self.lastAnswer = 0;
 	[self lookForUpdate:NO];
 }
 
 - (void)autoUpdateDue
 {
-	double now = (double)time(NULL), last = [[NSUserDefaults
-	    standardUserDefaults] doubleForKey:LAST_CHECK_KEY];
+	double since = (double)time(NULL) - self.lastAnswer;
 
-	/*
-	 * Nor during an install into a bottle: updating quits this
-	 * application, and install.sh is running from inside it.
-	 */
-	if (![self autoUpdate] || self.autoChecking || self.installing ||
-	    self.downloading)
+	if (![self autoUpdate])
 		return;
-	if (now >= last && now - last < UPDATE_DAY_SECS)
+	if (since >= 0 && since < UPDATE_DAY_SECS)
 		return;
 	[self autoLookForUpdate];
 }
 
-- (void)noteChecked
+/* Whether the menu and the icon say that there is a new version. */
+- (BOOL)updateOffered
 {
-	[[NSUserDefaults standardUserDefaults] setDouble:(double)time(NULL)
-	    forKey:LAST_CHECK_KEY];
+	return self.offeredVersion != nil && [self autoUpdate];
 }
 
 - (void)toggleAutoUpdate:(id)sender
@@ -3348,9 +3384,9 @@ static const struct {
 	[[NSUserDefaults standardUserDefaults] setBool:on
 	    forKey:AUTO_UPDATE_KEY];
 	[self refresh];
-	/* Switched on after a long while off: the day may already be up. */
+	/* Look now: what a check found before this launch is not kept. */
 	if (on)
-		[self autoUpdateDue];
+		[self autoLookForUpdate];
 }
 
 /*
@@ -3379,6 +3415,32 @@ version_number(NSString *v)
 		return [v substringFromIndex:1];
 
 	return v;
+}
+
+/*
+ * What an answer leaves behind, whoever asked: the time, since a check by hand
+ * is the day's check as well, and the version to offer. One that failed changes
+ * neither.
+ *
+ * A build that carries no version, or the makefile's fallback for one, cannot
+ * be compared against anything: it is a source build rather than an out of
+ * date release, and offering it an update is noise about something that is not
+ * wrong. Asked directly it still answers.
+ */
+- (void)noteAnswer:(NSString *)latest mine:(NSString *)mine
+{
+	NSString *v = version_number(mine);
+
+	if (latest.length == 0)
+		return;
+
+	self.lastAnswer = (double)time(NULL);
+	if (v.length == 0 || [v isEqualToString:@"0"] ||
+	    [v isEqualToString:version_number(latest)])
+		self.offeredVersion = nil;
+	else
+		self.offeredVersion = latest;
+	[self refresh];
 }
 
 - (void)lookForUpdate:(BOOL)announce
@@ -3420,8 +3482,8 @@ version_number(NSString *v)
 		/*
 		 * The answer is dealt with from the main run loop in its
 		 * default mode, rather than from the main queue as everything
-		 * else here is, because it may put up a dialog that nobody is
-		 * there to answer. One put up from a main queue block leaves
+		 * else here is, because a check by hand puts up a dialog, which
+		 * may be left open. One put up from a main queue block leaves
 		 * the main queue unserviced until it is closed, and with it the
 		 * daemon's restart and its log. And the default mode only,
 		 * which a dialog already up does not run, so this never lands
@@ -3433,23 +3495,24 @@ version_number(NSString *v)
 		 */
 		CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode,
 		    ^{
-			[self takeUpdate:latest mine:mine dmg:dmg sums:sums
-			    error:e announce:announce];
+			[self noteAnswer:latest mine:mine];
+			if (announce)
+				[self takeUpdate:latest mine:mine dmg:dmg
+				    sums:sums error:e];
 		});
 		CFRunLoopWakeUp(CFRunLoopGetMain());
 	}] resume];
 }
 
 /*
- * The answer to a check, on the main run loop in its default mode. Put off
- * while the menu waits for a task to finish, because NSTask's wait runs this
- * mode too and a dialog opened there stopped the daemon being restarted
- * until somebody answered it, and while an update is already being
+ * The answer to a check by hand, on the main run loop in its default mode.
+ * Put off while the menu waits for a task to finish, because NSTask's wait
+ * runs this mode too and a dialog opened there stopped the daemon being
+ * restarted until somebody answered it, and while an update is already being
  * downloaded, where a second offer of the same update would stack over it.
  */
 - (void)takeUpdate:(NSString *)latest mine:(NSString *)mine
     dmg:(NSString *)dmg sums:(NSString *)sums error:(NSError *)e
-    announce:(BOOL)announce
 {
 	if (self.waiting > 0) {
 		__weak __typeof__(self) weak = self;
@@ -3458,66 +3521,17 @@ version_number(NSString *v)
 		    block:^(NSTimer *t) {
 			(void)t;
 			[weak takeUpdate:latest mine:mine dmg:dmg sums:sums
-			    error:e announce:announce];
+			    error:e];
 		}];
 		return;
 	}
 	/* After the wait above, since the note is a dialog too. */
 	if (self.downloading) {
-		if (announce)
-			[self note:@"An update is already being downloaded."];
-		else
-			self.autoChecking = NO;
+		[self note:@"An update is already being downloaded."];
 		return;
 	}
 
-	/*
-	 * A build that carries no version, or the makefile's
-	 * fallback for one, cannot be compared against
-	 * anything: it is a source build rather than an out of
-	 * date release, and offering it an update every time
-	 * it starts is noise about something that is not
-	 * wrong. Asked directly it still answers.
-	 */
-	NSString *v = version_number(mine);
-
-	/*
-	 * Asked by hand, it answers whatever it found, and an
-	 * answer counts as the day's check, so the automatic
-	 * one does not ask the same question again straight
-	 * after.
-	 */
-	if (announce) {
-		[self showUpdate:latest mine:mine dmg:dmg
-		    sums:sums error:e];
-		if (latest.length > 0)
-			[self noteChecked];
-		return;
-	}
-	/*
-	 * Automatic: a failure, or an install running, is
-	 * tried again at the next hour, and the day counts
-	 * from when any dialog shown here was closed. Nothing
-	 * is shown when the option was turned off meanwhile,
-	 * or a check by hand has answered since this one
-	 * started.
-	 */
-	if (latest.length > 0 && !self.installing) {
-		double last = [[NSUserDefaults
-		    standardUserDefaults]
-		    doubleForKey:LAST_CHECK_KEY];
-		/* A time ahead of the clock was not a check. */
-		BOOL answered = last >= self.autoStarted &&
-		    last <= (double)time(NULL);
-
-		if ([self autoUpdate] && !answered &&
-		    v.length > 0 && ![v isEqualToString:@"0"] &&
-		    ![v isEqualToString:version_number(latest)])
-			[self showUpdate:latest mine:mine
-			    dmg:dmg sums:sums error:e];
-		[self noteChecked];
-	}
-	self.autoChecking = NO;
+	[self showUpdate:latest mine:mine dmg:dmg sums:sums error:e];
 }
 
 - (void)showUpdate:(NSString *)latest mine:(NSString *)mine
@@ -3530,7 +3544,7 @@ version_number(NSString *v)
 		a.informativeText = e != nil ? e.localizedDescription
 		    : @"The releases page did not answer with a version.";
 		[a addButtonWithTitle:@"OK"];
-		[a runModal];
+		(void)[self ask:a];
 		return;
 	}
 
@@ -3545,7 +3559,7 @@ version_number(NSString *v)
 		    @"Up to date (%@)", version_number(mine)];
 		a.informativeText = @"This is the newest release.";
 		[a addButtonWithTitle:@"OK"];
-		[a runModal];
+		(void)[self ask:a];
 		return;
 	}
 
@@ -3558,7 +3572,7 @@ version_number(NSString *v)
 		    "from, so it has to be done by hand.", mine];
 		[a addButtonWithTitle:@"Open the releases page"];
 		[a addButtonWithTitle:@"Later"];
-		if ([a runModal] == NSAlertFirstButtonReturn)
+		if ([self ask:a] == NSAlertFirstButtonReturn)
 			[[NSWorkspace sharedWorkspace] openURL:[NSURL
 			    URLWithString:@"https://github.com/renaudallard/"
 			    "crossover-wheel/releases/latest"]];
@@ -3579,7 +3593,7 @@ version_number(NSString *v)
 		    "never does, quit this application and start it again.",
 		    mine];
 		[a addButtonWithTitle:@"OK"];
-		[a runModal];
+		(void)[self ask:a];
 		return;
 	}
 
@@ -3591,7 +3605,7 @@ version_number(NSString *v)
 	[a addButtonWithTitle:@"Update now"];
 	[a addButtonWithTitle:@"Later"];
 
-	if ([a runModal] == NSAlertFirstButtonReturn)
+	if ([self ask:a] == NSAlertFirstButtonReturn)
 		[self downloadUpdate:dmg sums:sums version:latest];
 }
 

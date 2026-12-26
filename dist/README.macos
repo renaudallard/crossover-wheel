@@ -85,13 +85,15 @@ it.
 
 With "Check for updates automatically" ticked in that menu, as it is unless
 you untick it, it looks for a new version every time it starts and then once a
-day while it runs, and says nothing unless there is one. Unticked, it never
-asks by itself. "Check for updates..." asks on demand. Either way it
-installs the update itself: it downloads, checks the file against its
-published checksum and its signature, replaces the app and starts it again. A
-daemon started from the menu stops for the update and starts again in whichever
-version comes back: the new one, or the one you had if the update failed. A
-release with no published checksum is refused rather than installed unchecked.
+day while it runs, and says nothing unless there is one. When there is, the
+icon gets a small arrow and the menu a row, "Version ... is available...":
+press that to install it. Unticked, it never asks by itself. "Check for
+updates..." asks on demand. Either way it installs the update itself: it
+downloads, checks the file against its published checksum and its signature,
+replaces the app and starts it again. A daemon started from the menu stops for
+the update and starts again in whichever version comes back: the new one, or
+the one you had if the update failed. A release with no published checksum is
+refused rather than installed unchecked.
 You do not have to drag anything or answer any macOS dialog for an update,
 only for the very first install.
 
