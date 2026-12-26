@@ -3,8 +3,8 @@
  *
  * Listens on loopback for the proxy DLL running inside CrossOver, turns the
  * effects it sends into wheel packets, and writes them out through a
- * backend. Until the macOS HID backend exists the only backend is the
- * logging one, so this drives nothing yet and says so at startup.
+ * backend: on macOS the one in hid_darwin.c, which drives the wheel, and with
+ * -n or anywhere else the one in backend_fake.c, which only logs them.
  *
  * One client at a time. A second connection displaces the first, but only
  * after it has proved the token and only after the first has been put back

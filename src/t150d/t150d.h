@@ -28,9 +28,9 @@
 struct t150_wheel;
 
 /*
- * Where the packets go. The daemon owns one of these; on macOS it will write
- * to the wheel, and everywhere else it writes to a log so the whole stack
- * can be exercised without hardware.
+ * Where the packets go. The daemon owns one of these; on macOS it writes to
+ * the wheel, and with -n or anywhere else to a log, so the whole stack can be
+ * exercised without hardware.
  */
 struct t150_backend {
 	const char	*name;
