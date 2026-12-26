@@ -67,12 +67,13 @@ free_name()
 	printf '%s\n' "$name"
 }
 
-# What was brought in goes again, unless nothing is in place without it.
+# What was brought in goes again, unless nothing is in place without it. The
+# reason comes last, since a stderr that cannot be written ends the script.
 give_up()
 {
-	echo "$1" >&2
 	[ ! -d "$target" ] || rm -rf "$incoming" || :
 	reopen "$target"
+	echo "$1" >&2
 	exit 1
 }
 

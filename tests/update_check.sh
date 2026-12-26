@@ -87,6 +87,7 @@ EOF
 	chmod +x "$work/bin/open" "$work/bin/mv"
 	fail_move=
 	fail_to=
+	close_stderr=
 	: > "$work/open.log"
 	: > "$work/err.log"
 	make_bundle "$work/apps/crossover-wheel.app" old
@@ -95,9 +96,12 @@ EOF
 
 run_update()
 {
-	PATH="$work/bin:$PATH" OPEN_LOG="$work/open.log" \
-	    FAIL_MOVE="$fail_move" FAIL_TO="$fail_to" \
-	    sh "$script" "$@" 2>>"$work/err.log"
+	(
+		[ -z "$close_stderr" ] || exec 2>&-
+		PATH="$work/bin:$PATH" OPEN_LOG="$work/open.log" \
+		    FAIL_MOVE="$fail_move" FAIL_TO="$fail_to" \
+		    sh "$script" "$@"
+	) 2>>"$work/err.log"
 }
 
 # A process that has already gone, which is what the application is by the time
@@ -170,6 +174,23 @@ test_a_failed_move_aside_changes_nothing()
 	    fail "the new application was left beside the old one"
 	grep -q "^$work/apps/crossover-wheel.app$" "$work/open.log" ||
 	    fail "nothing was put back on screen after a failed move aside"
+}
+
+# Saying what went wrong can fail too, and the application matters more.
+test_a_reason_that_cannot_be_written_still_opens_the_application()
+{
+	build_tree
+	fail_move=$work/staged/crossover-wheel.app
+	close_stderr=1
+
+	run_update "$work/staged/crossover-wheel.app" \
+	    "$work/apps/crossover-wheel.app" "$(dead_pid)" &&
+	    fail "a failure that could not be written reported success"
+
+	[ "$(ls "$work/apps")" = crossover-wheel.app ] ||
+	    fail "half a copy was left when the reason could not be written"
+	grep -q "^$work/apps/crossover-wheel.app$" "$work/open.log" ||
+	    fail "nothing was put back when the reason could not be written"
 }
 
 # The one branch that can lose the application: the old one is already aside
@@ -370,6 +391,7 @@ test_it_waits_for_the_process_to_go()
 test_a_swap_that_works
 test_half_a_copy_changes_nothing
 test_a_failed_move_aside_changes_nothing
+test_a_reason_that_cannot_be_written_still_opens_the_application
 test_a_failed_move_in_puts_the_old_one_back
 test_when_neither_goes_in_both_are_kept
 test_a_stale_previous_copy_does_not_block_the_swap
