@@ -232,7 +232,10 @@ then replaces itself and starts again. Nothing it downloads carries
 the quarantine flag a browser sets, so an update needs none of the right-click
 Open and dragging the first install did. The old copy is moved aside and only
 removed once the new one is in place, so a failure leaves the version you had
-rather than nothing at all. A daemon the menu started stops for the swap and
+rather than nothing at all. An update and an install into a bottle never run
+at the same time, since the install runs from inside the application the
+update replaces: whichever is asked for second says so and does not start. A
+daemon the menu started stops for the swap and
 starts again in whichever copy comes back; it used to stay stopped, so a game
 launched after an update got no force feedback, and one that lists only force
 feedback devices did not see the wheel at all. One that *Start at login* runs

@@ -170,7 +170,8 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 @property (assign) BOOL logSaysReloads;
 /*
  * An update is being downloaded or put in place, from "Update now" until it
- * quits this application or fails. No other update dialog is shown meanwhile.
+ * quits this application or fails. No other update dialog is shown meanwhile,
+ * and no install into a bottle starts: see showUpdate for the other way round.
  */
 @property (assign) BOOL downloading;
 /*
@@ -3129,6 +3130,12 @@ static const struct {
 {
 	(void)sender;
 
+	if (self.downloading) {
+		[self say:@"\nThis application is being updated and is about "
+		    "to close. Install once it has started again.\n"];
+		return;
+	}
+
 	NSArray<NSString *> *targets = self.pendingBottles;
 	/*
 	 * An update leaves each bottle's hidraw setting as that bottle has
@@ -3555,6 +3562,24 @@ version_number(NSString *v)
 			[[NSWorkspace sharedWorkspace] openURL:[NSURL
 			    URLWithString:@"https://github.com/renaudallard/"
 			    "crossover-wheel/releases/latest"]];
+		return;
+	}
+
+	/*
+	 * Never during an install into a bottle. Updating quits this
+	 * application, and install.sh is running from inside it. Nor does it
+	 * wait for the install to end, which would close the window on what
+	 * that has just said, and never come if it hangs.
+	 */
+	if (self.installing) {
+		a.informativeText = [NSString stringWithFormat:
+		    @"You have %@. An install into a bottle is running, and "
+		    "updating would close this application in the middle of "
+		    "it. Check for updates again when it has finished. If it "
+		    "never does, quit this application and start it again.",
+		    mine];
+		[a addButtonWithTitle:@"OK"];
+		[a runModal];
 		return;
 	}
 
