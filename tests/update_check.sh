@@ -238,6 +238,33 @@ test_a_failed_move_in_puts_the_old_one_back()
 	    fail "nothing was put back on screen after a failed swap"
 }
 
+# Between the two renames there is no application in place, which is where the
+# "mv" here sends the signal. To itself as well: bash ends on an INT only when
+# what it waits for did.
+test_a_signal_does_not_end_it_between_the_renames()
+{
+	for sig in HUP INT TERM; do
+		build_tree
+		cat > "$work/bin/mv" <<EOF
+#!/bin/sh
+/bin/mv "\$@" || exit 1
+case \$2 in
+*-previous)
+	kill -$sig "\$PPID" "\$\$" ;;
+esac
+EOF
+
+		run_update "$work/staged/crossover-wheel.app" \
+		    "$work/apps/crossover-wheel.app" "$(dead_pid)" ||
+		    fail "$sig between the renames ended the swap"
+
+		bundle_is "$work/apps/crossover-wheel.app" new ||
+		    fail "$sig between the renames left no application"
+		grep -q "^$work/apps/crossover-wheel.app$" "$work/open.log" ||
+		    fail "nothing was put back on screen after $sig"
+	done
+}
+
 # Neither goes in, so there is nothing to open. Both have to be there still.
 test_when_neither_goes_in_both_are_kept()
 {
@@ -420,6 +447,7 @@ test_half_a_copy_changes_nothing
 test_a_failed_move_aside_changes_nothing
 test_a_reason_that_cannot_be_written_still_opens_the_application
 test_a_failed_move_in_puts_the_old_one_back
+test_a_signal_does_not_end_it_between_the_renames
 test_when_neither_goes_in_both_are_kept
 test_a_stale_previous_copy_does_not_block_the_swap
 test_a_stale_copy_and_a_failed_move_in_still_restore_the_application

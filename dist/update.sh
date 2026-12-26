@@ -87,6 +87,10 @@ if ! mv "$new" "$incoming"; then
 	give_up "cannot bring the new application in, nothing was changed"
 fi
 
+# Between the two renames no application is in place, so from here to the end
+# the usual requests to stop are ignored.
+trap '' HUP INT TERM
+
 if [ -d "$target" ] && ! mv "$target" "$old"; then
 	give_up "cannot move the old application aside"
 fi
