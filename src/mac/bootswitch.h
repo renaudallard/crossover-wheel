@@ -7,11 +7,13 @@
  * is not a one-off at install time: anything that wants the wheel has to be
  * able to do it.
  *
- * Two callers want that, for different reasons and with different opinions.
+ * The callers want that for different reasons and with different opinions.
  * t150boot is the tool a person or a LaunchAgent runs, and it has a great
  * many opinions: which model, which switch value, how loud to be, and whether
- * the wheel came back. The daemon has none of those. It only needs the wheel
- * to exist, and it asks in the middle of failing to find one.
+ * the wheel came back. The daemon and the application have none of those. They
+ * only need the wheel to exist: the daemon asks in the middle of failing to
+ * find one, and the application at launch, every two seconds and on a wake.
+ * probe_ep0 and probe_intr use the pieces to measure what the wheel answers.
  *
  * So the primitives live here and each caller keeps its own policy. Nothing
  * here prints, exits, or decides anything a caller might want to decide
@@ -74,9 +76,9 @@ enum t150_boot_result {
 const char	*t150_boot_result_str(enum t150_boot_result r);
 
 /*
- * The whole switch for a caller with no opinions, which is the daemon. Says
- * nothing and waits for nothing: whether the wheel comes back is the caller's
- * next scan to discover.
+ * The whole switch for a caller with no opinions, which is the daemon and the
+ * application. Says nothing and waits for nothing: whether the wheel comes
+ * back is the caller's next scan to discover.
  */
 enum t150_boot_result t150_boot_switch(long vid, long boot_pid, uint16_t value,
 		    uint8_t *model);

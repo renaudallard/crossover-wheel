@@ -69,7 +69,8 @@ TOOL_BINS  = $(addprefix $(BIN)/,$(TOOL_NAMES))
 
 # macOS only code that is not a probe, a tool or the daemon, because more than
 # one of them needs it. Taking the wheel out of boot mode is the whole of it:
-# t150boot does it on demand and the daemon does it after a replug.
+# t150boot does it on demand, the daemon and the application when they find a
+# wheel there, and two of the probes measure it.
 MAC_OBJS =
 ifeq ($(UNAME_S),Darwin)
 MAC_OBJS += $(MACOBJ)/bootswitch.o
