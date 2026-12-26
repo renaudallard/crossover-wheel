@@ -196,14 +196,21 @@ that pulls hard. The daemon therefore treats silence as a fault: see
 ```
 include/t150/     the contracts, portable, compiled and tested on Linux
   t150.h            wire constants, every one traced to a cited source
+  g923.h, g29.h     the ids, range and mode switch of the Logitech wheels
   effect.h          the normalized effect model the DLL sends
   proto.h           the DLL to daemon wire protocol
   encode.h          normalized effects to wheel packets
-src/lib/          the portable half: encoders and the protocol codec
-src/t150d/        the daemon: session, backends, the wheel, the socket loop
+  revs.h            an engine's revs, for the rev lights
+src/lib/          the portable half: encoders, the protocol codec, the revs
+src/t150d/        the daemon: session, backends, the wheels, the socket loop
 src/dll/          the in-bottle proxy, cross built to an x86_64 PE
+src/mac/          the menu bar application, and the boot mode switch
+src/tools/        crossover-wheelctl, t150boot, and the in-bottle probe
 src/probe/        the Phase 0 measurement tools, macOS only
 tests/            what CI can run without a Mac or a wheel
+man/              the man pages
+dist/             what is packed with the binaries, and the self-update
+install.sh        the installer
 docs/             HANDOFF.md, RESEARCH.md, PROBES.md, PROTOCOL.md, this file
 ```
 
