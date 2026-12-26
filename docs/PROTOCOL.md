@@ -22,13 +22,17 @@ Sources:
 
 ## Boot to firmware switch
 
-**Three steps, not two.** The initialisation below has to happen first, and
-omitting it is the difference between a wheel that ends up turning freely and
-one that ends up blocked.
+Two control transfers on endpoint 0 take the wheel out of boot mode, and they
+are all that `t150boot`, the daemon and the application send. The Linux driver
+sends five packets on the interrupt OUT pipe before them. An earlier version of
+this document said that leaving those out is what leaves a wheel blocked. It is
+not: a T150 switched without them takes settings, renders force feedback and
+reports its buttons ([PROBES.md](PROBES.md) question 2), and what had held it
+was its autocenter (RESEARCH.md A15).
 
-### 1. Initialisation, on the interrupt OUT pipe
+### The five packets the Linux driver sends first
 
-Five packets, sent while the wheel is still at `B65D`, on endpoint `0x01`:
+They go out while the wheel is still at `B65D`, on endpoint `0x01`:
 
 ```
 42 01 00 00 00 00 00 00 00
@@ -45,11 +49,12 @@ notes they harm no other wheel. Akellacom's macOS T300RS driver ships the
 same five and states they "MUST be sent before the mode switch".
 
 They are sent on `cur_altsetting->endpoint[1]`, which on the measured T150 is
-the interrupt OUT endpoint `0x01`.
+the interrupt OUT endpoint `0x01`. `probe_intr -I` sends them too, as root.
+Whether they change anything on a T150 is unsettled.
 
-### 2 and 3. The control transfers
+### The two control transfers
 
-Two vendor control transfers on endpoint 0.
+Both are vendor requests on endpoint 0.
 
 1. Model query: `bmRequestType 0xC1`, `bRequest 73`, `wValue 0`, `wIndex 0`,
    `wLength 16`. Response byte 6 is the attachment, byte 7 is the model.

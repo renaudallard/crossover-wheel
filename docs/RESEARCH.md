@@ -343,6 +343,12 @@ The five packets are recorded in PROTOCOL.md and `probe_intr -I` now sends
 them, followed by the switch, without releasing the capture in between so
 that nothing re-enumerates between the two.
 
+> **Not needed after all.** Test 13 switched a T150 with the two control
+> transfers alone, and settings, force feedback and buttons all worked
+> afterwards (PROBES.md question 2). What had held the wheel was its
+> autocenter (A15). Whether the five packets change anything on a T150 is
+> still open.
+
 > `drivers/hid/hid-thrustmaster.c`, `setup_0` to `setup_4` and
 > `thrustmaster_interrupts()`, called from `thrustmaster_probe()` before
 > `usb_fill_control_urb()`. The same five packets appear in Akellacom's macOS
@@ -357,6 +363,8 @@ re-enumerated as `044f:b677 Thrustmaster T150RS`.
 before the same wheel from the same starting state was immovable. That is the
 first physical change this project has ever produced, and it followed the one
 thing that had been missing.
+
+> **It may not have been the packets.** See the note under A13.
 
 The same run finally captured the firmware mode descriptor. Its only output
 report is id `0x0A` with 14 bytes of payload, exactly as the firmware 3.5
@@ -2864,6 +2872,8 @@ switch, in one capture, which is A13. Whether the T150 needs an
 equivalent is unknown; that it exists for a sibling wheel makes the question
 worth settling rather than assuming.
 
+> **It does not.** See the note under A13.
+
 > `Sources/ThrustmasterWheel/T300RSProtocol.swift`, `T300RSInit.setupPackets`.
 
 **C9. Reading a Thrustmaster wheel from macOS userspace is uncontroversial.**
@@ -3026,6 +3036,9 @@ One free diagnostic in the meantime: the PS4 position needs no
 initialisation, so if the wheel turns freely there and is rigid in the PS3
 position, the motor is healthy and the rigidity is the uninitialised boot
 state rather than a fault.
+
+> **It says nothing.** The wheel was rigid in the PS4 position too (A22), and
+> what holds it in the PS3 one is its autocenter (A15).
 
 ---
 

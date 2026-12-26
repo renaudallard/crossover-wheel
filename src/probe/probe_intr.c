@@ -100,8 +100,9 @@ struct pipe {
  * Akellacom's macOS T300RS driver ships the same five packets and says they
  * "MUST be sent before the mode switch".
  *
- * This project never sent them, which is the difference between a wheel that
- * ends up free on Linux and one that ends up blocked here.
+ * A T150 works without them: everything else here that switches one sends the
+ * two control transfers alone. Whether they change anything is unsettled, see
+ * t150boot.c.
  */
 static const uint8_t init_pkts[][9] = {
 	{ 0x42, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
@@ -965,9 +966,10 @@ out:
 	}
 
 	if (rc == 0 && act == ACT_INIT)
-		printf("\nThe wheel should have re-enumerated at 0x%04x, and\n"
-		    "this time it was initialised first. Check with probe_hid,\n"
-		    "then try turning it by hand.\n", T150_PID_FIRMWARE);
+		printf("\nThe wheel should have re-enumerated at 0x%04x.\n"
+		    "Check with probe_hid. It holds its autocenter until\n"
+		    "something releases it, which is what -a 0 does.\n",
+		    T150_PID_FIRMWARE);
 	else if (rc == 0 && act == ACT_READ)
 		printf("\nA line per state change means the wheel puts buttons\n"
 		    "on the wire and anything that loses them is above the\n"
