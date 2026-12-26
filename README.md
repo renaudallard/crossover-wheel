@@ -1383,10 +1383,12 @@ Logitech wheels that speak the classic Logitech protocol, the G923
 PlayStation edition, which is tested and works, and the G29, whose support is
 written and tested in simulation but has never run on one. Other Thrustmaster
 wheels, and the Logitech wheels that speak HID++, the G923 Xbox edition and
-the G920, use different wire protocols and are out of scope by choice, not by
-accident. Section G of [`docs/RESEARCH.md`](docs/RESEARCH.md) records what
-the G923's two editions and the G29 need, and why the two editions of the
-G923 need different work.
+the G920 among them, are out of scope by choice, not by accident. The HID++
+wheels and Thrustmaster's T300 family use different wire protocols. The TMX
+takes the T150's packets, going by the Linux driver that serves both, but
+nobody has tried one here. Section G of
+[`docs/RESEARCH.md`](docs/RESEARCH.md) records what the G923's two editions
+and the G29 need, and why the two editions of the G923 need different work.
 
 The daemon switches a G923 from the `046d:c267` it comes up as to
 `046d:c266`, picks it off the bus there, preferring a T150 when both are
