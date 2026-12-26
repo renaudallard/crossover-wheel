@@ -3857,10 +3857,14 @@ sha256_of(NSData *d)
 }
 
 /*
- * Quit is not the only way out. A force quit, a Quit AppleEvent or a logout
- * all end the application without going through the menu item, and the daemon
- * we started is our child: left behind it keeps the wheel, and the next launch
- * cannot see it as its own. Cocoa calls this on every one of those.
+ * The Quit row, an update, a Quit AppleEvent and a logout all end here. The
+ * daemon we started is our child: left behind it keeps the wheel, and the next
+ * launch cannot see it as its own. Its own shutdown puts the wheel in a safe
+ * state, which is the whole reason to stop it and wait rather than just exit.
+ *
+ * Here and nowhere earlier, because macOS refuses to quit while a dialog is
+ * up. The Quit row used to stop the daemon first, and then left the
+ * application running without it.
  */
 - (void)applicationWillTerminate:(NSNotification *)n
 {
@@ -3882,22 +3886,10 @@ sha256_of(NSData *d)
 {
 	(void)sender;
 
-	[self.watch invalidate];
-	self.watch = nil;
-	[self.healthy invalidate];
-	self.healthy = nil;
-
-	/*
-	 * Stop the daemon we started rather than orphaning it. Its own
-	 * shutdown puts the wheel in a safe state, which is the whole reason
-	 * not to just exit.
-	 */
-	if (self.daemon != nil && self.daemon.isRunning) {
-		self.daemonWanted = NO;
-		[self.daemon terminate];
-		[self waitFor:self.daemon];
-	}
 	[NSApp terminate:nil];
+
+	/* Still here, so a dialog is up. It may be behind other windows. */
+	[NSApp activateIgnoringOtherApps:YES];
 }
 
 @end
