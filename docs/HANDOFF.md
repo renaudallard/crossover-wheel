@@ -32,9 +32,9 @@ feedback effects at all. None of the three wheels gets there in any case. By
 its source, CrossOver 26.3.0's winebus offers XInput only Microsoft's pads,
 what SDL takes for a game controller and not a wheel, and what has six axes
 and at least fourteen buttons. SDL lists all three as wheels, and they have
-four axes (RESEARCH.md A18, G17). Faking XInput would give a game a phantom
-gamepad that duplicates the steering axis and lures it away from the
-DirectInput device that is the only real path.
+four axes (RESEARCH.md B15). Faking XInput would give a game a phantom gamepad
+that duplicates the steering axis and lures it away from the DirectInput
+device that is the only real path.
 
 Native macOS games are a footnote rather than a scope. No public macOS API
 drives an arbitrary HID wheel: `ForceFeedback.framework` reaches only devices

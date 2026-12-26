@@ -1810,6 +1810,8 @@ a mail:**
 some other way, SDL or XInput, and neither carries DirectInput force feedback
 to a device this proxy can wrap. **No work in this project reaches this game.**
 
+> **Not XInput, by B15.** CrossOver offers it none of these wheels.
+
 **Two method notes, both of which cost time here.**
 
 - **The daemon's connection log is the test, not `T150_LOG`.** It needs no
@@ -2655,6 +2657,33 @@ half.
 > CrossOver's published sources, not only upstream Wine. The tester's `+hid`
 > trace of 2026-10-04 for the two settings, and the wheel's 130-byte report
 > descriptor (PROTOCOL.md) for its single top-level collection.
+
+**B15. None of the three wheels is offered to XInput.** XInput looks only at
+what `winexinput.sys` makes, and that driver takes only a device to which
+winebus gave one more compatible id. winebus does that when the bus that found
+the device marked it a gamepad. On a Mac, CrossOver 26.3.0 has three buses
+that can:
+
+- the SDL bus marks what SDL takes for a game controller, unless SDL types it
+  as a wheel or a flight stick, and whatever else has exactly six axes and at
+  least fourteen buttons;
+- the IOHID bus and the Xbox bus, which is off on macOS 15 and later (B10),
+  mark the ids on one list and no others, and every id on it is Microsoft's.
+
+SDL 2.30.12 tells a wheel by a list of ids of its own, which has all three, and
+all three have four axes (A18, G17). This is read from source. The tester's
+trace of 2026-10-04 bears it out for the T150, with `is_gamepad 0`; there is
+none of a Logitech wheel.
+
+> `sources/wine/dlls` in `crossover-sources-26.3.0.tar.gz`. `winebus.sys`:
+> `main.c`, `get_compatible_ids()`; `bus_sdl.c`, `sdl_add_device()`;
+> `bus_iohid.c`, `handle_DeviceMatchingCallback()`; `bus_xbox360.c`,
+> `process_IOService_Device()`; `unixlib.h`, `is_xbox_gamepad()`. Above it:
+> `winexinput.sys/winexinput.inf`, the one id it takes; `hidclass.sys/pnp.c`,
+> `driver_add_device()`, the interface its devices get; `xinput1_3/main.c`,
+> `update_controller_list()`, which looks for that interface alone. SDL
+> `release-2.30.12`, `src/joystick/SDL_joystick.c`, `initial_wheel_devices[]`,
+> `SDL_GetJoystickGUIDType()` and `SDL_JoystickGetType()`.
 
 ---
 

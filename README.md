@@ -1420,10 +1420,11 @@ Windows force feedback over DirectInput 8, so the same proxy serves both, as
 long as it is installed where SDL's `CoCreateInstance` will find it.
 
 XInput does not count, and cannot: it carries two rumble motors rather than
-force feedback effects, so a wheel offered there would get none. CrossOver
-26.3.0's winebus offers a device to XInput only when SDL takes it for a game
-controller or it has six axes and at least fourteen buttons, and a T150 has
-thirteen (A18).
+force feedback effects, so a wheel offered there would get none. None of the
+three wheels is offered there in any case. By its source, CrossOver 26.3.0's
+winebus gives XInput only Microsoft's pads, what SDL takes for a game
+controller and not a wheel, and what has six axes and at least fourteen
+buttons. SDL lists all three as wheels, and they have four axes (B15).
 
 **A game that does not load `system32`'s `dinput8.dll` is out of reach, and an
 absent proxy log is how you find out.** With `T150_LOG` set, a game that never
