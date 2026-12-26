@@ -3405,12 +3405,6 @@ static const struct {
 }
 
 /*
- * Quiet when it runs itself at launch and talkative when a person asks.
- * Telling somebody they are up to date is an answer to a question; saying it
- * unprompted every time the application starts is noise, and noise trains
- * people to dismiss the dialog that matters.
- */
-/*
  * A version with any leading v taken off, so that the two sides can be
  * compared at all.
  *
@@ -3507,6 +3501,12 @@ member(id from, NSString *key, Class kind)
 	return [v isKindOfClass:kind] ? v : nil;
 }
 
+/*
+ * Quiet when it runs by itself and talkative when a person asks. Telling
+ * somebody they are up to date is an answer to a question; saying it unprompted
+ * every time the application starts is noise, and noise trains people to
+ * dismiss the dialog that matters. What it finds by itself shows in the menu.
+ */
 - (void)lookForUpdate:(BOOL)announce
 {
 	NSString *mine = [[NSBundle mainBundle]
