@@ -6,10 +6,12 @@
 # waits for it to be gone before touching anything. An application cannot
 # replace itself while it is running, but it can ask a shell to do it after.
 #
-# The old bundle is moved aside rather than deleted, and only removed once the
-# new one is in place. If the move in fails, the old one goes back. There is
-# no window in which the machine has neither: the failure mode of a self
-# updater has to be "nothing happened", never "the application is gone".
+# The new bundle is brought in beside the old one first. That is a copy when the
+# application is on another volume, and a copy can fail half way. After it there
+# are only renames: the old bundle is moved aside rather than deleted, and only
+# removed once the new one is in place. If the move in fails, the old one goes
+# back. The failure mode of a self updater has to be "nothing happened", never
+# "the application is gone".
 #
 # Usage: update.sh <new-app> <target-app> <pid>
 #
@@ -23,7 +25,6 @@ set -eu
 new=$1
 target=$2
 pid=$3
-old=$target.crossover-wheel-previous
 
 [ -d "$new" ] || { echo "no new application at $new" >&2; exit 1; }
 
@@ -51,30 +52,48 @@ reopen()
 	open "$1" || :
 }
 
-# An earlier update can have left its old copy behind. mv would move into that
-# directory rather than replace it, so if it cannot be deleted this one takes
-# the next free name.
-rm -rf "$old" "$old".* || :
-n=0
-while [ -e "$old" ]; do
-	n=$((n + 1))
-	old=$target.crossover-wheel-previous.$n
-done
+# A name for a copy beside the application. An earlier update can have left one
+# there. mv would move into that directory rather than replace it, so if it
+# cannot be deleted this one takes the next free name.
+free_name()
+{
+	rm -rf "$1" "$1".* || :
+	name=$1
+	n=0
+	while [ -e "$name" ]; do
+		n=$((n + 1))
+		name=$1.$n
+	done
+	printf '%s\n' "$name"
+}
 
-if [ -d "$target" ] && ! mv "$target" "$old"; then
-	echo "cannot move the old application aside" >&2
+# What was brought in goes again, unless nothing is in place without it.
+give_up()
+{
+	echo "$1" >&2
+	[ ! -d "$target" ] || rm -rf "$incoming" || :
 	reopen "$target"
 	exit 1
+}
+
+incoming=$(free_name "$target.crossover-wheel-new")
+old=$(free_name "$target.crossover-wheel-previous")
+
+if ! mv "$new" "$incoming"; then
+	rm -rf "$incoming" || :
+	give_up "cannot bring the new application in, nothing was changed"
 fi
 
-if ! mv "$new" "$target"; then
+if [ -d "$target" ] && ! mv "$target" "$old"; then
+	give_up "cannot move the old application aside"
+fi
+
+if ! mv "$incoming" "$target"; then
 	# Put it back. Better the version they had than none at all.
 	if [ -d "$old" ]; then
 		mv "$old" "$target" || :
 	fi
-	echo "cannot move the new application in, the old one is back" >&2
-	reopen "$target"
-	exit 1
+	give_up "cannot move the new application in"
 fi
 
 # The new one is in, so an old one that cannot be deleted changes nothing. The

@@ -33,8 +33,8 @@ fail()
 	failures=$((failures + 1))
 }
 
-# Three cases below force a failure by taking write permission off a
-# directory, and root ignores directory write permission, so there they would
+# One case below keeps a copy from being deleted by taking write permission off
+# a directory, and root ignores directory write permission, so there it would
 # report a failure of update.sh where the only thing that failed is the way
 # the case sets itself up. Skipped out loud rather than left to pass or fail
 # by accident: a build as root is an ordinary thing in a container.
@@ -62,6 +62,11 @@ bundle_is()
 
 # A fresh tree, and an "open" that records rather than opening. update.sh
 # resolves it with command -v, so putting it first on PATH is enough.
+#
+# The "mv" beside it fails the move of $fail_move and every move to $fail_to,
+# and does the others. A move out of staged stands for one to another volume,
+# where mv copies: one that fails leaves the half it copied, which is what a
+# full disk does. A move within apps is a rename and leaves nothing.
 build_tree()
 {
 	rm -rf "$work"
@@ -70,7 +75,18 @@ build_tree()
 #!/bin/sh
 printf '%s\n' "$1" >> "$OPEN_LOG"
 EOF
-	chmod +x "$work/bin/open"
+	cat > "$work/bin/mv" <<'EOF'
+#!/bin/sh
+[ "$1" = "$FAIL_MOVE" ] || [ "$2" = "$FAIL_TO" ] || exec /bin/mv "$@"
+case $1 in
+*/staged/crossover-wheel.app)
+	mkdir -p "$2/Contents/MacOS" ;;
+esac
+exit 1
+EOF
+	chmod +x "$work/bin/open" "$work/bin/mv"
+	fail_move=
+	fail_to=
 	: > "$work/open.log"
 	: > "$work/err.log"
 	make_bundle "$work/apps/crossover-wheel.app" old
@@ -80,6 +96,7 @@ EOF
 run_update()
 {
 	PATH="$work/bin:$PATH" OPEN_LOG="$work/open.log" \
+	    FAIL_MOVE="$fail_move" FAIL_TO="$fail_to" \
 	    sh "$script" "$@" 2>>"$work/err.log"
 }
 
@@ -111,42 +128,93 @@ test_a_swap_that_works()
 	    fail "nothing was put back on screen after a successful swap"
 }
 
-# The one branch that can lose the application. The move in is made to fail by
-# taking write permission off the staged copy's own directory, which is what
-# rename needs to remove the source entry: the target's directory stays
-# writable, so the move aside before it still succeeds and the failure lands
-# exactly where it is wanted.
+# The application on another volume, and no room there for the new one. What was
+# copied has to go, and must never be what is put back on screen.
+test_half_a_copy_changes_nothing()
+{
+	build_tree
+	fail_move=$work/staged/crossover-wheel.app
+
+	run_update "$work/staged/crossover-wheel.app" \
+	    "$work/apps/crossover-wheel.app" "$(dead_pid)" &&
+	    fail "half a copy of the new application reported success"
+
+	bundle_is "$work/apps/crossover-wheel.app" old ||
+	    fail "half a copy is where the old application was"
+	[ "$(ls "$work/apps")" = crossover-wheel.app ] ||
+	    fail "half a copy was left beside the old application"
+	grep -q "^$work/apps/crossover-wheel.app$" "$work/open.log" ||
+	    fail "nothing was put back on screen after half a copy"
+
+	# With no application there either, half a copy is still of no use.
+	rm -rf "$work/apps/crossover-wheel.app"
+	run_update "$work/staged/crossover-wheel.app" \
+	    "$work/apps/crossover-wheel.app" "$(dead_pid)" &&
+	    fail "half a copy with nothing to replace reported success"
+	[ -z "$(ls "$work/apps")" ] ||
+	    fail "half a copy was left where there was no application"
+}
+
+test_a_failed_move_aside_changes_nothing()
+{
+	build_tree
+	fail_move=$work/apps/crossover-wheel.app
+
+	run_update "$work/staged/crossover-wheel.app" \
+	    "$work/apps/crossover-wheel.app" "$(dead_pid)" &&
+	    fail "a swap that could not move the old one aside reported success"
+
+	bundle_is "$work/apps/crossover-wheel.app" old ||
+	    fail "a failed move aside disturbed the target"
+	[ "$(ls "$work/apps")" = crossover-wheel.app ] ||
+	    fail "the new application was left beside the old one"
+	grep -q "^$work/apps/crossover-wheel.app$" "$work/open.log" ||
+	    fail "nothing was put back on screen after a failed move aside"
+}
+
+# The one branch that can lose the application: the old one is already aside
+# when the new one does not go in.
 test_a_failed_move_in_puts_the_old_one_back()
 {
-	if [ "$as_root" = 1 ]; then
-		skip "a failed move in: root ignores the write permission"
-		return
-	fi
-
 	build_tree
-	chmod a-w "$work/staged"
+	fail_move=$work/apps/crossover-wheel.app.crossover-wheel-new
 
 	run_update "$work/staged/crossover-wheel.app" \
 	    "$work/apps/crossover-wheel.app" "$(dead_pid)" &&
 	    fail "a swap that could not move the new one in reported success"
 
-	chmod u+w "$work/staged"
-
 	bundle_is "$work/apps/crossover-wheel.app" old ||
 	    fail "the old application did not come back to the target"
-	[ ! -e "$work/apps/crossover-wheel.app.crossover-wheel-previous" ] ||
-	    fail "the old application was left aside rather than put back"
+	[ "$(ls "$work/apps")" = crossover-wheel.app ] ||
+	    fail "a copy was left beside the old application"
 	grep -q "^$work/apps/crossover-wheel.app$" "$work/open.log" ||
 	    fail "nothing was put back on screen after a failed swap"
 }
 
-# A previous run that died between moving the old one aside and removing it
-# leaves that copy behind. It has to be cleared rather than block the swap.
+# Neither goes in, so there is nothing to open. Both have to be there still.
+test_when_neither_goes_in_both_are_kept()
+{
+	build_tree
+	app=$work/apps/crossover-wheel.app
+	fail_to=$app
+
+	run_update "$work/staged/crossover-wheel.app" "$app" "$(dead_pid)" &&
+	    fail "a swap that put nothing in place reported success"
+
+	bundle_is "$app.crossover-wheel-previous" old ||
+	    fail "the old application is gone with nothing in its place"
+	bundle_is "$app.crossover-wheel-new" new ||
+	    fail "the new application is gone with nothing in its place"
+}
+
+# A previous run that died on its way leaves the old one or the new one beside
+# the application. They have to be cleared rather than block the swap.
 test_a_stale_previous_copy_does_not_block_the_swap()
 {
 	build_tree
 	make_bundle "$work/apps/crossover-wheel.app.crossover-wheel-previous" \
 	    stale
+	make_bundle "$work/apps/crossover-wheel.app.crossover-wheel-new" stale
 
 	run_update "$work/staged/crossover-wheel.app" \
 	    "$work/apps/crossover-wheel.app" "$(dead_pid)" ||
@@ -154,8 +222,8 @@ test_a_stale_previous_copy_does_not_block_the_swap()
 
 	bundle_is "$work/apps/crossover-wheel.app" new ||
 	    fail "the new application is not at the target after a stale copy"
-	[ ! -e "$work/apps/crossover-wheel.app.crossover-wheel-previous" ] ||
-	    fail "the stale copy survived the swap"
+	[ "$(ls "$work/apps")" = crossover-wheel.app ] ||
+	    fail "a stale copy survived the swap"
 }
 
 # The two together, which is the combination that can nest the application one
@@ -169,21 +237,14 @@ test_a_stale_previous_copy_does_not_block_the_swap()
 # $target/crossover-wheel.app where nothing looks for it.
 test_a_stale_copy_and_a_failed_move_in_still_restore_the_application()
 {
-	if [ "$as_root" = 1 ]; then
-		skip "a stale copy and a failed move in: root ignores it too"
-		return
-	fi
-
 	build_tree
 	make_bundle "$work/apps/crossover-wheel.app.crossover-wheel-previous" \
 	    stale
-	chmod a-w "$work/staged"
+	fail_move=$work/apps/crossover-wheel.app.crossover-wheel-new
 
 	run_update "$work/staged/crossover-wheel.app" \
 	    "$work/apps/crossover-wheel.app" "$(dead_pid)" &&
 	    fail "a swap that could not move the new one in reported success"
-
-	chmod u+w "$work/staged"
 
 	bundle_is "$work/apps/crossover-wheel.app" old ||
 	    fail "the old application is not back at its own path"
@@ -215,7 +276,10 @@ test_an_old_copy_that_cannot_be_deleted()
 	grep -q "^$app$" "$work/open.log" ||
 	    fail "nothing was put back on screen when the old copy stayed"
 
+	# From here on a new one that never went in stays as well.
 	: > "$work/open.log"
+	make_bundle "$app.crossover-wheel-new" stale
+	chmod a-w "$app.crossover-wheel-new/Contents"
 	make_bundle "$work/staged/crossover-wheel.app" newer
 	run_update "$work/staged/crossover-wheel.app" "$app" "$(dead_pid)" ||
 	    fail "a copy that cannot be deleted stopped the next update"
@@ -225,27 +289,30 @@ test_an_old_copy_that_cannot_be_deleted()
 	    fail "nothing was put back on screen after the next update"
 	[ ! -e "$previous.1" ] ||
 	    fail "the next update left a copy of its own behind"
+	[ ! -e "$app.crossover-wheel-new.1" ] ||
+	    fail "the next update left its new copy behind"
 
 	# Again with a failed move in, which must bring back the application
 	# and not the copy that stayed.
 	: > "$work/open.log"
 	make_bundle "$work/staged/crossover-wheel.app" newest
-	chmod a-w "$work/staged"
+	fail_move=$app.crossover-wheel-new.1
 	run_update "$work/staged/crossover-wheel.app" "$app" "$(dead_pid)" &&
 	    fail "a failed move in beside a copy that stayed reported success"
-	chmod u+w "$work/staged"
 	bundle_is "$app" newer ||
 	    fail "a failed move in did not bring back the application"
 	grep -q "^$app$" "$work/open.log" ||
 	    fail "nothing was put back on screen beside a copy that stayed"
 
-	chmod u+w "$previous/Contents"
+	fail_move=
+	chmod u+w "$previous/Contents" "$app.crossover-wheel-new/Contents"
 	make_bundle "$previous.1" stale
+	make_bundle "$work/staged/crossover-wheel.app" newest
 	run_update "$work/staged/crossover-wheel.app" "$app" "$(dead_pid)" ||
 	    fail "an update that can clear the copies reported failure"
 	bundle_is "$app" newest ||
 	    fail "the update that can clear the copies did not go in"
-	[ ! -e "$previous" ] && [ ! -e "$previous.1" ] ||
+	[ "$(ls "$work/apps")" = crossover-wheel.app ] ||
 	    fail "copies that can be deleted again were left behind"
 }
 
@@ -301,7 +368,10 @@ test_it_waits_for_the_process_to_go()
 }
 
 test_a_swap_that_works
+test_half_a_copy_changes_nothing
+test_a_failed_move_aside_changes_nothing
 test_a_failed_move_in_puts_the_old_one_back
+test_when_neither_goes_in_both_are_kept
 test_a_stale_previous_copy_does_not_block_the_swap
 test_a_stale_copy_and_a_failed_move_in_still_restore_the_application
 test_an_old_copy_that_cannot_be_deleted
