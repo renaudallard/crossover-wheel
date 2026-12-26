@@ -1197,6 +1197,8 @@ not handle direction itself, `raw` and `invert` for diagnosis. The A/B
 that should have preceded the 0.1.6 default is now the procedure: bind
 fresh on the swap default, and only if the car still drives itself with
 feet off, switch to `full` and bind fresh again.
+
+**A21. The wheel puts all thirteen buttons on the wire. Whatever loses them
 is above the USB layer.** A18 is answered, and against the wheel.
 
 `probe_intr -R` read the interrupt IN pipe with the device captured. The mask
