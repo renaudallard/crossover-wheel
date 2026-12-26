@@ -43,12 +43,13 @@ An update the menu offers leaves it as each bottle has it.
 RESEARCH.md A25 and B12.
 .Pp
 Force feedback itself is missing for a structural reason: the wheel's
-descriptor contains no Physical Interface Device collection, and Wine
-performs no force feedback translation of its own on macOS. A wheelbase
-that brings its own PID collection needs no translation and, by CrossOver's
-source, should work through its hidraw path, which has not been tested here
-on one; the T150 brings none, which is the gap this project fills.
-RESEARCH.md B12.
+descriptor contains no Physical Interface Device collection, and Wine's SDL
+backend adds one only for a device SDL has force feedback for, which on macOS
+takes a driver for it. A wheelbase that brings its own PID collection does not
+need that and, by CrossOver's source, should work through its hidraw path,
+which has not been tested here on one; the three wheels here bring none, which
+is the gap this project fills.
+RESEARCH.md A40, B9, B12, G11 and G13.
 .Pp
 Rather than trying to present a force feedback device to macOS, which is
 blocked by restricted entitlements no free path can obtain,
