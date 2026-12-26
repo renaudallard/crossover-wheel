@@ -480,9 +480,9 @@ about.
 
 **Answered.** Test 13: `t150boot` switched a real wheel and confirmed it
 back at `0xb677`, and `t150ctl status` identified it while it was
-mid-effect, through the non-seizing open. Test 15: the range pair was run
-and felt, "both runs perfectly", which was the last outcome this question
-was waiting on. RESEARCH.md A31 and A34.
+mid-effect, through the non-seizing open. The range, the last outcome this
+question was waiting on, came later: `range 270` on its own visibly shortened
+the wheel's travel and `range 1080` restored it. RESEARCH.md A31 and A34.
 
 Everything before this is a probe, built to answer a question. These two are
 what a user actually runs, and they take the same paths the probes proved.
