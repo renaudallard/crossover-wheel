@@ -937,6 +937,10 @@ The periodic also rendered through the HID pipe, the same `0x4020` upload as
 A29's. `0x4021` and `0x4025` remain untried: the session ran the `20 40`
 commit twice rather than editing it, so square and triangle are still open.
 
+> **Both answered since.** `range 270` on its own visibly shortened the
+> wheel's travel (A34), and by Thrustmaster's own table `0x4020` is the square
+> and `0x4021` the triangle (A40).
+
 **A32. Driving the wheel into its stops moves its idea of centre.** After
 the runaway sine had worked against the left stop for a long stretch, the
 wheel came to rest "not at position 0... only the more nearby from the max
