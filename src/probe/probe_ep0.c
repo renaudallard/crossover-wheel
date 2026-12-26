@@ -3,18 +3,17 @@
  *
  * The T-series boot to firmware switch is a pair of vendor control transfers
  * on endpoint 0. No HID API can express them, so this is the one operation
- * with no userspace HID equivalent and the one place root may be
- * unavoidable.
+ * with no userspace HID equivalent.
  *
  * Both requests are directed at interface 0, which is exactly the interface
- * macOS's own HID driver owns, so there is a real chance they are refused.
- * Apple's IOUSBLib contract says a device must be open for DeviceRequest and
- * that opening returns kIOReturnExclusiveAccess when another task holds it.
- * libusb nonetheless issues some requests on an unopened device, so this
- * tool tries in three escalating steps and prints the IOReturn of every one,
- * rather than assuming which will work.
+ * macOS's own HID driver owns, and Apple's IOUSBLib contract says a device
+ * must be open for DeviceRequest and that opening returns
+ * kIOReturnExclusiveAccess when another task holds it. On a T150 both work
+ * all the same, as an ordinary user and on an unopened device, RESEARCH.md
+ * A6. The two steps after that one are for a system that refuses it, and the
+ * IOReturn of every step is printed.
  *
- * Run it twice, once as your user and once under sudo, and compare.
+ * If your user is refused, run it once more under sudo and compare.
  *
  * By default it only performs the read-only model query. It does not switch
  * the wheel unless -w is given.
@@ -68,8 +67,8 @@ usage(void)
 	    "  -w         actually send the mode switch, not just the query\n"
 	    "  -V value   switch value to use with -w (default 0x%04x, T150)\n"
 	    "\n"
-	    "Without -w this tool only reads. Run it as your user first, then "
-	    "under sudo.\n",
+	    "Without -w this tool only reads. Run it as your user, and under "
+	    "sudo only\nif that is refused.\n",
 	    T150_VID, T150_PID_BOOT, T150_SWITCH_VALUE);
 	exit(2);
 }

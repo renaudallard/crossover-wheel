@@ -66,8 +66,8 @@ For the T150: model `0x03`, attachment `0x06`, switch value `0x0006`.
 The wheel then detaches and re-enumerates at `B677`.
 
 Both requests carry recipient = interface with `wIndex` 0, which is the
-interface macOS's HID driver owns. Whether they can be issued at all from
-macOS userspace, and with what privilege, is what `probe_ep0` measures.
+interface macOS's HID driver owns. macOS lets an ordinary user send both all
+the same, with the device unopened (RESEARCH.md A6).
 
 ## USB endpoints in firmware mode
 
