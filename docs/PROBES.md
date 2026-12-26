@@ -501,7 +501,7 @@ what a user actually runs, and they take the same paths the probes proved.
 | --- | --- |
 | `range 270` shortens lock to lock and `1080` restores it | The settings path works through the shipped tool, not just the probe. |
 | `autocenter 0` leaves the wheel free | Same, and it is the command a user reaches for when a wheel feels stuck. |
-| `no wheel at 044f:b677` | It is not in firmware mode. Run `t150boot`. |
+| `no wheel found: ...` | The wheel is not plugged in, its selector is at PS4, or it sits in boot mode. For the last, run `t150boot` for a T150, or start the daemon for any of the three. |
 | It asks for a password | Something is wrong. Nothing here needs one. |
 
 `t150boot` is question 2. Run it on a wheel that is already switched too: it
