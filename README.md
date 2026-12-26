@@ -570,6 +570,10 @@ With that line in place, two traces have the wheel in the bottle and one
 report had it missing, so nothing shows yet whether the line helps
 ([`docs/RESEARCH.md`](docs/RESEARCH.md) E9).
 
+**The two Logitech wheels.** No G29 has run with this yet. On a G923 the rev
+lights and the pedal, brake and layout choices are not confirmed (G16 to G19).
+[PROBES.md](docs/PROBES.md) has what to measure first on each.
+
 **The knock at four positions.** With a condition effect running, the wheel
 gives a small knock when it is left standing at 0, 135, 270 and 405 degrees,
 an eighth of its travel apart. This is the wheel and not this software:
