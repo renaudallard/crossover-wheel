@@ -18,7 +18,7 @@ edition** and the **G29** (RESEARCH.md section G).
 The target is **macOS 26 or newer on Apple Silicon**. Bottles are x86_64
 under Rosetta 2 today, so the proxy is an x86_64 PE. CrossOver 27 is Apple
 Silicon only, drops 32-bit bottles and uses ARM64EC, which still loads an
-x86_64 PE, so ARM64EC is a later second target and i386 is never one.
+x86_64 PE. So an ARM64EC build is not planned, and i386 is never a target.
 
 In scope: force feedback for in-bottle DirectInput 8 games and in-bottle SDL
 games, the wheel's own settings through a command line tool, and the rev
@@ -104,7 +104,7 @@ RESEARCH.md.
 | Downgrade unsupported effects rather than refusing them | PROTOCOL.md |
 | The proxy installs into the bottle's `system32`, not a game directory | section 7, M4 |
 | It exports `DllGetClassObject` as well as `DirectInput8Create` | section 7, M4 |
-| x86_64 PE now, ARM64EC later, i386 never | section 1 |
+| x86_64 PE alone, no ARM64EC and no i386 | section 1 |
 | No in-bottle XInput proxy | section 1 |
 
 ## 5. Current state
