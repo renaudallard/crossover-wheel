@@ -557,9 +557,10 @@ bottle: question 8, and `install.sh` puts it there.
 
 ## Question 8: does a game reach the wheel?
 
-**Start with `probe_dinput`, not with a game.** It ships in the Windows
-archive beside the proxy and answers from inside the bottle what every
-confusing session has been guessing at:
+**Start with `probe_dinput`, not with a game.** It has an archive of its own
+on the releases page, `crossover-wheel-<version>-bottle-probe.zip`, and
+answers from inside the bottle what every confusing session has been guessing
+at. Copy it into the bottle first, then:
 
 ```sh
 "$CX_ROOT/bin/wine" --bottle "<name>" --no-gui --cx-app probe_dinput.exe
