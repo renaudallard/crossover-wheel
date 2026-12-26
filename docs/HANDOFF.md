@@ -249,12 +249,10 @@ refuses. All DirectInput to wire conversion lives here and nowhere else,
 which is what keeps the DLL free of wheel knowledge and the daemon free of
 DirectInput knowledge.
 
-Read the flagged conversion in [PROTOCOL.md](PROTOCOL.md) before trusting the
-output: the constant level ceiling is derived rather than transcribed. The
-envelope level scaling and the start delay unit were on that list and are not
-any more, both settled by A40 against the vendor's descriptor: the envelope
-levels are 0 to 127, and the delay is a whole 16-bit millisecond field rather
-than a byte counting 256s.
+Three conversions were derived rather than transcribed, and A40 has settled
+them all against the vendor's driver: a constant stops at 64 because that
+driver halves it on this model, the envelope levels are 0 to 127, and the start
+delay is a whole 16-bit millisecond field rather than a byte counting 256s.
 `t150_effect_downgrade()` is here too, so M2 does not have to invent it.
 *Done:* `make test` is green with golden vectors for every packet, derived
 from PROTOCOL.md independently of the encoder, including the `0x43` gain

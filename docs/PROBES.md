@@ -348,11 +348,10 @@ The `43 60` is the gain. Without it the effect may render at whatever gain
 the wheel powers up with, and nothing has established what that is, so a
 silent wheel would be ambiguous.
 
-The level byte is `0x20` because a constant appears to top out at `0x40`, not
-at `0x7f`: the driver divides a full scale value by `0x1ff`, which lands on
-64. A periodic magnitude reaches `0x7f`. If `0x40` and `0x7f` feel the same,
-the ceiling is real and `T150_FF_LEVEL_MAX` is right; if `0x7f` is stronger,
-raise it.
+The level byte is `0x20`, half of the `0x40` a full constant is sent as, where
+a periodic goes up to `0x7f`. Thrustmaster's own driver halves a constant on
+this model, so `T150_FF_LEVEL_MAX` stays at `0x40` even if `0x7f` feels
+stronger (RESEARCH.md A40).
 
 **Hold the wheel or keep a hand on the plug.** A constant force with no
 duration limit does not stop on its own, and it does not stop when the tool

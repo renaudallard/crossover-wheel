@@ -400,13 +400,12 @@ input ranges are not.
 | autocenter force | `round(force * 100 / 0xFFFF)` | 0..100 |
 | gain | `value * 0x80 / full scale` | 0..0x80 |
 
-Three of those are worth flagging rather than trusting.
+Three of those need a word.
 
-The **constant level stops at 64** while a periodic magnitude reaches 127.
-The condition divisors all land exactly on maxima the driver's own struct
-comments document, which is good evidence the derivation is sound, but no
-comment documents a constant's ceiling. It may just be conservative.
-`probe_setreport` can compare `0x40` against `0x7f` directly.
+The **constant level stops at 64** while a periodic magnitude reaches 127. The
+field is one signed byte for both, so that is not its limit: Thrustmaster's own
+driver halves a constant force on this model, and its captures step `0x40`,
+`0x20`, `0x10` for 100, 50 and 25 percent (RESEARCH.md A40).
 
 The **envelope levels run to 127.** The Linux driver divides by `0x1fff`,
 which would give a range of 0 to 4, and its own comment says the field is
