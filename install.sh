@@ -80,7 +80,9 @@ step()  { printf '\n==> %s\n' "$*"; }
 warn()  { printf '%s: %s\n' "$SELF" "$*" >&2; }
 die()   { warn "$*"; exit 1; }
 
-# Everything that writes goes through here, so -n is honest by construction.
+# What writes goes through here, or asks DRYRUN itself, so a run with -n writes
+# nothing. It still prints what every step says, so no step may say that it was
+# done.
 run()
 {
 	if [ "$DRYRUN" -eq 1 ]; then
@@ -158,8 +160,8 @@ fi
 remove_renamed()
 {
 	if [ -f "$1" ] || [ -L "$1" ]; then
+		say "  removing $1, now $2"
 		run rm -f "$1"
-		say "  removed $1, now $2"
 	fi
 }
 
@@ -189,11 +191,11 @@ install_binaries()
 	# to run them, because they are unsigned and not notarized. Harmless
 	# where there is no quarantine to clear.
 	if command -v xattr >/dev/null 2>&1; then
+		say "  clearing the quarantine"
 		for b in $MACOS_BINARIES; do
 			run xattr -d com.apple.quarantine \
 			    "$PREFIX/bin/$b" 2>/dev/null || :
 		done
-		say "  quarantine cleared"
 	fi
 
 	# Both were renamed because they no longer serve the T150 alone.
@@ -497,9 +499,9 @@ install_proxy()
 			warn "else has a copy of."
 			die "move $sys32/dinput8.dll aside yourself first"
 		fi
+		say "  keeping the old dinput8.dll as .crossover-wheel.bak"
 		run cp "$sys32/dinput8.dll" \
 		    "$sys32/dinput8.dll.crossover-wheel.bak"
-		say "  kept the old dinput8.dll as .crossover-wheel.bak"
 	fi
 
 	# Look at dinput8_orig.dll before overwriting it, because it is not
@@ -528,12 +530,12 @@ install_proxy()
 			warn "backup of an earlier one already exists."
 			die "move $sys32/dinput8_orig.dll aside yourself first"
 		else
+			say "  dinput8_orig.dll is something else, keeping"
+			say "  it as .crossover-wheel.bak. If another tool put"
+			say "  it there, it chain-loads through this name too"
+			say "  and the two cannot both use it."
 			run cp "$sys32/dinput8_orig.dll" \
 			    "$sys32/dinput8_orig.dll.crossover-wheel.bak"
-			say "  dinput8_orig.dll was something else, and is kept"
-			say "  as .crossover-wheel.bak. If another tool put it"
-			say "  there, it chain-loads through this name too and"
-			say "  the two cannot both use it."
 		fi
 	fi
 
@@ -656,8 +658,8 @@ install_app()
 	run mv "$dst.new" "$dst"
 
 	if command -v xattr >/dev/null 2>&1; then
+		say "  clearing the quarantine, so it opens by double-click"
 		run xattr -dr com.apple.quarantine "$dst" 2>/dev/null || :
-		say "  quarantine cleared, it will open by double-click"
 	fi
 	say "  $dst"
 }
@@ -665,6 +667,12 @@ install_app()
 [ "$WANT_BINARIES" -eq 1 ] && install_binaries
 [ "$WANT_APP" -eq 1 ] && install_app
 [ "$WANT_BOTTLE" -eq 1 ] && install_proxy
+
+# After a dry run there is nothing to start.
+if [ "$DRYRUN" -eq 1 ]; then
+	step "nothing was changed"
+	exit 0
+fi
 
 step "done"
 

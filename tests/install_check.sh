@@ -58,12 +58,17 @@ EOF
 	chmod 755 "$1"
 }
 
-# One CrossOver install and as many bottles as asked for, named in order.
+# One CrossOver install and as many bottles as asked for, named in order. The
+# xattr is there because only a Mac has one, and install.sh skips a step
+# without it. It leaves a file, which is how a test can tell that it ran.
 build_tree()
 {
 	rm -rf "$work"
-	mkdir -p "$work/cx/lib/wine/x86_64-windows" "$work/cx/bin" \
+	mkdir -p "$work/cx/lib/wine/x86_64-windows" "$work/cx/bin" "$work/bin" \
 	    "$work/bottles" "$work/src" "$work/home" "$work/stage/build/bin"
+	printf '#!/bin/sh\necho "$*" >> "%s"\n' "$work/xattr.log" \
+	    > "$work/bin/xattr"
+	chmod 755 "$work/bin/xattr"
 	make_builtin "$work/cx/lib/wine/x86_64-windows/dinput8.dll"
 	make_proxy "$work/src/t150-dinput8.dll"
 	make_wine "$work/cx/bin/wine"
@@ -99,6 +104,50 @@ make_pe()
 	} > "$1"
 }
 
+# The programs an install copies, and the application beside them.
+stage_binaries()
+{
+	for b in crossover-wheeld crossover-wheelctl t150boot probe_hid \
+	    probe_setreport probe_ep0 probe_intr; do
+		printf '%s\n' "$b" > "$work/stage/build/bin/$b"
+	done
+}
+
+stage_app()
+{
+	mkdir -p "$work/stage/build/bin/crossover-wheel.app/Contents/MacOS"
+	printf 'menu bar item\n' > "$work/stage/build/bin/crossover-wheel.app\
+/Contents/MacOS/t150menu"
+}
+
+stage_pages()
+{
+	mkdir -p "$work/stage/man"
+	for p in crossover-wheelctl.1 crossover-wheel.7 crossover-wheeld.8; do
+		printf 'page\n' > "$work/stage/man/$p"
+	done
+}
+
+# What an install from before two of the programs were renamed has left.
+OLD_NAMES="bin/t150d share/man/man8/t150d.8 bin/t150ctl
+    share/man/man1/t150ctl.1"
+
+stage_old_names()
+{
+	mkdir -p "$work/prefix/bin" "$work/prefix/share/man/man1" \
+	    "$work/prefix/share/man/man8"
+	for old in $OLD_NAMES; do
+		printf 'old\n' > "$work/prefix/$old"
+	done
+}
+
+# Every path in the tree and the sum of every file, but for the output.
+tree_sums()
+{
+	find "$work" ! -path "$work/out" | sort
+	find "$work" -type f ! -path "$work/out" -exec cksum {} + | sort
+}
+
 # Run install.sh with the synthetic tree, feeding it $1 on stdin.
 run_install()
 {
@@ -107,8 +156,8 @@ run_install()
 
 	# HOME too, so nothing here can reach the real one: install_app writes
 	# into $HOME/Applications.
-	printf '%s\n' "$reply" | HOME=$work/home PREFIX=$work/prefix \
-	    CX_ROOT=$work/cx BOTTLE_ROOT=$work/bottles \
+	printf '%s\n' "$reply" | PATH=$work/bin:$PATH HOME=$work/home \
+	    PREFIX=$work/prefix CX_ROOT=$work/cx BOTTLE_ROOT=$work/bottles \
 	    sh "$work/stage/install.sh" -d "$work/src/t150-dinput8.dll" "$@" \
 	    > "$work/out" 2>&1
 }
@@ -414,9 +463,7 @@ test_the_application_is_installed_when_it_is_there()
 	app=$work/home/Applications/crossover-wheel.app
 
 	build_tree alpha
-	mkdir -p "$work/stage/build/bin/crossover-wheel.app/Contents/MacOS"
-	printf 'menu bar item\n' > "$work/stage/build/bin/crossover-wheel.app\
-/Contents/MacOS/t150menu"
+	stage_app
 
 	run_install "" --no-binaries || :
 	[ -f "$app/Contents/MacOS/t150menu" ] ||
@@ -435,18 +482,9 @@ test_the_application_is_installed_when_it_is_there()
 test_the_old_names_are_replaced()
 {
 	build_tree alpha
-	for b in crossover-wheeld crossover-wheelctl t150boot probe_hid \
-	    probe_setreport probe_ep0 probe_intr; do
-		printf '%s\n' "$b" > "$work/stage/build/bin/$b"
-	done
-	mkdir -p "$work/stage/man" "$work/prefix/bin" \
-	    "$work/prefix/share/man/man1" "$work/prefix/share/man/man8"
-	printf 'page\n' > "$work/stage/man/crossover-wheeld.8"
-	printf 'page\n' > "$work/stage/man/crossover-wheelctl.1"
-	for old in bin/t150d share/man/man8/t150d.8 \
-	    bin/t150ctl share/man/man1/t150ctl.1; do
-		printf 'old\n' > "$work/prefix/$old"
-	done
+	stage_binaries
+	stage_pages
+	stage_old_names
 
 	run_install "" --no-bottle --no-app ||
 	    fail "installing the binaries failed: $(cat "$work/out")"
@@ -454,21 +492,42 @@ test_the_old_names_are_replaced()
 	    bin/crossover-wheelctl share/man/man1/crossover-wheelctl.1; do
 		[ -f "$work/prefix/$new" ] || fail "$new was not installed"
 	done
-	for old in bin/t150d share/man/man8/t150d.8 \
-	    bin/t150ctl share/man/man1/t150ctl.1; do
+	for old in $OLD_NAMES; do
 		[ -e "$work/prefix/$old" ] && fail "$old was left behind"
 	done
 }
 
-# -n has to be honest: it says what it would do and writes nothing.
+# -n has to be honest: it says what it would do, writes nothing, and does not
+# say that anything was done. Everything an install writes to or removes is
+# there, since each step has a guard and words of its own.
 test_dry_run_changes_nothing()
 {
 	build_tree alpha
-	run_install "" -n --no-binaries --no-app || fail "-n exited nonzero"
+	stage_binaries
+	stage_pages
+	stage_app
+	stage_old_names
+	mkdir -p "$work/home/Applications/crossover-wheel.app" \
+	    "$work/home/Applications/crossover-wheel.app.new"
+	for f in dinput8.dll dinput8_orig.dll; do
+		printf 'somebody else wrote this\n' \
+		    > "$work/bottles/alpha/drive_c/windows/system32/$f"
+	done
+	before=$(tree_sums)
 
-	installed_in alpha && fail "-n wrote into the bottle"
-	[ -f "$work/cx/wine.log" ] && fail "-n wrote into the bottle's registry"
+	run_install "" -n || fail "-n exited nonzero"
+	[ "$(tree_sums)" = "$before" ] || fail "-n changed something"
 	grep -q 'would' "$work/out" || fail "-n said nothing about what it would do"
+	for f in bin/t150d 'mkdir.*Applications' crossover-wheel.app \
+	    com.apple.quarantine dinput8.dll DisableHidraw; do
+		grep -q "would: .*$f" "$work/out" || fail "-n left $f out"
+	done
+	# Without the paths, which can hold any word.
+	sed "s|$work||g" "$work/out" |
+	    grep -E 'removed|cleared|kept|^==> done' &&
+	    fail "-n said that something was done"
+	grep -q '^==> nothing was changed' "$work/out" ||
+	    fail "-n did not say that nothing was changed"
 }
 
 test_every_bottle_in_the_list_can_be_chosen
