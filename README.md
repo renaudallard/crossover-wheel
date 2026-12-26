@@ -229,8 +229,10 @@ dialog that could open behind the windows of whatever was in front. An
 automatic check that could not reach the releases page is tried again within
 the hour. Unticked, it never asks by itself and shows neither the arrow nor
 the row. *Check for updates* asks on demand either way, and does answer when
-there is nothing new. Installing one downloads the disk image, checks it
-against the checksum published beside it under that image's own name and
+there is nothing new. Once you agree there is nothing more to press: the menu
+shows that it is downloading, and the application closes and starts again when
+none of its dialogs is open. Installing one downloads the disk image, checks
+it against the checksum published beside it under that image's own name and
 refuses to go on without one, verifies its signature and that it identifies
 itself as this application, then replaces itself and starts again. Nothing it
 downloads carries the quarantine flag a browser sets, so an update needs none

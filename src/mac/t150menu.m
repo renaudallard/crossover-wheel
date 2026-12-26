@@ -155,8 +155,9 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 @property (strong) NSMenuItem *autoUpdateItem;
 /* The version to offer, or nil when there is none: see noteAnswer. */
 @property (copy) NSString *offeredVersion;
-/* And the row that offers it. */
+/* And the row that offers it, and says when an update is downloading. */
 @property (strong) NSMenuItem *updateItem;
+@property (strong) NSMenuItem *checkItem;
 /* Asks hourly whether an automatic check is due. */
 @property (strong) NSTimer *updateTimer;
 /* When a check was last answered, or 0 while an automatic one is not. */
@@ -494,9 +495,9 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	/*
 	 * Enable items ourselves. Cocoa's automatic enabling asks the target
 	 * whether it responds to the action, which is always yes here, so it
-	 * would override the one item whose enabled state carries meaning:
-	 * the daemon row, which is greyed when the daemon running is not ours
-	 * to stop.
+	 * would override the items whose enabled state carries meaning: the
+	 * daemon row, greyed when the daemon running is not ours to stop, and
+	 * the two that check for updates, greyed while one is downloading.
 	 */
 	m.autoenablesItems = NO;
 
@@ -588,10 +589,11 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	lg.target = self;
 	[m addItem:lg];
 
-	NSMenuItem *u = [[NSMenuItem alloc] initWithTitle:@"Check for updates…"
+	self.checkItem = [[NSMenuItem alloc]
+	    initWithTitle:@"Check for updates…"
 	    action:@selector(checkForUpdates:) keyEquivalent:@""];
-	u.target = self;
-	[m addItem:u];
+	self.checkItem.target = self;
+	[m addItem:self.checkItem];
 
 	self.autoUpdateItem = [[NSMenuItem alloc]
 	    initWithTitle:@"Check for updates automatically"
@@ -801,8 +803,12 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	self.runItem.title = elsewhere ? @"The daemon is already running"
 	    : (running ? @"Stop the daemon" : @"Start the daemon");
 
-	self.updateItem.hidden = ![self updateOffered];
-	if ([self updateOffered])
+	self.updateItem.hidden = !self.downloading && ![self updateOffered];
+	self.updateItem.enabled = !self.downloading;
+	self.checkItem.enabled = !self.downloading;
+	if (self.downloading)
+		self.updateItem.title = @"Downloading an update…";
+	else if ([self updateOffered])
 		self.updateItem.title = [NSString stringWithFormat:
 		    @"Version %@ is available…", self.offeredVersion];
 
@@ -3443,6 +3449,41 @@ version_number(NSString *v)
 	[self refresh];
 }
 
+/*
+ * What the network brings is dealt with from the main run loop in its default
+ * mode, rather than from the main queue as everything else here is.
+ *
+ * A dialog put up from a main queue block leaves the main queue unserviced
+ * until it is closed, and with it the daemon's restart and its log. And a
+ * dialog that is already up runs the main queue but not the default mode, so
+ * this waits until it is closed rather than landing on top of it. An update
+ * has to: it ends by quitting, which macOS refuses while a dialog is up.
+ *
+ * NSTask's wait runs the default mode too, so while the menu waits for a task
+ * this is put off as well: a dialog opened there stopped the daemon being
+ * restarted until somebody answered it, and an update that quit there left the
+ * restart half done.
+ *
+ * CFRunLoop rather than NSRunLoop, because this is called on the session's
+ * thread and only the former is documented as safe there, and CFRunLoopWakeUp
+ * because a block queued this way does not wake the run loop by itself.
+ */
+- (void)afterDialogs:(void (^)(void))block
+{
+	CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, ^{
+		if (self.waiting == 0) {
+			block();
+			return;
+		}
+		(void)[NSTimer scheduledTimerWithTimeInterval:1.0 repeats:NO
+		    block:^(NSTimer *t) {
+			(void)t;
+			[self afterDialogs:block];
+		}];
+	});
+	CFRunLoopWakeUp(CFRunLoopGetMain());
+}
+
 - (void)lookForUpdate:(BOOL)announce
 {
 	NSString *mine = [[NSBundle mainBundle]
@@ -3479,57 +3520,25 @@ version_number(NSString *v)
 		if ([latest hasPrefix:@"v"])
 			latest = [latest substringFromIndex:1];
 
-		/*
-		 * The answer is dealt with from the main run loop in its
-		 * default mode, rather than from the main queue as everything
-		 * else here is, because a check by hand puts up a dialog, which
-		 * may be left open. One put up from a main queue block leaves
-		 * the main queue unserviced until it is closed, and with it the
-		 * daemon's restart and its log. And the default mode only,
-		 * which a dialog already up does not run, so this never lands
-		 * on top of another one. CFRunLoop rather than NSRunLoop,
-		 * because this runs on the session's thread and only the
-		 * former is documented as safe there, and CFRunLoopWakeUp
-		 * because a block queued this way does not wake the run loop
-		 * by itself.
-		 */
-		CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode,
-		    ^{
+		[self afterDialogs:^{
 			[self noteAnswer:latest mine:mine];
 			if (announce)
 				[self takeUpdate:latest mine:mine dmg:dmg
 				    sums:sums error:e];
-		});
-		CFRunLoopWakeUp(CFRunLoopGetMain());
+		}];
 	}] resume];
 }
 
 /*
- * The answer to a check by hand, on the main run loop in its default mode.
- * Put off while the menu waits for a task to finish, because NSTask's wait
- * runs this mode too and a dialog opened there stopped the daemon being
- * restarted until somebody answered it, and while an update is already being
- * downloaded, where a second offer of the same update would stack over it.
+ * The answer to a check by hand. Asked twice, the second answer can come when
+ * the update has been agreed to and is being downloaded: the menu says that
+ * already, and a dialog would only hold the update up until it was closed.
  */
 - (void)takeUpdate:(NSString *)latest mine:(NSString *)mine
     dmg:(NSString *)dmg sums:(NSString *)sums error:(NSError *)e
 {
-	if (self.waiting > 0) {
-		__weak __typeof__(self) weak = self;
-
-		(void)[NSTimer scheduledTimerWithTimeInterval:1.0 repeats:NO
-		    block:^(NSTimer *t) {
-			(void)t;
-			[weak takeUpdate:latest mine:mine dmg:dmg sums:sums
-			    error:e];
-		}];
+	if (self.downloading)
 		return;
-	}
-	/* After the wait above, since the note is a dialog too. */
-	if (self.downloading) {
-		[self note:@"An update is already being downloaded."];
-		return;
-	}
 
 	[self showUpdate:latest mine:mine dmg:dmg sums:sums error:e];
 }
@@ -3601,12 +3610,13 @@ version_number(NSString *v)
 	    @"You have %@. This will download it, check it against the "
 	    "published checksum, replace this application and start it again. "
 	    "A daemon this menu started stops while it happens and starts "
-	    "again in whichever version comes back.", mine];
+	    "again in whichever version comes back.\n\nThere is nothing more "
+	    "to press, and the menu shows that it is downloading.", mine];
 	[a addButtonWithTitle:@"Update now"];
 	[a addButtonWithTitle:@"Later"];
 
 	if ([self ask:a] == NSAlertFirstButtonReturn)
-		[self downloadUpdate:dmg sums:sums version:latest];
+		[self downloadUpdate:dmg sums:sums];
 }
 
 static NSString *
@@ -3623,6 +3633,13 @@ sha256_of(NSData *d)
 	return hex;
 }
 
+/* Every way an update can fail ends here, so the next check can offer it. */
+- (void)updateFailed:(NSString *)text
+{
+	self.downloading = NO;
+	[self note:text];
+}
+
 /*
  * Download, then check the bytes against the checksum published beside them
  * before anything is mounted or copied. The checksum comes from the same
@@ -3630,29 +3647,7 @@ sha256_of(NSData *d)
  * is a truncated or corrupted download, which is the failure that would
  * otherwise leave a half-written application in /Applications.
  */
-/* Every way an update can fail ends here, so the next check can offer it. */
-- (void)updateFailed:(NSString *)text
-{
-	/*
-	 * Arrives from the main queue, which NSTask's wait also drains: not
-	 * inside one, where the note would hold up a daemon restart.
-	 */
-	if (self.waiting > 0) {
-		__weak __typeof__(self) weak = self;
-
-		(void)[NSTimer scheduledTimerWithTimeInterval:1.0 repeats:NO
-		    block:^(NSTimer *t) {
-			(void)t;
-			[weak updateFailed:text];
-		}];
-		return;
-	}
-	self.downloading = NO;
-	[self note:text];
-}
-
 - (void)downloadUpdate:(NSString *)dmgURL sums:(NSString *)sumsURL
-    version:(NSString *)version
 {
 	self.downloading = YES;
 	NSURL *u = [NSURL URLWithString:dmgURL];
@@ -3666,19 +3661,15 @@ sha256_of(NSData *d)
 	 */
 	NSString *name = u.lastPathComponent;
 
-	[self note:[NSString stringWithFormat:@"Downloading %@. This window "
-	    "will close and the application will start again by itself.",
-	    version]];
-
 	[[[NSURLSession sharedSession] dataTaskWithURL:u
 	    completionHandler:^(NSData *img, NSURLResponse *r, NSError *e) {
 		(void)r;
 
 		if (img == nil || img.length == 0) {
-			dispatch_async(dispatch_get_main_queue(), ^{
+			[self afterDialogs:^{
 				[self updateFailed:e != nil ? e.localizedDescription
 				    : @"The download was empty."];
-			});
+			}];
 			return;
 		}
 
@@ -3731,49 +3722,34 @@ sha256_of(NSData *d)
 		 * built it.
 		 */
 		if (want == nil) {
-			dispatch_async(dispatch_get_main_queue(), ^{
+			[self afterDialogs:^{
 				[self updateFailed:@"That release publishes no "
 				    "checksum, so the download was not "
 				    "verified and nothing was changed. "
 				    "Download it yourself from the releases "
 				    "page if you want it."];
-			});
+			}];
 			return;
 		}
 
 		if (![[sha256_of(img) lowercaseString]
 		    isEqualToString:[want lowercaseString]]) {
-			dispatch_async(dispatch_get_main_queue(), ^{
+			[self afterDialogs:^{
 				[self updateFailed:@"The download did not match its "
 				    "published checksum. Nothing was changed."];
-			});
+			}];
 			return;
 		}
 
-		dispatch_async(dispatch_get_main_queue(), ^{
+		[self afterDialogs:^{
 			[self applyUpdate:img];
-		});
+		}];
 	}] resume];
 }
 
 /* Mount the image, take the application out of it, and hand over the swap. */
 - (void)applyUpdate:(NSData *)image
 {
-	/*
-	 * Nor this, which waits for tasks of its own and quits at the end: in
-	 * the middle of a daemon restart that left the restart half done.
-	 */
-	if (self.waiting > 0) {
-		__weak __typeof__(self) weak = self;
-
-		(void)[NSTimer scheduledTimerWithTimeInterval:1.0 repeats:NO
-		    block:^(NSTimer *t) {
-			(void)t;
-			[weak applyUpdate:image];
-		}];
-		return;
-	}
-
 	NSFileManager *fm = [NSFileManager defaultManager];
 	NSString *tmp = [NSTemporaryDirectory()
 	    stringByAppendingPathComponent:@"crossover-wheel-update"];
