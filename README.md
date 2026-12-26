@@ -598,10 +598,12 @@ measures about 1030. Tell a game the number it measured rather than the number
 the wheel claims, and do not add a correction to make them agree, because the
 shortfall depends on how hard the wheel was pushed. A49.
 
-**Effects nobody has felt.** A constant, a damper and two periodics have moved
-a wheel. Springs, envelopes, ramps and per-effect gain are checked against
-Thrustmaster's own Windows driver byte for byte (A40) and have still never
-touched hardware. `probe_setreport -x` plays any of them in one line.
+**Effects nobody has felt on a T150.** A constant, a damper and two
+periodics, the square and the triangle, have moved one. The sine, both
+sawtooths, springs, envelopes, ramps and per-effect gain have still never been
+played on one. The encoding of all but the last two is checked against
+Thrustmaster's own Windows driver (A40), and `probe_setreport -x` plays any of
+those in one line.
 
 **Playing `0x4020` and `0x4021` back to back**, the one check left on which is
 which. Thrustmaster's own table has the first as the square and the second as

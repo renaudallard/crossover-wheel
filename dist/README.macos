@@ -231,9 +231,10 @@ and not this software: it reproduces with one raw packet and no game, no
 daemon and no proxy running. The daemon already holds the coefficient below
 the value where it becomes a continuous buzz.
 
-Springs, envelopes, ramps and per-effect gain are encoded to match
-Thrustmaster's own Windows driver byte for byte, and no one has felt them on a
-wheel yet. A constant force, a damper and two periodics have been.
+A constant force, a damper, the square and the triangle have been played on a
+T150. The sine, the sawtooths, springs, envelopes, ramps and per-effect gain
+have not, though the encoding of all but the last two is checked against
+Thrustmaster's own Windows driver.
 
 The man pages ship inside the application. Read one without installing
 anything:

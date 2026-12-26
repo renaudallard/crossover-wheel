@@ -954,10 +954,13 @@ through the proxy and the encode and slot path renders them on a T150, with
 the tester reporting the result as similar to the wheel's own Windows drivers.
 RESEARCH.md A43.
 .Pp
-Springs, envelopes, ramps and per-effect gain are arithmetic derived from
+The sine, the sawtooths, springs and envelopes are arithmetic derived from
 a Linux driver, and now checked against Thrustmaster's own Windows driver
 field by field, so the bytes are right even though nobody has felt those
-effects on a wheel.
+effects on a T150.
+Nobody has felt per-effect gain or a ramp on one either.
+A ramp is sent as a run of constants, where Thrustmaster's driver turns it
+into a sawtooth.
 .Pp
 The emitter's single packet path has been felt: sending only the packet that
 moved, rather than all three, is what the wheel is given by the driver that
