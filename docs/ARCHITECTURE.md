@@ -243,9 +243,9 @@ joystick. Nothing is installed system wide and nothing needs root.
 
 Everything in the diagram is implemented and has run against a wheel: the
 probes, the shared headers, the encoders, the protocol codec, the daemon
-including its macOS HID backend, `t150ctl`, `t150boot`, and the proxy. The
-logging backend is still there and is what lets the whole stack be driven from
-a test on a machine with no Mac and no wheel.
+including its macOS HID backend, `crossover-wheelctl`, `t150boot`, and the
+proxy. The logging backend is still there and is what lets the whole stack be
+driven from a test on a machine with no Mac and no wheel.
 
 `crossover-wheel.app` sits above all of it: a menu bar item that installs the
 proxy into a bottle, runs the daemon and updates itself. It is deliberately

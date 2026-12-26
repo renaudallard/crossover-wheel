@@ -5223,11 +5223,11 @@ test_g923_failed_pass(void)
  *
  * t150.h says every way into this setting refuses a number outside the bounds
  * "rather than sending one and relying on that, so the range they advertise is
- * the range they keep". -r, t150ctl and probe_intr all do. This door did not:
- * t150_range_arg clamps the top and not the bottom, so a zero encoded as
- * 40 11 00 00 and went to the wheel, and the value is remembered and re-sent on
- * every re-acquire, so one frame could cancel the -r the daemon was started
- * with.
+ * the range they keep". -r, crossover-wheelctl and probe_intr all do. This
+ * door did not: t150_range_arg clamps the top and not the bottom, so a zero
+ * encoded as 40 11 00 00 and went to the wheel, and the value is remembered
+ * and re-sent on every re-acquire, so one frame could cancel the -r the daemon
+ * was started with.
  */
 static void
 test_a_range_outside_the_bounds_is_refused(void)

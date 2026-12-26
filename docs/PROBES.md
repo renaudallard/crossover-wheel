@@ -209,7 +209,8 @@ wheel that came back from the switch apparently blocked, and that turned out
 to be the autocenter holding at full strength. Test 13 then switched with
 `t150boot` alone, no initialisation packets, and everything afterward
 worked: settings, force feedback, buttons on the wire. If a wheel misbehaves
-after `t150boot`, try `t150ctl autocenter 0` before reaching for `-I`.
+after `t150boot`, try `crossover-wheelctl autocenter 0` before reaching for
+`-I`.
 
 `probe_ep0` remains the tool for asking what a wheel is without touching it,
 and `t150boot -n` does the same. Its `-w` switch is the same pair of
@@ -245,9 +246,9 @@ that does not has a layout problem rather than a transport one.
 
 Its packets come from `src/lib/encode.c`, the same encoders the daemon uses,
 so whatever this proves about the wheel it proves about them too. The
-settings sweep that used to follow here is question 6b now: `t150ctl` sends
-the same bytes with no root and no capture, so running them through a
-captured device answers nothing extra.
+settings sweep that used to follow here is question 6b now:
+`crossover-wheelctl` sends the same bytes with no root and no capture, so
+running them through a captured device answers nothing extra.
 
 If it is killed between the capture and the release, the wheel stays gone
 from macOS until it is unplugged and replugged. That is the cost of this
@@ -479,19 +480,20 @@ about.
 ## Question 6b: do the shipped tools work?
 
 **Answered.** Test 13: `t150boot` switched a real wheel and confirmed it
-back at `0xb677`, and `t150ctl status` identified it while it was
-mid-effect, through the non-seizing open. The range, the last outcome this
-question was waiting on, came later: `range 270` on its own visibly shortened
-the wheel's travel and `range 1080` restored it. RESEARCH.md A31 and A34.
+back at `0xb677`, and `crossover-wheelctl status`, then called `t150ctl`,
+identified it while it was mid-effect, through the non-seizing open. The
+range, the last outcome this question was waiting on, came later: `range 270`
+on its own visibly shortened the wheel's travel and `range 1080` restored it.
+RESEARCH.md A31 and A34.
 
 Everything before this is a probe, built to answer a question. These two are
 what a user actually runs, and they take the same paths the probes proved.
 
 ```sh
-./build/bin/t150ctl status
-./build/bin/t150ctl range 270
-./build/bin/t150ctl range 1080
-./build/bin/t150ctl autocenter 0
+./build/bin/crossover-wheelctl status
+./build/bin/crossover-wheelctl range 270
+./build/bin/crossover-wheelctl range 1080
+./build/bin/crossover-wheelctl autocenter 0
 ```
 
 | Outcome | Meaning |
@@ -697,9 +699,9 @@ The rev lights, once it is at `046d:c266`, which the daemon lights from a
 game's revs (RESEARCH.md G16):
 
 ```sh
-./build/bin/t150ctl leds 1
-./build/bin/t150ctl leds 5
-./build/bin/t150ctl leds 0
+./build/bin/crossover-wheelctl leds 1
+./build/bin/crossover-wheelctl leds 5
+./build/bin/crossover-wheelctl leds 0
 ```
 
 | Question | If the answer is not the expected one |
@@ -753,8 +755,8 @@ and run these in order, with nothing else holding the wheel.
 | 3 | Does it come back at `046d:c24f`, with the firmware's descriptor: no report id and a sixteen byte output report? | `out_report_id` and `out_report_len` in `wheel_g29.c` follow what it declares. |
 | 4 | Does the constant move the rim, and which way does `0xa0` turn it? | The same question and the same consequence as the G923's step 4. |
 
-Its rev lights take the same command as the G923's, so the G923's `t150ctl
-leds` check applies to it unchanged, at `046d:c24f`.
+Its rev lights take the same command as the G923's, so the G923's
+`crossover-wheelctl leds` check applies to it unchanged, at `046d:c24f`.
 
 Then the daemon, as for the G923: `./build/bin/crossover-wheeld -v` should say
 it switched the wheel at `046d:c294` out of boot mode, then `wheel 046d:c24f

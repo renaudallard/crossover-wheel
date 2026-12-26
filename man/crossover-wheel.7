@@ -120,7 +120,7 @@ RESEARCH.md G16.
 .It Xr t150boot 8
 One-shot boot to firmware mode switch, unprivileged. Has switched a real
 wheel and confirmed it back at its firmware id.
-.It Xr t150ctl 1
+.It Xr crossover-wheelctl 1
 Rotation range, gain and autocenter from the command line, unprivileged. Has
 identified a real wheel, visibly shortened its travel and restored it.
 .It Xr t150-probe 1
@@ -152,7 +152,7 @@ fault and stops every effect after half a second without traffic.
 Everything is written and everything has now run somewhere real:
 .Nm t150boot
 switched a wheel,
-.Nm t150ctl
+.Nm crossover-wheelctl
 talked to one, the daemon opened one unprivileged and stopped a runaway
 effect on its way out, and the proxy loaded in a CrossOver bottle and
 chain-loaded the builtin behind it. Effects have since crossed the loopback
@@ -183,7 +183,7 @@ socket. That proves the bytes are the ones
 .Pa docs/PROTOCOL.md
 describes, and nothing at all about whether the wheel honours them.
 .Sh SEE ALSO
-.Xr t150ctl 1 ,
+.Xr crossover-wheelctl 1 ,
 .Xr t150-probe 1 ,
 .Xr t150boot 8 ,
 .Xr crossover-wheeld 8

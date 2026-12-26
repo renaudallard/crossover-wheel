@@ -1791,12 +1791,12 @@ do_setting(struct t150_session *s, uint8_t op, const uint8_t *payload,
 		break;
 	case T150_OP_SET_RANGE:
 		/*
-		 * Refused rather than approximated, which is what t150ctl and
-		 * probe_intr do. -r is refused only for a number no wheel
-		 * takes, and session_apply_settings brings one the wheel
-		 * attached does not take to the nearest it does, since it is
-		 * read before any wheel is known. This door used to take
-		 * anything. t150_range_arg clamps the top and not the
+		 * Refused rather than approximated, which is what
+		 * crossover-wheelctl and probe_intr do. -r is refused only for
+		 * a number no wheel takes, and session_apply_settings brings
+		 * one the wheel attached does not take to the nearest it does,
+		 * since it is read before any wheel is known. This door used
+		 * to take anything. t150_range_arg clamps the top and not the
 		 * bottom, so a zero encoded as 40 11 00 00 and went to the
 		 * wheel, and the value is remembered and re-sent on every
 		 * re-acquire, so one frame could also silently cancel the -r

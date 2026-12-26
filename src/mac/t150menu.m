@@ -994,9 +994,10 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 
 /*
  * Both of these are the wheel's own settings rather than anything a game
- * sends, so they are applied with t150ctl, which writes them without taking
- * the wheel from whatever is using it, and remembered so the daemon can put
- * them back after a replug. The wheel forgets both when it is unplugged.
+ * sends, so they are applied with crossover-wheelctl, which writes them
+ * without taking the wheel from whatever is using it, and remembered so the
+ * daemon can put them back after a replug. The wheel forgets both when it is
+ * unplugged.
  */
 static const int rotations[] = { 270, 360, 540, 720, 900, 1080 };
 
@@ -1389,8 +1390,8 @@ static const struct {
 }
 
 /*
- * Neither is the wheel's to keep, so there is no t150ctl to run: the daemon
- * applies both, and takes them when it is restarted.
+ * Neither is the wheel's to keep, so there is no crossover-wheelctl to run:
+ * the daemon applies both, and takes them when it is restarted.
  */
 - (void)pickStrength:(NSMenuItem *)sender
 {
@@ -1429,12 +1430,13 @@ static const struct {
 }
 
 /*
- * t150ctl, from this bundle, so what runs matches what shipped, told which
- * wheel by its ids: the one firstWheel finds, which is the one the rows were
- * offered for. Left to its own search it would also take the first it finds,
- * but of the wheels at their own ids only, so a T150 starting up beside a
- * G923 had the T150's rows offered and the G923 set. A wheel still starting
- * up is named all the same, and t150ctl says it is not there yet.
+ * crossover-wheelctl, from this bundle, so what runs matches what shipped,
+ * told which wheel by its ids: the one firstWheel finds, which is the one the
+ * rows were offered for. Left to its own search it would also take the first
+ * it finds, but of the wheels at their own ids only, so a T150 starting up
+ * beside a G923 had the T150's rows offered and the G923 set. A wheel still
+ * starting up is named all the same, and crossover-wheelctl says it is not
+ * there yet.
  */
 - (BOOL)wheelSetting:(NSString *)command value:(int)v
 {
@@ -1449,7 +1451,8 @@ static const struct {
 	[args addObjectsFromArray:@[ command,
 	    [NSString stringWithFormat:@"%d", v] ]];
 
-	t.executableURL = [NSURL fileURLWithPath:[self resource:@"t150ctl"]];
+	t.executableURL = [NSURL fileURLWithPath:
+	    [self resource:@"crossover-wheelctl"]];
 	t.arguments = args;
 	t.standardOutput = [NSFileHandle fileHandleWithNullDevice];
 	t.standardError = [NSFileHandle fileHandleWithNullDevice];
@@ -2445,13 +2448,13 @@ static const struct {
 }
 
 /*
- * The rotation and the spring reach the wheel through t150ctl the moment they
- * are picked, and that is not the whole job: the daemon takes both on its
- * command line and restates them, the rotation on every hello and the spring
- * on every acquire and every safe state, so the value it was started with
- * would overwrite the new one as soon as a game connected or let go or the
- * wheel was replugged. The menu went on showing the tick
- * against a number the wheel was no longer at.
+ * The rotation and the spring reach the wheel through crossover-wheelctl the
+ * moment they are picked, and that is not the whole job: the daemon takes both
+ * on its command line and restates them, the rotation on every hello and the
+ * spring on every acquire and every safe state, so the value it was started
+ * with would overwrite the new one as soon as a game connected or let go or
+ * the wheel was replugged. The menu went on showing the tick against a number
+ * the wheel was no longer at.
  *
  * So the settings file is rewritten and a daemon that reads it again is
  * signalled, which is the whole job for one started by this release, under a
@@ -2462,11 +2465,11 @@ static const struct {
  * wheel from a running game to tidy up a setting is worse than the daemon
  * putting its own back, so with a game connected the restart is owed and made
  * once the game lets go, see noteDaemonLine. Until then a rotation or a spring
- * stands on the wheel through t150ctl, and the daemon may put its own back:
- * the rotation after a replug with a game connected (session_apply_settings)
- * and the spring each time the watchdog finds the game stalled, and when the
- * game lets go, for the few seconds before the restart. The settings only
- * the daemon applies wait for the restart.
+ * stands on the wheel through crossover-wheelctl, and the daemon may put its
+ * own back: the rotation after a replug with a game connected
+ * (session_apply_settings) and the spring each time the watchdog finds the
+ * game stalled, and when the game lets go, for the few seconds before the
+ * restart. The settings only the daemon applies wait for the restart.
  */
 /*
  * Whether the daemon holding the endpoint takes settings on a signal: its
@@ -2680,8 +2683,8 @@ static const struct {
 	/*
 	 * Not while a game holds the wheel. The restart is owed instead and
 	 * made when the game lets go, see noteDaemonLine: until then a
-	 * rotation or a spring is on the wheel through t150ctl, and the
-	 * strength and the rev lights wait. Without it they waited for the
+	 * rotation or a spring is on the wheel through crossover-wheelctl, and
+	 * the strength and the rev lights wait. Without it they waited for the
 	 * next time anything restarted the daemon, which could be days.
 	 */
 	if (self.clientConnected && !(elsewhere && ![self loginEnabled])) {
@@ -2714,11 +2717,11 @@ static const struct {
 	 * That is the case Start at login produces, which is the mode the
 	 * README recommends: self.daemon is nil for the whole life of the
 	 * application, so only the plist was rewritten and the running daemon
-	 * kept the value it was started with. t150ctl had already put the wheel
-	 * where the person asked, so the setting appeared to take, right up
-	 * until the daemon restated the old one on the next hello or the next
-	 * replug, with the menu still showing the tick against a number the
-	 * wheel was no longer at.
+	 * kept the value it was started with. crossover-wheelctl had already
+	 * put the wheel where the person asked, so the setting appeared to
+	 * take, right up until the daemon restated the old one on the next
+	 * hello or the next replug, with the menu still showing the tick
+	 * against a number the wheel was no longer at.
 	 *
 	 * Booted out and bootstrapped again, which is the pair toggleLogin
 	 * uses and the only one that re-reads the plist. kickstart was the
@@ -2727,9 +2730,9 @@ static const struct {
 	 * conditions", with -k killing the running instance first, and a
 	 * loaded job's arguments live in launchd rather than on disk. So it
 	 * restarted the daemon with the old value and that daemon then stated
-	 * the old rotation to the wheel, undoing what t150ctl had just set:
-	 * worse than doing nothing, which at least left the wheel where the
-	 * person put it until the next replug.
+	 * the old rotation to the wheel, undoing what crossover-wheelctl had
+	 * just set: worse than doing nothing, which at least left the wheel
+	 * where the person put it until the next replug.
 	 */
 	if (elsewhere) {
 		NSString *target = [self agentTarget:AGENT_LABEL];

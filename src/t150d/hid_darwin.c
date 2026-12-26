@@ -802,14 +802,14 @@ acquire(struct hid_be *h)
 	 * its real backend leaves a wheel that is hard to turn and never
 	 * recentres, which is exactly what a tester reported.
 	 *
-	 * The flag goes with the force, as t150ctl has always sent it. A15
-	 * found 0x04 to be a no-op and gave the reason: it decides whether the
-	 * autocenter survives an application opening the wheel's input, and
-	 * nothing on macOS opened it. This daemon does now, and has since it
-	 * began holding the input open so the pedals read correctly, so the
-	 * condition that made the flag decorative is gone. Sending the force
-	 * without it leaves the daemon asking for a spring the firmware is
-	 * entitled to discard.
+	 * The flag goes with the force, as crossover-wheelctl has always sent
+	 * it. A15 found 0x04 to be a no-op and gave the reason: it decides
+	 * whether the autocenter survives an application opening the wheel's
+	 * input, and nothing on macOS opened it. This daemon does now, and has
+	 * since it began holding the input open so the pedals read correctly,
+	 * so the condition that made the flag decorative is gone. Sending the
+	 * force without it leaves the daemon asking for a spring the firmware
+	 * is entitled to discard.
 	 *
 	 * Reported rather than sent in silence, for the reason the gain and
 	 * the range are: a wheel that vibrates about a point is what A17 says
@@ -820,9 +820,9 @@ acquire(struct hid_be *h)
 	 * silence between them.
 	 *
 	 * On the T150 this is the force, then the flag, which is the order
-	 * t150ctl uses. Said once for the pair, and failed if either was
-	 * refused, since a force without its flag is the spring the firmware
-	 * may discard.
+	 * crossover-wheelctl uses. Said once for the pair, and failed if
+	 * either was refused, since a force without its flag is the spring the
+	 * firmware may discard.
 	 */
 	spring = atomic_load(&h->be->autocenter);
 	if ((nseq = h->wheel->autocenter(seq, T150_SEQ_MAX, spring)) > 0) {

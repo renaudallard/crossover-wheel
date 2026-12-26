@@ -4,9 +4,9 @@
  * Nothing here is new knowledge. The identity and boot switch come from
  * t150.h and the packets from the encoders in src/lib/encode.c, in the order
  * the backend and the session used to write them inline: the autocentre
- * force before its enable flag, which is the order t150ctl uses and the one
- * RESEARCH.md A15 was measured with. See t150d.h for what this descriptor
- * covers and why the effect path is not part of it.
+ * force before its enable flag, which is the order crossover-wheelctl uses and
+ * the one RESEARCH.md A15 was measured with. See t150d.h for what this
+ * descriptor covers and why the effect path is not part of it.
  *
  * Copyright (c) 2026 Renaud Allard
  * SPDX-License-Identifier: BSD-2-Clause

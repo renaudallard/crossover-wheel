@@ -30,8 +30,8 @@ WANT_BINARIES=1
 WANT_APP=1
 WANT_HIDRAW_OFF=1
 
-MACOS_BINARIES="crossover-wheeld t150ctl t150boot probe_hid probe_setreport
-    probe_ep0 probe_intr"
+MACOS_BINARIES="crossover-wheeld crossover-wheelctl t150boot probe_hid
+    probe_setreport probe_ep0 probe_intr"
 
 usage()
 {
@@ -153,6 +153,16 @@ fi
 # The macOS binaries.
 ################################################################
 
+# Take away a program or a page an earlier install left under its old name. Left
+# there, the old program would go on running for anyone who types it.
+remove_renamed()
+{
+	if [ -f "$1" ] || [ -L "$1" ]; then
+		run rm -f "$1"
+		say "  removed $1, now $2"
+	fi
+}
+
 install_binaries()
 {
 	step "macOS binaries into $PREFIX"
@@ -186,15 +196,11 @@ install_binaries()
 		say "  quarantine cleared"
 	fi
 
-	# The daemon was t150d before it drove more than the T150. An install
-	# from then left it here under that name, which would go on running
-	# the old daemon for anyone who types it, so it goes with its page.
-	for old in "$PREFIX/bin/t150d" "$PREFIX/share/man/man8/t150d.8"; do
-		if [ -f "$old" ] || [ -L "$old" ]; then
-			run rm -f "$old"
-			say "  removed $old, now crossover-wheeld"
-		fi
-	done
+	# Both were renamed because they no longer serve the T150 alone.
+	remove_renamed "$PREFIX/bin/t150d" crossover-wheeld
+	remove_renamed "$PREFIX/share/man/man8/t150d.8" crossover-wheeld
+	remove_renamed "$PREFIX/bin/t150ctl" crossover-wheelctl
+	remove_renamed "$PREFIX/share/man/man1/t150ctl.1" crossover-wheelctl
 
 	for m in "$MAN"/*.1 "$MAN"/*.7 "$MAN"/*.8; do
 		[ -f "$m" ] || continue

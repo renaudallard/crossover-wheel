@@ -151,9 +151,9 @@ Implemented and working:
   synthetic trees and fake bundles.
 - `Makefile`, CI, `README.md`, man pages, docs.
 
-The daemon's macOS HID backend, `t150ctl` and `t150boot` have all run against
-hardware. `crossover-wheeld -n` still logs its packets rather than sending
-them, which is what every test drives and the only behaviour off macOS.
+The daemon's macOS HID backend, `crossover-wheelctl` and `t150boot` have all
+run against hardware. `crossover-wheeld -n` still logs its packets rather than
+sending them, which is what every test drives and the only behaviour off macOS.
 
 The probe tools compile clean on `macos-26` with `-Werror` against the
 real CoreFoundation and IOKit headers, and they have now been run against a
@@ -216,7 +216,7 @@ nothing observable and only the force released the wheel. RESEARCH.md A15.
 C7, which predicted that the HID path could not work at all, is measured
 false for this wheel.
 
-So there is no ownership conflict for settings, `t150ctl` needs no
+So there is no ownership conflict for settings, `crossover-wheelctl` needs no
 privilege, and section 8's fallbacks are not needed for that half.
 
 **Force feedback works.** That paragraph used to say it did not: with the
@@ -283,9 +283,9 @@ forgets. `src/probe/common.c` was left where it is rather than promoted: the
 probes enumerate, read and drop, while the daemon has to hold a device across
 a replug, so sharing the code would have meant sharing the wrong lifecycle.
 
-**`t150ctl` and `t150boot` are written too**, in `src/tools/`. Both take the
-unprivileged path and share the probes' enumeration, which fits because they
-have the probes' lifecycle: find the wheel, do one thing, let go.
+**`crossover-wheelctl` and `t150boot` are written too**, in `src/tools/`. Both
+take the unprivileged path and share the probes' enumeration, which fits
+because they have the probes' lifecycle: find the wheel, do one thing, let go.
 
 `t150boot` does the two endpoint 0 transfers and nothing else. It does not
 send the five interrupt OUT initialisation packets, because those need the
@@ -304,9 +304,9 @@ switch one they find there, so `t150boot` needs no LaunchAgent. A G923 or a
 G29 is switched by the daemon alone. The application starts and stops the
 daemon from its menu, and its *Start at login* gives the daemon a LaunchAgent,
 which has it running before any game.
-*Done when:* on the Mac, `t150ctl range 270` visibly shortens lock to lock
-and `t150ctl autocenter 0` releases the spring, with no password prompt,
-while CrossOver still reads the wheel.
+*Done when:* on the Mac, `crossover-wheelctl range 270` visibly shortens lock
+to lock and `crossover-wheelctl autocenter 0` releases the spring, with no
+password prompt, while CrossOver still reads the wheel.
 
 **M4. Proxy DLL. Done.** `src/dll/`, cross built with mingw-w64 to an x86_64
 PE. `make dll` builds it and its test. Assetto Corsa creates its effects
@@ -436,7 +436,7 @@ The author's global instructions apply. The project-specific ones:
 | `src/t150d/` | the daemon, and `man/crossover-wheeld.8` for how to run it |
 | `src/dll/` | the proxy, cross built to an x86_64 PE |
 | `src/mac/` | the application, and the boot switch code it shares with the daemon, `t150boot` and two probes |
-| `src/tools/` | `t150ctl`, `t150boot`, and `probe_dinput`, which runs in the bottle |
+| `src/tools/` | `crossover-wheelctl`, `t150boot`, and `probe_dinput`, which runs in the bottle |
 | `src/probe/` | the four measurement tools |
 | `tests/` | what CI can check without a Mac or a wheel |
 | `install.sh`, `dist/` | the install, the self-update, and what is packed with the binaries |

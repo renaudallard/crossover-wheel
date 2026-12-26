@@ -1,6 +1,6 @@
 /*
- * t150ctl - set the wheel's rotation range, gain and autocenter, and light
- * a Logitech wheel's rev lights.
+ * crossover-wheelctl - set the wheel's rotation range, gain and autocenter,
+ * and light a Logitech wheel's rev lights.
  *
  * A T150 by default, or a Logitech G923 or G29 in native mode when no T150
  * is there, looked for in the daemon's own order. Those two speak the
@@ -72,7 +72,7 @@ static void
 usage(void)
 {
 	fprintf(stderr,
-	    "usage: t150ctl [-v vid] [-p pid] command\n"
+	    "usage: crossover-wheelctl [-v vid] [-p pid] command\n"
 	    "\n"
 	    "  -v vid       vendor id\n"
 	    "  -p pid       product id. Without either, the first found of a\n"

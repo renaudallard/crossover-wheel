@@ -111,9 +111,9 @@ menu adds the proxy to it. That is the only thing the app ever installs: it
 carries its own copy of the daemon and runs that, so nothing has to be put on
 your PATH for the menu bar to work.
 
-The command line tools, t150ctl and t150boot and the probes, are optional and
-are not installed by the app. ./install.sh from the source tree is where they
-come from if you want them.
+The command line tools, crossover-wheelctl and t150boot and the probes, are
+optional and are not installed by the app. ./install.sh from the source tree is
+where they come from if you want them.
 
 THEN, EVERY TIME
 
@@ -147,14 +147,15 @@ SET YOUR GAME TO THE WHEEL'S ROTATION
 No game can tell a wheel what rotation range to be at: on Windows that number
 lives in the vendor's control panel, and a game simply assumes the wheel is
 already at whatever the game's own setting says. Something else has to set it,
-which is what the menu's Rotation rows and t150ctl range are for. A T150 is
-1080 and games often default to 900, so out of the box they disagree and the
-car responds to your hands by 900/1080 of what it means to.
+which is what the menu's Rotation rows and crossover-wheelctl range are for. A
+T150 is 1080 and games often default to 900, so out of the box they disagree
+and the car responds to your hands by 900/1080 of what it means to.
 
 Set the game to 1080 and they agree. A G923 or a G29 turns no further than
 900: with one connected the menu's rows stop there and the 1080 default is
-900 on it, so set the game to 900. t150ctl range moves the wheel instead, if
-you would rather drive at a shorter range: set both to the same number.
+900 on it, so set the game to 900. crossover-wheelctl range moves the wheel
+instead, if you would rather drive at a shorter range: set both to the same
+number.
 
 The menu's Strength rows scale the strength the game asks for, from 100%
 down to 30%, and its Effect strengths rows do the same for constant force,

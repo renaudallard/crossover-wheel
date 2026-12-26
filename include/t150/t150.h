@@ -327,9 +327,9 @@ t150_ff_pk_id1(unsigned int slot)
  * Rotation range accepted by the firmware. The wheel caps anything smaller
  * than the minimum itself, which is why the minimum is 270 rather than 0;
  * nothing here sends a T150 a number outside these bounds and relies on that,
- * so the range a tool advertises is the range it keeps. t150ctl and probe_intr
- * refuse one. crossover-wheeld's -r takes any of its wheels' ranges and leaves
- * out, with a line under -v, one the wheel attached does not take.
+ * so the range a tool advertises is the range it keeps. crossover-wheelctl and
+ * probe_intr refuse one. crossover-wheeld's -r takes any of its wheels' ranges
+ * and leaves out, with a line under -v, one the wheel attached does not take.
  */
 #define T150_RANGE_MIN		270u
 #define T150_RANGE_MAX		1080u

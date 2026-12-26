@@ -38,8 +38,9 @@
 #define MAX_SRC		(256 * 1024)
 
 /*
- * Every program that takes options, not just the probes. t150ctl and t150boot
- * ship to users and cannot run here either, so the same trap applies to them.
+ * Every program that takes options, not just the probes. crossover-wheelctl
+ * and t150boot ship to users and cannot run here either, so the same trap
+ * applies to them.
  *
  * crossover-wheeld builds and runs here, which is not the same as being
  * checked: nothing ran it with an option until this listed it, and the trap
@@ -52,7 +53,7 @@ static const char *const sources[] = {
 	PROBE_SRC_DIR "/probe_setreport.c",
 	PROBE_SRC_DIR "/probe_ep0.c",
 	PROBE_SRC_DIR "/probe_intr.c",
-	TOOL_SRC_DIR "/t150ctl.c",
+	TOOL_SRC_DIR "/crossover-wheelctl.c",
 	TOOL_SRC_DIR "/t150boot.c",
 	DAEMON_SRC_DIR "/main.c"
 };
@@ -81,7 +82,8 @@ static const struct documented pages[] = {
 	{ PROBE_SRC_DIR "/probe_setreport.c", MAN_DIR "/t150-probe.1", 1 },
 	{ PROBE_SRC_DIR "/probe_ep0.c",       MAN_DIR "/t150-probe.1", 1 },
 	{ PROBE_SRC_DIR "/probe_intr.c",      MAN_DIR "/t150-probe.1", 1 },
-	{ TOOL_SRC_DIR "/t150ctl.c",          MAN_DIR "/t150ctl.1",    0 },
+	{ TOOL_SRC_DIR "/crossover-wheelctl.c",
+	    MAN_DIR "/crossover-wheelctl.1", 0 },
 	{ TOOL_SRC_DIR "/t150boot.c",         MAN_DIR "/t150boot.8",   0 },
 	{ DAEMON_SRC_DIR "/main.c",           MAN_DIR "/crossover-wheeld.8", 0 }
 };

@@ -64,7 +64,7 @@ PROBE_COMMON = $(OBJ)/common.o
 # the probes' enumeration because they have the same lifecycle: find the
 # wheel, do one thing, let go. The daemon does not, which is why it has its
 # own.
-TOOL_NAMES = t150ctl t150boot
+TOOL_NAMES = crossover-wheelctl t150boot
 TOOL_BINS  = $(addprefix $(BIN)/,$(TOOL_NAMES))
 
 # macOS only code that is not a probe, a tool or the daemon, because more than
@@ -169,7 +169,7 @@ all: probes tools daemon $(DLL_TARGET) test
 else
 all: daemon $(DLL_TARGET) test
 	@echo
-	@echo "Note: the probes and the t150ctl/t150boot tools are macOS only"
+	@echo "Note: the probes, crossover-wheelctl and t150boot are macOS only"
 	@echo "      and were not built here."
 	@echo "      Everything portable was built and tested."
 endif
@@ -178,7 +178,7 @@ help:
 	@echo "targets:"
 	@echo "  all      build what this platform can build, then run tests"
 	@echo "  probes   build the four Phase 0 probe tools (macOS only)"
-	@echo "  tools    build t150ctl and t150boot (macOS only)"
+	@echo "  tools    build crossover-wheelctl and t150boot (macOS only)"
 	@echo "  daemon   build crossover-wheeld"
 	@echo "  dll      cross build the in-bottle proxy (needs mingw-w64)"
 	@echo "  test     build and run the portable tests"
@@ -276,12 +276,13 @@ $(BIN)/t150boot: $(BIN)/%: $(OBJ)/%.o $(PROBE_COMMON) $(LIB_OBJS) \
     $(MAC_OBJS) | $(BIN)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) $(FRAMEWORKS)
 
-# t150ctl sets a classic Logitech wheel through the daemon's descriptors for
-# it, so it links them and what they call, and sends what the daemon sends.
+# crossover-wheelctl sets a classic Logitech wheel through the daemon's
+# descriptors for it, so it links them and what they call, and sends what the
+# daemon sends.
 CLASSIC_OBJS = $(addprefix $(DAEMONOBJ)/,wheel_classic.o wheel_g923.o \
     wheel_g29.o mixer.o)
-$(BIN)/t150ctl: $(OBJ)/t150ctl.o $(PROBE_COMMON) $(LIB_OBJS) $(MAC_OBJS) \
-    $(CLASSIC_OBJS) | $(BIN)
+$(BIN)/crossover-wheelctl: $(OBJ)/crossover-wheelctl.o $(PROBE_COMMON) \
+    $(LIB_OBJS) $(MAC_OBJS) $(CLASSIC_OBJS) | $(BIN)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS) $(FRAMEWORKS)
 
 # probe_intr builds its packets with the shared encoders and probe_ep0 sends
@@ -385,7 +386,7 @@ STUBS = tests/stubs
 # Every macOS only C source, which is the daemon's backend and boot switch,
 # both tools and all four probes.
 MAC_ONLY_SRCS = src/t150d/hid_darwin.c src/mac/bootswitch.c \
-		src/tools/t150ctl.c src/tools/t150boot.c \
+		src/tools/crossover-wheelctl.c src/tools/t150boot.c \
 		src/probe/common.c src/probe/probe_hid.c \
 		src/probe/probe_ep0.c src/probe/probe_setreport.c \
 		src/probe/probe_intr.c

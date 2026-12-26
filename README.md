@@ -356,10 +356,11 @@ list is re-read every time it opens, so a bottle made five minutes ago is in
 it, and a second bottle costs one dialog.
 
 **The application needs nothing on your PATH.** It carries the daemon it was
-built against and runs that one, so the two always match. `t150ctl`,
-`t150boot` and the probes are for people who want them: `./install.sh` from a
-source tree puts them in `~/.local/bin`, and nothing in the menu bar route
-depends on that having happened.
+built against and runs that one, so the two always match.
+`crossover-wheelctl`, `t150boot` and the probes are for people who want them:
+`./install.sh` from a source tree puts them in `~/.local/bin`, takes away what
+an older one left there as `t150d` or `t150ctl`, and nothing in the menu bar
+route depends on that having happened.
 
 **If it says it was "prevented from modifying apps on your Mac"**, turn on
 crossover-wheel under System Settings, Privacy and Security, **App
@@ -518,7 +519,7 @@ in-bottle bus driver was considered and rejected.
 | build, CI, docs, man pages | working |
 | `install.sh` | installs both halves, tested against a synthetic CrossOver tree; the bottle half has only been run for real by hand |
 | `crossover-wheel.app` | the menu bar item and graphical installer. **Compiled by CI, and no test presses any of it**: what it does to a bottle goes through `install.sh`, which is tested, but running and restarting the daemon, the login items, the boot switch and the self update are its own |
-| `t150ctl`, `t150boot` | working on hardware, including the rotation range, which visibly shortens and restores the wheel's travel. `t150ctl` also sets a G923 or a G29 and lights their rev lights, which is not confirmed on either |
+| `crossover-wheelctl`, `t150boot` | working on hardware, including the rotation range, which visibly shortens and restores the wheel's travel. `crossover-wheelctl` also sets a G923 or a G29 and lights their rev lights, which is not confirmed on either |
 
 The encoders turn a normalized effect into the wheel's packets and are the
 only code that knows both DirectInput units and wheel units. They do no I/O,
@@ -673,7 +674,8 @@ Commands below are written as `./build/bin/...` because that is where a source
 build puts them. `install.sh` puts them in `$PREFIX/bin`, which is
 `~/.local/bin` unless you say otherwise, and tells you how to add that to your
 PATH if it is not already there, which on macOS it is not. Once it is,
-`crossover-wheeld` and `t150ctl` work as written without a path at all.
+`crossover-wheeld` and `crossover-wheelctl` work as written without a path at
+all.
 
 ## Building
 
@@ -693,11 +695,11 @@ Objective-C is the whole of the automated confidence in the application.
 
 `make check-mac` syntax checks every macOS only source against the fake
 headers in `tests/stubs`: the application, the daemon's HID backend, the boot
-switch, `t150ctl`, `t150boot` and all four probes. It needs clang, it is not
-part of `all` or `strict`, and it proves only that those files parse and are
-warning clean under the same flags: nothing at all about behaviour. It exists
-because they were otherwise checked by being read, and reading does not find
-what `-Werror` finds. A change that leaves a parameter unused is a hard
+switch, `crossover-wheelctl`, `t150boot` and all four probes. It needs clang,
+it is not part of `all` or `strict`, and it proves only that those files parse
+and are warning clean under the same flags: nothing at all about behaviour. It
+exists because they were otherwise checked by being read, and reading does not
+find what `-Werror` finds. A change that leaves a parameter unused is a hard
 failure of the macOS job, and therefore of the release that job builds, and
 one reached that job once.
 
@@ -793,29 +795,31 @@ It exits 0 when there is nothing at the boot id too, because that is the
 ordinary state once a wheel has been switched, so it is safe to run on every
 plug-in from a LaunchAgent.
 
-**`t150ctl`** sets what the wheel keeps for itself, and does not take it away
-from a running game. It sets a T150, or a G923 or a G29 when no T150 is
-there, a Logitech wheel taking 40 to 900 degrees and no gain:
+**`crossover-wheelctl`**, which was called `t150ctl` up to version 0.4.7, sets
+what the wheel keeps for itself, and does not take it away from a running game.
+It sets a T150, or a G923 or a G29 when no T150 is there, a Logitech wheel
+taking 40 to 900 degrees and no gain:
 
 ```sh
-./build/bin/t150ctl range 270          # three quarters of a turn lock to lock
-./build/bin/t150ctl autocenter 0       # let go of the wheel completely
-./build/bin/t150ctl leds 5             # every rev light on a G923 or G29
-./build/bin/t150ctl status
+./build/bin/crossover-wheelctl range 270     # three quarters of a turn
+./build/bin/crossover-wheelctl autocenter 0  # let go of the wheel completely
+./build/bin/crossover-wheelctl leds 5        # every rev light on a G923 or G29
+./build/bin/crossover-wheelctl status
 ```
 
 Autocenter is a progressive spring rather than a constant pull, so a low
 setting stiffens the wheel without recentring it. Only `autocenter 0` releases
-it; see [`t150ctl(1)`](man/t150ctl.1) for why the protocol's separate enable
-flag releases nothing.
+it; see [`crossover-wheelctl(1)`](man/crossover-wheelctl.1) for why the
+protocol's separate enable flag releases nothing.
 
-What `t150ctl` sets by hand lasts until the daemon states its own. It states
-its `-a` spring every time it takes the wheel and every time a game lets go of
-it, and its `-r` range, when it was given one, every time a game connects and
-after a replug while one is connected. Those two are what the menu's rows set,
-so they are what a game finds the wheel at. The rev lights stay as `t150ctl` left them
-until a game connects and says its revs, or the number the daemon itself last
-lit changes: it compares with what it wrote, not with what `t150ctl` did.
+What `crossover-wheelctl` sets by hand lasts until the daemon states its own.
+It states its `-a` spring every time it takes the wheel and every time a game
+lets go of it, and its `-r` range, when it was given one, every time a game
+connects and after a replug while one is connected. Those two are what the
+menu's rows set, so they are what a game finds the wheel at. The rev lights
+stay as `crossover-wheelctl` left them until a game connects and says its revs,
+or the number the daemon itself last lit changes: it compares with what it
+wrote, not with what `crossover-wheelctl` did.
 
 ## Running the daemon
 
@@ -906,9 +910,9 @@ gain of its own, nothing here ever set it, and so every force was scaled by
 whatever the wheel powered up with or whatever the last process left behind.
 Full means do not attenuate, which is also DirectInput's own default, so the
 strength ends up where the game's settings put it. A game that wants less
-says so with `DIPROP_FFGAIN`, and on a T150 `t150ctl gain` still overrides it
-by hand. The menu's *Strength*, the daemon's `-s`, scales whatever the game
-asks for, full included.
+says so with `DIPROP_FFGAIN`, and on a T150 `crossover-wheelctl gain` still
+overrides it by hand. The menu's *Strength*, the daemon's `-s`, scales whatever
+the game asks for, full included.
 Once a game has asked, that is the value put back whenever the wheel is
 re-acquired: the proxy sends `DIPROP_FFGAIN` when the game sets it and again
 only after it has had to reconnect or was answered an error, so restoring full
@@ -932,10 +936,10 @@ daemon. Measured: the tester did exactly that and reported "the range is
 good, it's similar to the normal T150 in Assetto Corsa on windows with the
 official drivers", and Assetto Corsa Competizione then detected 1080.
 
-`-r`, and `t150ctl range`, are the other direction, for driving at a shorter
-range than the wheel's own: set the game to 540 and the wheel to 540 and they
-agree there too. **That direction has not been tested under a game.** The
-wheel was left at its own 1080 in every session that produced the result
+`-r`, and `crossover-wheelctl range`, are the other direction, for driving at a
+shorter range than the wheel's own: set the game to 540 and the wheel to 540
+and they agree there too. **That direction has not been tested under a game.**
+The wheel was left at its own 1080 in every session that produced the result
 above.
 
 `-r` takes any number one of the daemon's wheels takes, 40 to 1080, because

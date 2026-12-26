@@ -24,14 +24,14 @@ both command line tools and all four probes. That is every macOS only source.
 The USB half of that was once left out on purpose, with this file saying so:
 the plug-in and interface interfaces and IOUSBDevRequestTO "would have to be
 guessed at, and a wrong guess gives a false answer". They are here now because
-the alternative was worse - a change to bootswitch.c, t150ctl, t150boot or any
-probe reached a compiler for the first time in CI, on a job that runs late
-because it waits for another one's artifact - but the warning still stands and
-applies to them most of all. IOUSBDevRequestTO and IOUSBFindInterfaceRequest
-are written field for field from the IOKit headers, and the interface methods
-from their documented signatures, with the leading void *self those interfaces
-really take. If any of that drifts, this check goes quiet rather than wrong,
-which is the failure to watch for.
+the alternative was worse - a change to bootswitch.c, crossover-wheelctl,
+t150boot or any probe reached a compiler for the first time in CI, on a job
+that runs late because it waits for another one's artifact - but the warning
+still stands and applies to them most of all. IOUSBDevRequestTO and
+IOUSBFindInterfaceRequest are written field for field from the IOKit headers,
+and the interface methods from their documented signatures, with the leading
+void *self those interfaces really take. If any of that drifts, this check goes
+quiet rather than wrong, which is the failure to watch for.
 
 So the macOS job remains the authority. check-mac is the fast one that catches
 a warning before it costs a release, not a substitute for building the thing.
