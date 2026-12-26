@@ -548,10 +548,10 @@ something else is wrong.
 | The wheel vanishes from CrossOver when the daemon starts | Stop. The non-seizing open is the assumption the whole design rests on, and it has failed. |
 
 **Nothing moves, and that is correct.** The daemon opens the wheel's input
-only when a client says hello, so with no game connected it prints nothing
-after those three lines and sends nothing beyond the startup scrub. Silence
-is health, not a hang. What connects a client is the proxy in a bottle:
-question 8, and `install.sh` puts it there.
+when it takes the wheel, and then has nothing to send until a client asks for
+something, so with no game connected it prints nothing after those lines.
+Silence is health, not a hang. What connects a client is the proxy in a
+bottle: question 8, and `install.sh` puts it there.
 
 ## Question 8: does a game reach the wheel?
 
