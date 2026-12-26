@@ -147,8 +147,8 @@ output reports. The older T150 turns out to be as well.
 below were sent on both pipes with the autocenter cleared and the gain set and
 the wheel did not move (RESEARCH.md A20), until A28 found what was missing:
 the firmware renders nothing at all while no application holds the wheel's
-input open, and nothing on macOS opens it. With the input opened first, the
-effects below drive a game's force feedback on real hardware.
+input open, and macOS never opens it. The daemon does, and with the input open
+the effects below drive a game's force feedback on real hardware.
 
 ## Opening and closing the wheel's input
 
@@ -173,9 +173,9 @@ does nothing without. RESEARCH.md A28.
 **The firmware tracks whether an application has the input open**, and that is
 not a guess: `t150_set_enable_autocenter`'s comment says the autocentering
 effect "is always active while no input are open", which is exactly what this
-project measured before it understood why. Nothing on macOS opens the input
-the way a Linux application does, so unless something sends `42 04` the wheel
-believes no application is there.
+project measured before it understood why. On macOS an application that opens
+the wheel does not open its input, so unless something sends `42 04`, as the
+daemon does, the wheel believes no application is there.
 
 Force feedback is gated the same way. That was the open question and it is
 answered: it explains every silent effect run this project ever made.
@@ -206,11 +206,13 @@ driver's own comment is explicit: it means "the autocenter effect is to be
 kept enabled when the input is opened", and "the autocentering effect is
 always active while no input are open".
 
-Nothing on macOS opens the wheel's input the way a Linux application does, so
-the autocenter is always on and `0x04` changes nothing observable. **The only
-way to free the wheel is to set its force to zero with `0x03`.** Measured:
-`40 04 00 00` leaves a wheel gripped, and `40 03 00 00` releases it
-completely.
+So while nothing has the input open, which on macOS is until the daemon opens
+it, the autocenter is always on and `0x04` changes nothing observable. **The
+only way to free the wheel then is to set its force to zero with `0x03`.**
+Measured: `40 04 00 00` leaves a wheel gripped, and `40 03 00 00` releases it
+completely. With the input open the flag should decide whether the spring
+survives, so the daemon sends it with the force, but no wheel has confirmed
+that (RESEARCH.md A15).
 
 Gain is two bytes with a different opcode:
 

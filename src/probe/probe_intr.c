@@ -759,8 +759,8 @@ main(int argc, char *argv[])
 		/*
 		 * Autocenter force zero, not the enable flag. The wheel's
 		 * autocenter is always active while nothing has its input
-		 * open, which on macOS is always, so clearing the flag
-		 * changes nothing and only the strength does.
+		 * open, so clearing the flag changes nothing then and only
+		 * the strength does.
 		 */
 		act = ACT_AUTOCENTER;
 		arg = 0;

@@ -98,7 +98,7 @@ Measured on a T150 on macOS 26, so these do not need redoing. Full detail in
 | No node carries `ProtectedAccess` | so the restricted-device path in A2 does not apply |
 | CrossOver does not seize the wheel | writes still returned success with a game running |
 | The wheel is not broken | it performs its startup calibration sweep whenever it has mains power |
-| It rests rigid until told otherwise | the autocenter is active whenever no application has the wheel's input open, which on macOS is always |
+| It rests rigid until told otherwise | the autocenter is active whenever no application has the wheel's input open, which on macOS is until the daemon opens it |
 | **`IOHIDDeviceSetReport` moves the wheel** | unprivileged, no capture, `40 03 64 00` holds it and `40 03 00 00` frees it |
 | **The interrupt OUT pipe moves it too** | the same bytes through `probe_intr`, so both transports reach the firmware |
 | The wheel puts all thirteen buttons on the wire | `probe_intr -R`, and the change mask matches the report descriptor field for field |
@@ -239,10 +239,10 @@ sudo ./build/bin/probe_intr -a 0
 
 That sets the autocenter force to zero, which is what actually frees a
 gripped wheel. **Not `-A`**: `0x04` only decides whether the autocenter
-survives an application opening the input, and since nothing on macOS does
-that, the autocenter is always on and the flag changes nothing. This has been
-measured both ways. A wheel that becomes turnable has proven the pipe; one
-that does not has a layout problem rather than a transport one.
+survives an application opening the input, and while nothing has it open the
+autocenter is always on and the flag changes nothing. This has been measured
+both ways. A wheel that becomes turnable has proven the pipe; one that does
+not has a layout problem rather than a transport one.
 
 Its packets come from `src/lib/encode.c`, the same encoders the daemon uses,
 so whatever this proves about the wheel it proves about them too. The
@@ -298,8 +298,9 @@ What follows is the procedure that established it. It is worth rerunning
 after any change to `src/lib/encode.c`, because it is the only thing that
 checks those bytes against hardware rather than against golden vectors.
 
-**The open is not optional, and it outlives the tool that sends it.** Nothing
-on macOS opens the wheel's input, so `42 04` has to lead every sequence here.
+**The open is not optional, and it outlives the tool that sends it.** On macOS
+nothing opens the wheel's input but the daemon and a probe told to, so `42 04`
+has to lead every sequence here.
 It is not undone by the tool exiting, by the device being captured and
 released, or by another process opening and closing the wheel's HID node:
 only `42 00` ends it, which is why every run here has to finish with the
