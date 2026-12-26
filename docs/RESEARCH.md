@@ -832,6 +832,9 @@ One of them is. It oscillates. Which waveform it is, square or triangle,
 needs a run that compares it against `0x4021` by feel, and until then the
 downgrade table stays as it is.
 
+> **The square**, by Thrustmaster's own type table, and neither is downgraded
+> any more (A40).
+
 **A first reading of this entry called the force wrong, and that was a
 mistake.** It said a constant at level `0x20` driving the wheel to full left
 lock and holding it there meant the direction or level scaling was broken. It
@@ -1015,6 +1018,9 @@ the wheel at all.** Test 15.
   so by feel it is not a square. Whether it is a triangle or another
   sine-alike needs a back-to-back comparison against `0x4020`, so the
   square and triangle downgrades stay until then.
+
+  > **The triangle**, by Thrustmaster's own type table, and both downgrades
+  > are gone (A40).
 - **`0x4025` renders nothing, and the evidence is unusually clean.** The
   stop between blocks was skipped, so the `0x4025` upload went into slot 0
   over the still-playing `0x4021` and the motion ceased: a type that
