@@ -502,8 +502,8 @@ what a user actually runs, and they take the same paths the probes proved.
 | It asks for a password | Something is wrong. Nothing here needs one. |
 
 `t150boot` is question 2. Run it on a wheel that is already switched too: it
-should say there is nothing to switch and exit 0, because that is what a
-LaunchAgent firing on every plug-in will mostly see.
+should say there is nothing to switch and exit 0, because the daemon or the
+application may well have switched it first.
 
 ## Question 7: does the daemon reach the wheel?
 

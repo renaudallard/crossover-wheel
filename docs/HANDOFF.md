@@ -298,10 +298,12 @@ Neither claims a USB interface, deliberately: an endpoint 0 device request
 needs no claim, and claiming one on a HID-owned interface is both refused and
 currently reported to panic macOS 26.
 
-What is left is packaging. `t150boot` should ship as a user LaunchAgent
-matching the boot product id so it fires on every plug-in, because sleep,
-wake and replug all drop the wheel back, and `crossover-wheeld` as another so
-a game never has to be told to start it.
+Packaging went another way than first planned. Sleep, wake and replug all drop
+a T150 back to its boot product id, and the daemon and the application both
+switch one they find there, so `t150boot` needs no LaunchAgent. A G923 or a
+G29 is switched by the daemon alone. The application starts and stops the
+daemon from its menu, and its *Start at login* gives the daemon a LaunchAgent,
+which has it running before any game.
 *Done when:* on the Mac, `t150ctl range 270` visibly shortens lock to lock
 and `t150ctl autocenter 0` releases the spring, with no password prompt,
 while CrossOver still reads the wheel.
