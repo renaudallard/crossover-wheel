@@ -459,8 +459,9 @@ little so you can see the stream is live.
 It ends with a mask of every bit that moved at any point. That is the line to
 read when an analogue pedal jitters at rest and makes almost every report
 different: a byte reading `00` in the mask never changed, whatever you
-pressed. Report `0x07` puts the thirteen buttons in the two bytes that follow
-its four 16-bit axes, so those are the ones to look at.
+pressed. Report `0x07` puts the thirteen buttons in bytes 11 and 12, counting
+the report id as byte 0, so those are the ones to look at. The two bytes before
+them, right after the four 16-bit axes, are padding and always read `00`.
 
 | Outcome | Meaning |
 | --- | --- |
