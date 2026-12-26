@@ -374,6 +374,9 @@ all**, while it fits the interrupt OUT pipe's 32-byte packets easily. That
 retires the contradiction PROTOCOL.md carried from the start, in favour of
 the interrupt OUT route.
 
+> **It favours neither.** Effects render through the HID path too (A28, A33).
+> Whether the fifteenth byte arrives that way is E3.
+
 **A15. The wheel obeys settings sent on the interrupt OUT pipe. E1 is
 answered yes for that route.** Measured: `probe_intr -a 0`, which sends
 `40 03 00 00` followed by `40 04 01 00`, left the wheel **free to turn with
@@ -2847,6 +2850,9 @@ this project does not do (D2).
   now that the HID path is known to carry settings; whether it carries
   effects is untested, because no effect has been made to render on any pipe.
   A20 is where that stands.
+
+> **Closed since.** Effects render on both pipes once `42 04` has opened the
+> wheel's input (A28, A33), and a game plays them over the HID one (A46).
 
 **C8. The same project shows what a T-series wheel wants before it will
 behave.** `T300RSProtocol.swift` carries a set of pre-initialisation packets

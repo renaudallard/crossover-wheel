@@ -103,9 +103,7 @@ That looked decisive for the transport question and was not: the settings
 packets are 2 to 4 bytes, fit either way, and were later measured to work on
 both. The objection to `ff_commit` specifically was settled the same way, by
 hardware: a 15-byte unnumbered payload is accepted and the effect it carries
-is felt, which is what A43 and everything since rest on. Note macOS accepted a
-15-byte unnumbered payload without complaint, so if the report length is the
-problem the firmware is where it is enforced, not the HID stack.
+is felt, which is what A43 and everything since rest on.
 
 The firmware mode descriptor also differs from boot mode in ways worth
 knowing: the top level usage is Joystick (`0x04`) rather than Gamepad, X is
@@ -426,12 +424,12 @@ projected onto the X axis for a constant force and ignored for everything
 else, because that is what the driver does. A periodic arguably deserves the
 same treatment. Left alone until hardware can say.
 
-Note that `ff_commit` is 15 bytes while the declared output report is 14.
-Both framings are known to reach the firmware for settings, so that no longer
-picks a winner. macOS accepted a 15-byte unnumbered payload without
-complaint, but nothing confirms all 15 bytes arrived, and no effect has yet
-rendered on either transport. This is the one place the length question could
-still bite.
+Note that `ff_commit` is 15 bytes while the declared output report is 14. The
+firmware takes it all the same: effects render on both transports (RESEARCH.md
+A28 and A33). What nobody has measured is whether the fifteenth byte arrives
+over the HID one. It is the high half of the start delay, which is zero for any
+delay under 256 ms, so a longer delay is the one place the length could still
+bite.
 
 ## Effect coverage
 
