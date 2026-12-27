@@ -59,11 +59,11 @@ struct effect_obj {
 	 */
 	volatile LONG		 quiet_gen;
 	/*
-	 * When the debt was taken on. A start is the game asking for a force
+	 * Until when the debt stands. A start is the game asking for a force
 	 * now, and for a game that downloads once and starts on events the
 	 * next upload able to pay it may be a track reload away.
 	 */
-	ULONGLONG		 owed_ms;
+	ULONGLONG		 owed_until;
 	/*
 	 * What the game passed to Start, which nothing kept: the reconnect
 	 * replay below built its own payload with a hard coded 1, so a rumble
@@ -435,6 +435,43 @@ t150_effect_all_paused(void)
 }
 
 /*
+ * How long a start the daemon never got may wait for an upload to carry it.
+ *
+ * Longer than the proxy's reconnect interval, or a debt raised while the
+ * daemon was restarting would expire before anything could reach the daemon to
+ * pay it, which is the one case it most exists for. ASSUME_MS is far too short
+ * for the same reason. Past this the game has moved on: it is the difference
+ * between a force arriving late and a force arriving in a different corner.
+ */
+#define OWED_MS		2000u
+
+/*
+ * Take on a start the daemon was never told about, against the request the
+ * game made rather than against nothing. quiet is what quiet_gen read before
+ * the call that failed: if the game has said in the meantime that it no longer
+ * wants the force, the two no longer agree and the payment drops the debt.
+ */
+static void
+owe_start(struct effect_obj *e, LONG quiet)
+{
+	e->owed_until = GetTickCount64() + OWED_MS;
+	(void)InterlockedExchange(&e->start_owed, quiet + 1);
+}
+
+/*
+ * The same for a force that was on before, which the game was not told is
+ * gone. One without an end it takes for playing still, so that one waits for
+ * as long as the daemon is away.
+ */
+static void
+owe_start_again(struct effect_obj *e, LONG quiet)
+{
+	owe_start(e, quiet);
+	if (t150_effect_span_ms(&e->ef, e->iterations) == UINT64_MAX)
+		e->owed_until = UINT64_MAX;
+}
+
+/*
  * Tell the daemon to play this slot, and keep this object's idea of what is
  * playing in step with the answer.
  *
@@ -454,19 +491,6 @@ t150_effect_all_paused(void)
  *
  * Every caller holds the order lock.
  */
-/*
- * Take on a start the daemon was never told about, against the request the
- * game made rather than against nothing. quiet is what quiet_gen read before
- * the call that failed: if the game has said in the meantime that it no longer
- * wants the force, the two no longer agree and the payment drops the debt.
- */
-static void
-owe_start(struct effect_obj *e, LONG quiet)
-{
-	e->owed_ms = GetTickCount64();
-	(void)InterlockedExchange(&e->start_owed, quiet + 1);
-}
-
 static int
 send_start(struct effect_obj *e)
 {
@@ -525,7 +549,7 @@ start_again(struct effect_obj *e, int after_pause)
 		if (after_pause)
 			e->paused = 0;
 		if (send_start(e) != 0) {
-			owe_start(e, e->quiet_gen);
+			owe_start_again(e, e->quiet_gen);
 			(void)upload(e);
 		}
 	}
@@ -595,17 +619,6 @@ t150_effect_actuators(int why, int on)
  * of every sixteen redundant uploads at Assetto Corsa's 333 Hz.
  */
 #define ASSUME_MS	50u
-
-/*
- * How long a start the daemon never got may wait for an upload to carry it.
- *
- * Longer than the proxy's reconnect interval, or a debt raised while the
- * daemon was restarting would expire before anything could reach the daemon to
- * pay it, which is the one case it most exists for. ASSUME_MS is far too short
- * for the same reason. Past this the game has moved on: it is the difference
- * between a force arriving late and a force arriving in a different corner.
- */
-#define OWED_MS		2000u
 
 /*
  * What this process holds, for the device level status a game can ask for.
@@ -1039,7 +1052,7 @@ upload(struct effect_obj *e)
 			 * game as a running effect, and every later Download
 			 * was skipped against a slot that held nothing.
 			 */
-			owe_start(e, quiet);
+			owe_start_again(e, quiet);
 		}
 	}
 
@@ -1078,7 +1091,7 @@ upload(struct effect_obj *e)
 	EnterCriticalSection(&order);
 	owed = InterlockedExchange(&e->start_owed, 0);
 	if (owed != 0 && owed - 1 == e->quiet_gen &&
-	    GetTickCount64() - e->owed_ms < OWED_MS &&
+	    GetTickCount64() < e->owed_until &&
 	    send_start(e) != 0)
 		(void)InterlockedExchange(&e->start_owed, owed);
 	LeaveCriticalSection(&order);

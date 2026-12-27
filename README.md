@@ -930,7 +930,9 @@ stop-everything and a pause. It carries which of those it was taken on and how
 long ago, so one arriving while the debt was being raised drops it rather than
 racing it, and a debt nothing has been able to pay for two seconds is dropped
 too. A force arriving late is one thing; a force arriving in a different corner
-is another.
+is another. Only a force without an end that the proxy itself was starting
+again, after a pause or for a new daemon, waits for as long as it takes: the
+game believes that one is on.
 
 **With the actuators off, a start waits for them.** A game that turns them off
 (`DISFFC_SETACTUATORSOFF`) wants a still wheel, and its effects run on without

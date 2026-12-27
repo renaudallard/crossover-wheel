@@ -525,11 +525,10 @@ d_taught(void)
  * a moment it is without the daemon being asked.
  */
 static void
-d_restart(IDirectInputEffect *e)
+d_again(IDirectInputEffect *e)
 {
 	ULONGLONG until = GetTickCount64() + 5000;
 
-	d_stop();
 	if (d_start() != 0) {
 		fail("the stand-in daemon did not start again");
 		return;
@@ -537,6 +536,13 @@ d_restart(IDirectInputEffect *e)
 	while ((void)IDirectInputEffect_Download(e), !d_taught() &&
 	    GetTickCount64() < until)
 		Sleep(20);
+}
+
+static void
+d_restart(IDirectInputEffect *e)
+{
+	d_stop();
+	d_again(e);
 }
 
 /* The life of a force: created, started, changed, stopped and let go. */
@@ -895,6 +901,15 @@ test_a_new_daemon(void)
 	heard("what was paused goes to it whole",
 	    "start 0 x1, upload 0, start 0 x1, "
 	    "start 1 x3, upload 1, start 1 x3");
+
+	/* And one that is away while the game takes its wheel back. */
+	taken(dev, 0);
+	d_stop();
+	(void)IDirectInputDevice8_Acquire(dev);
+	Sleep(2100);
+	d_again(a);
+	heard("a new daemon after the game came back gets both",
+	    "stop all, hello, upload 0, start 0 x1, upload 1, start 1 x3");
 	(void)IDirectInputEffect_Release(a);
 	(void)IDirectInputEffect_Release(b);
 	(void)IDirectInputEffect_Release(c);
