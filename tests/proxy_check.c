@@ -794,6 +794,16 @@ test_whose_wheel_was_taken(void)
 		heard("until the game has it back", "start 0 x1");
 	}
 
+	/* Nor does one that is only now given it to look at. */
+	other = create(&inner_other);
+	taken(dev, 1);
+	(void)IDirectInputDevice8_Acquire(other);
+	heard("a wheel given to another object to look at is still",
+	    "stop all");
+	(void)IDirectInputDevice8_Acquire(dev);
+	(void)IDirectInputDevice8_Release(other);
+	heard("until the game has its own back", "start 0 x1");
+
 	taken(dev, 1);
 	(void)IDirectInputEffect_Release(e);
 	(void)IDirectInputDevice8_SetCooperativeLevel(dev, NULL,

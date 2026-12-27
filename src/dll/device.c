@@ -435,9 +435,8 @@ give_back(void)
  * Whether this object is the one the forces depend on. The reset an Unacquire
  * sends reaches every effect of the process, and a game that let go of a
  * second object it had made to look at the wheel lost the forces of the first.
- * So only one acquired for more than reading. The builtin asks for one acquired
- * exclusively, which one that never said what it is for is not; that one counts
- * here. One that has effects does more than read whatever it said.
+ * So only one acquired for more than reading, which is the builtin's own rule.
+ * One that has effects does more than read whatever it said.
  */
 static int
 drives(const struct t150_device *d)
@@ -877,15 +876,15 @@ dev_Acquire(IDirectInputDevice8W *self)
 		return hr;
 
 	/*
-	 * Whichever flavour of the device it was taken from, and any object
-	 * that was given the wheel just now: the game has it again. One that
-	 * only looks at the wheel and had it all along says nothing.
+	 * Whichever flavour of the device it was taken from. An object that
+	 * only looks at the wheel says nothing, since it may do that behind
+	 * another window, unless it is the one that lost it.
 	 */
 	EnterCriticalSection(&held_lock);
 	d->held = HELD;
 	if (hr == DI_OK && drives(d))
 		t150_effect_acquired();
-	if (hr == DI_OK || drives(d) || taken_from == d)
+	if (drives(d) || taken_from == d)
 		give_back();
 	LeaveCriticalSection(&held_lock);
 
@@ -1730,6 +1729,7 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, const GUID *product,
 	d->inner = inner;
 	d->refs = 1;
 	d->uses = 1;
+	d->reads_only = 1;	/* until it is said, as DirectInput has it */
 	d->wide = wide;
 	d->product = *product;
 	d->gain = T150_DI_MAX;
