@@ -2033,8 +2033,8 @@ static const struct {
  */
 /*
  * Walk the whole log once, so the connected state starts out true rather than
- * merely recent. Only the markers matter here, so nothing is shown and nothing
- * is kept: appendLog does that for everything read afterwards.
+ * merely recent. As appendLog does for everything read afterwards, but for one
+ * refresh at the end instead of one for every piece.
  */
 - (void)seedFromAgentLog:(int)fd upTo:(off_t)end
 {
@@ -2060,11 +2060,15 @@ static const struct {
 		    encoding:NSUTF8StringEncoding];
 		for (NSString *line in [s componentsSeparatedByString:@"\n"])
 			[self noteDaemonLine:line];
+		/* And kept, for Copy the log: say holds on to the end of it. */
+		[self say:s];
 		if (lseek(fd, at, SEEK_SET) == -1)
-			return;
+			break;
 	}
 
 	self.agentLogAt = (unsigned long long)at;
+	/* There may be nothing after this for readAgentLog to refresh on. */
+	[self refresh];
 }
 
 - (void)readAgentLog
