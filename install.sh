@@ -105,8 +105,8 @@ run()
 }
 
 # Copy $1 beside where it is to go, $2, for a rename to put it there. Written in
-# place, a copy that stopped half way left the bottle with neither the old file
-# nor the new one, and one that is a link was written to whatever it leads to.
+# place, a copy that stopped half way left neither the old file nor the new one,
+# and one that is a link was written to whatever it leads to.
 stage()
 {
 	cp "$1" "$2.new" && return 0
@@ -203,9 +203,18 @@ install_binaries()
 	run mkdir -p "$PREFIX/bin" "$PREFIX/share/man/man1" \
 	    "$PREFIX/share/man/man7" "$PREFIX/share/man/man8"
 
+	# Renamed into place, because one of them may be running: macOS checks
+	# a program's signature page by page as it is read, and kills one whose
+	# file was written over.
 	for b in $MACOS_BINARIES; do
-		run cp "$SRC/$b" "$PREFIX/bin/$b"
-		run chmod 755 "$PREFIX/bin/$b"
+		if [ "$DRYRUN" -eq 1 ]; then
+			run cp "$SRC/$b" "$PREFIX/bin/$b"
+		elif stage "$SRC/$b" "$PREFIX/bin/$b"; then
+			chmod 755 "$PREFIX/bin/$b.new"
+			mv -f "$PREFIX/bin/$b.new" "$PREFIX/bin/$b"
+		else
+			die "could not copy $b, the old one is unchanged"
+		fi
 		say "  $b"
 	done
 

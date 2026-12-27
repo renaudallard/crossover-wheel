@@ -724,6 +724,33 @@ test_the_old_names_are_replaced()
 	done
 }
 
+# A program that is running goes on with the file it was started from, and one
+# that cannot be copied leaves the old one there.
+test_a_program_is_replaced_and_not_written_over()
+{
+	build_tree alpha
+	stage_binaries
+	run_install "" --no-bottle --no-app || fail "the first install failed"
+	ln "$work/prefix/bin/crossover-wheeld" "$work/running"
+	echo 'a newer one' > "$work/stage/build/bin/crossover-wheeld"
+
+	run_install "" --no-bottle --no-app || fail "installing again failed"
+	grep -q newer "$work/running" &&
+	    fail "the program was written over in place"
+	grep -q newer "$work/prefix/bin/crossover-wheeld" ||
+	    fail "the program was not replaced"
+	[ -x "$work/prefix/bin/crossover-wheeld" ] ||
+	    fail "the program cannot be run"
+
+	make_failing_cp crossover-wheeld
+	run_install "" --no-bottle --no-app &&
+	    fail "a program that could not be copied was reported as installed"
+	grep -q newer "$work/prefix/bin/crossover-wheeld" ||
+	    fail "a copy that failed ruined the program"
+	[ -e "$work/prefix/bin/crossover-wheeld.new" ] &&
+	    fail "a copy that failed was left behind"
+}
+
 # -n has to be honest: it says what it would do, writes nothing, and does not
 # say that anything was done. Everything an install writes to or removes is
 # there, since each step has a guard and words of its own.
@@ -778,6 +805,7 @@ test_a_link_in_the_bottle_is_replaced_not_followed
 test_a_bottle_without_syswow64_is_still_installed_into
 test_the_application_is_installed_when_it_is_there
 test_the_old_names_are_replaced
+test_a_program_is_replaced_and_not_written_over
 test_dry_run_changes_nothing
 
 if [ "$failures" -ne 0 ]; then
