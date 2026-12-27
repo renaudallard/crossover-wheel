@@ -833,6 +833,20 @@ main(void)
 			    "than by the client going away");
 	}
 
+	/*
+	 * Ctrl-Z must not halt the daemon, which would leave the wheel with
+	 * the force it has and nothing to end it.
+	 */
+	{
+		struct timespec nap = { 0, 100000000 };
+
+		(void)kill(pid, SIGTSTP);
+		(void)kill(pid, SIGTTOU);
+		(void)nanosleep(&nap, NULL);
+	}
+	if (waitpid(pid, &status, WNOHANG | WUNTRACED) != 0)
+		fail("Ctrl-Z halted the daemon");
+	(void)kill(pid, SIGCONT);
 	(void)close(fd);
 
 	/*

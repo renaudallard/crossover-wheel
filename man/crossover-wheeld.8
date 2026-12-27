@@ -761,6 +761,12 @@ expected to send
 often enough to stay ahead of this. The same safe state is entered when a
 client disconnects, when one displaces another, and on the way out.
 .Pp
+A daemon that is halted can let go of nothing, so
+.Dv SIGTSTP ,
+which Ctrl-Z sends, and
+.Dv SIGTTOU
+are ignored.
+.Pp
 .Sy "It protects against a game that has gone, not one that has hung" .
 The proxy's keepalive runs on a timer of its own and knows nothing about
 whether the game is still running its frame loop, so a game whose logic thread

@@ -1014,6 +1014,13 @@ main(int argc, char *argv[])
 	(void)signal(SIGTERM, on_signal);
 	(void)signal(SIGHUP, on_signal);
 	(void)signal(SIGQUIT, on_signal);
+	/*
+	 * And the two that would halt it where it stands: Ctrl-Z, and writing
+	 * to a terminal it is in the background of. Nothing here can let go
+	 * of the wheel then, the watchdog included.
+	 */
+	(void)signal(SIGTSTP, SIG_IGN);
+	(void)signal(SIGTTOU, SIG_IGN);
 
 	/*
 	 * The command line is what a settings file builds on, at the start
