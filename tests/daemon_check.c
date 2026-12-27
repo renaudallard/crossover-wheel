@@ -3420,6 +3420,37 @@ capture_end(char *out, size_t outlen)
 }
 
 /*
+ * A line that cannot be written is lost, and the ones after it are not. On
+ * macOS they were nothing but the daemon's name.
+ */
+static void
+test_a_lost_log_line_is_the_only_one(void)
+{
+	char said[256];
+	int left;
+
+	if (capture_start() != 0)
+		return;
+	(void)close(fileno(stderr));
+	daemon_log("line %d\n", 1);
+	left = ferror(stderr);
+	/* What a warn(3) that could not be written either leaves. */
+	(void)fputs("lost too\n", stderr);
+	(void)dup2(fileno(cap), fileno(stderr));
+	daemon_log("line %d\n", 2);
+	daemon_log("line %d\n", 3);
+	capture_end(said, sizeof(said));
+	/* Or a Mac would not print what fails from here on. */
+	clearerr(stderr);
+
+	if (left)
+		fail("a lost log line left its error to the next warn(3)");
+	if (strcmp(said, T150_DAEMON_NAME ": line 2\n"
+	    T150_DAEMON_NAME ": line 3\n") != 0)
+		fail("a log line that was lost took the next ones with it");
+}
+
+/*
  * A damper on a slot, which is what the tester's own log holds on slot 1.
  */
 static void
@@ -6598,6 +6629,7 @@ main(void)
 	test_g29_is_told_by_its_release();
 	test_a_range_outside_the_bounds_is_refused();
 	test_a_parked_slot_is_taught_only_when_the_game_returns();
+	test_a_lost_log_line_is_the_only_one();
 
 	(void)fclose(logfp);
 	free(logbuf);
