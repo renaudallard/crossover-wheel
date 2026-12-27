@@ -1397,6 +1397,9 @@ stop_effect(struct effect_obj *e)
 static void
 note_the_end(struct effect_obj *e)
 {
+	/* The lock may be waiting for the daemon, so only with a reason to. */
+	if (!e->playing || still_playing(e))
+		return;
 	EnterCriticalSection(&order);
 	if (!still_playing(e))
 		e->playing = 0;
