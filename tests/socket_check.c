@@ -398,6 +398,7 @@ struct own {
 	char	 path[64];		/* its endpoint */
 	char	 lock[80];
 	char	 settings[80];		/* for its -c */
+	int	 group;			/* a process group of its own */
 	pid_t	 pid;
 	int	 out;			/* what it prints */
 };
@@ -405,6 +406,7 @@ struct own {
 static void
 own_paths(struct own *d, const char *name)
 {
+	d->group = 0;
 	(void)snprintf(d->path, sizeof(d->path), ENDPOINT_DIR
 	    "/socket_check.%ld.%s", (long)getpid(), name);
 	(void)snprintf(d->lock, sizeof(d->lock), "%s.lock", d->path);
@@ -424,6 +426,8 @@ own_exec(struct own *d, int out)
 		return -1;
 	}
 	if (d->pid == 0) {
+		if (d->group)
+			(void)setpgid(0, 0);
 		(void)dup2(out, STDOUT_FILENO);
 		(void)dup2(out, STDERR_FILENO);
 		execl(DAEMON, "crossover-wheeld", "-n", "-c", d->settings,
@@ -510,6 +514,35 @@ test_reload_line(void)
 	n = endpoint_lines(d.path, third, sizeof(third));
 	if (n != 3 || strcmp(third, "reload") != 0)
 		fail("a daemon with -c did not say it reloads in its endpoint");
+	own_stop(&d);
+}
+
+/*
+ * Ctrl-Z must not halt the daemon, which would leave the wheel with the force
+ * it has and nothing to end it. In a process group of its own, whose parent is
+ * in this one: the system stops nobody in a group that has no such parent, and
+ * the tests may be running in one.
+ */
+static void
+test_ctrl_z(void)
+{
+	struct timespec nap = { 0, 100000000 };
+	struct own d;
+	char third[80];
+	int status;
+
+	own_paths(&d, "z");
+	d.group = 1;
+	if (own_start(&d) != 0)
+		return;
+	if (endpoint_lines(d.path, third, sizeof(third)) < 0)
+		fail("a daemon to be halted did not start");
+	(void)kill(d.pid, SIGTSTP);
+	(void)kill(d.pid, SIGTTOU);
+	(void)nanosleep(&nap, NULL);
+	if (waitpid(d.pid, &status, WNOHANG | WUNTRACED) != 0)
+		fail("Ctrl-Z halted the daemon");
+	(void)kill(d.pid, SIGCONT);
 	own_stop(&d);
 }
 
@@ -780,6 +813,7 @@ main(void)
 	}
 	test_reload_line();
 	test_settings_that_cannot_be_read();
+	test_ctrl_z();
 	test_a_reload();
 	test_the_endpoint_file();
 	test_a_silent_second_client();
@@ -1132,20 +1166,6 @@ main(void)
 			    "than by the client going away");
 	}
 
-	/*
-	 * Ctrl-Z must not halt the daemon, which would leave the wheel with
-	 * the force it has and nothing to end it.
-	 */
-	{
-		struct timespec nap = { 0, 100000000 };
-
-		(void)kill(pid, SIGTSTP);
-		(void)kill(pid, SIGTTOU);
-		(void)nanosleep(&nap, NULL);
-	}
-	if (waitpid(pid, &status, WNOHANG | WUNTRACED) != 0)
-		fail("Ctrl-Z halted the daemon");
-	(void)kill(pid, SIGCONT);
 	(void)close(fd);
 
 	/*
