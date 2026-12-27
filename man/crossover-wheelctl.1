@@ -35,6 +35,13 @@ back either: the wheel publishes no report that carries them, so
 .Cm status
 describes the device rather than its settings.
 .Pp
+A daemon that is running says its own again: the gain and the range when a
+game takes the wheel, and the centring spring when the game lets go of it.
+It leaves the range alone only without a
+.Fl r ,
+and the menu bar application always gives it one, so with that running these
+are set in its menu.
+.Pp
 The wheel must be in firmware mode. If a T150 is still at the boot product
 id, run
 .Xr t150boot 8
@@ -69,7 +76,8 @@ ratio between them. The T150 is 1080 and games often default to 900.
 .Pp
 Changing the game to 1080 is the easier way round and is the one that has been
 tested. Setting the wheel here is for driving at a shorter range than the
-wheel's own, and has not been tested under a running game.
+wheel's own, with no daemon that has a range of its own to say, and has not
+been tested under a running game.
 .It Cm gain Ar n
 Overall force, 0 to 10000, on a T150 only: a G923 or a G29 takes no gain on
 the wire, the daemon scaling every force itself. This scales every effect the

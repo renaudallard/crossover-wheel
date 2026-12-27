@@ -159,9 +159,10 @@ and the car responds to your hands by 900/1080 of what it means to.
 
 Set the game to 1080 and they agree. A G923 or a G29 turns no further than
 900: with one connected the menu's rows stop there and the 1080 default is
-900 on it, so set the game to 900. crossover-wheelctl range moves the wheel
-instead, if you would rather drive at a shorter range: set both to the same
-number.
+900 on it, so set the game to 900. If you would rather drive at a shorter
+range, pick it in the menu and set the game to the same number. A range set
+with crossover-wheelctl lasts only until the next game takes the wheel, since
+the daemon then says the menu's again.
 
 The menu's Strength rows scale the strength the game asks for, from 100%
 down to 30%, and its Effect strengths rows do the same for constant force,

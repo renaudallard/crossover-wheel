@@ -980,7 +980,9 @@ official drivers", and Assetto Corsa Competizione then detected 1080.
 
 `-r`, and `crossover-wheelctl range`, are the other direction, for driving at a
 shorter range than the wheel's own: set the game to 540 and the wheel to 540
-and they agree there too. **That direction has not been tested under a game.**
+and they agree there too. A daemon with a `-r`, which the menu always gives it,
+says that one again whenever a game takes the wheel, so with the menu running
+pick the range there. **That direction has not been tested under a game.**
 The wheel was left at its own 1080 in every session that produced the result
 above.
 
