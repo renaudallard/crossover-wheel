@@ -435,8 +435,9 @@ give_back(void)
  * Whether this object is the one the forces depend on. The reset an Unacquire
  * sends reaches every effect of the process, and a game that let go of a
  * second object it had made to look at the wheel lost the forces of the first.
- * So only one acquired for more than reading, which is the builtin's own rule.
- * One that has effects does more than read whatever it said.
+ * So only one acquired for more than reading. The builtin asks for one acquired
+ * exclusively, which one that never said what it is for is not; that one counts
+ * here. One that has effects does more than read whatever it said.
  */
 static int
 drives(const struct t150_device *d)
