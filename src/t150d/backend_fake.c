@@ -20,6 +20,17 @@ fake_write(void *priv, const uint8_t *buf, size_t len)
 	FILE *fp = priv;
 	size_t i;
 
+	/*
+	 * A packet that was refused is gone, and the next one starts afresh.
+	 * macOS keeps both its text, which would come out with a later packet,
+	 * and the error, with which every fprintf after it fails.
+	 */
+	if (ferror(fp)) {
+#ifdef __APPLE__
+		(void)fpurge(fp);
+#endif
+		clearerr(fp);
+	}
 	if (fprintf(fp, "write %zu:", len) < 0)
 		return -1;
 	for (i = 0; i < len; i++) {
