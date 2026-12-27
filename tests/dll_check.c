@@ -604,12 +604,12 @@ test_load(const char *path)
 	/*
 	 * With no daemon listening this must behave exactly like the real
 	 * thing. There is no wheel on a build machine either, so the point
-	 * is that nothing crashes and nothing is invented.
+	 * is that nothing crashes and nothing is invented, a missing callback
+	 * included.
 	 */
-	if (FAILED(IDirectInput8_EnumDevices(di, DI8DEVCLASS_GAMECTRL, NULL,
-	    NULL, DIEDFL_ATTACHEDONLY)))
-		/* A null callback is rejected, which is the correct answer. */
-		(void)0;
+	if (IDirectInput8_EnumDevices(di, DI8DEVCLASS_GAMECTRL, NULL, NULL,
+	    DIEDFL_ATTACHEDONLY) != (HRESULT)DIERR_INVALIDPARAM)
+		fail("a null callback was not refused as DirectInput does");
 
 	/*
 	 * The other character flavour is a wrapper of its own, not this one
@@ -629,10 +629,10 @@ test_load(const char *path)
 			if ((void *)dia == (void *)di)
 				fail("the ANSI interface is the wide object "
 				    "under another name");
-			if (FAILED(IDirectInput8_EnumDevices(dia,
+			if (IDirectInput8_EnumDevices(dia,
 			    DI8DEVCLASS_GAMECTRL, NULL, NULL,
-			    DIEDFL_ATTACHEDONLY)))
-				(void)0;	/* null callback, as above */
+			    DIEDFL_ATTACHEDONLY) != (HRESULT)DIERR_INVALIDPARAM)
+				fail("nor by the ANSI interface");
 			IDirectInput8_Release(dia);
 		}
 		if (FAILED(IDirectInput8_QueryInterface(di, &IID_IUnknown,

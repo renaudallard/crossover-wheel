@@ -410,7 +410,7 @@ di_EnumDevices(IDirectInput8W *self, DWORD type, LPDIENUMDEVICESCALLBACKW cb,
 	HRESULT hr;
 
 	if (cb == NULL)
-		return E_POINTER;
+		return DIERR_INVALIDPARAM;
 
 	memset(&ctx, 0, sizeof(ctx));
 	ctx.cb = (void *)cb;
