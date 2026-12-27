@@ -373,6 +373,8 @@ dev_QueryInterface(IDirectInputDevice8W *self, REFIID iid, void **out)
 			IDirectInputDevice8_Release(inner);
 			return hr;
 		}
+		/* One device under two names, and acquired for the same. */
+		from_iface(wrapped)->reads_only = d->reads_only;
 		*out = wrapped;
 		return S_OK;
 	}

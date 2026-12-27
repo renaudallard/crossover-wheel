@@ -301,6 +301,17 @@ inner_Release(IDirectInputDevice8W *self)
 	return (ULONG)in->refs;
 }
 
+/* The ANSI name of the device, which is one object with the wide one. */
+static HRESULT WINAPI
+inner_QueryInterface(IDirectInputDevice8W *self, REFIID iid, void **out)
+{
+	(void)iid;
+	(void)inner_AddRef(self);
+	*out = self;
+
+	return DI_OK;
+}
+
 static HRESULT WINAPI
 inner_Acquire(IDirectInputDevice8W *self)
 {
@@ -378,6 +389,7 @@ inner_Poll(IDirectInputDevice8W *self)
 }
 
 static IDirectInputDevice8WVtbl inner_vtbl = {
+	.QueryInterface = inner_QueryInterface,
 	.AddRef = inner_AddRef,
 	.Release = inner_Release,
 	.Acquire = inner_Acquire,
@@ -845,6 +857,38 @@ test_whose_wheel_was_taken(void)
 	(void)IDirectInputEffect_Start(e, 1, 0);
 	heard("a wheel that came back for less plays",
 	    "stop all, destroy 0, upload 0, start 0 x1");
+	(void)IDirectInputEffect_Release(e);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("and it is released", "destroy 0");
+}
+
+/* A game may use both names of the wheel, and either one drives it. */
+static void
+test_the_other_name(void)
+{
+	IDirectInputDevice8W *dev = wheel(), *ansi;
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+	void *out;
+
+	if (IDirectInputDevice8_QueryInterface(dev, &IID_IDirectInputDevice8A,
+	    &out) != DI_OK || out == dev) {
+		fail("the wheel has no other name");
+		return;
+	}
+	ansi = out;
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	(void)IDirectInputDevice8_Unacquire(ansi);
+	heard("letting go of it under its other name stops the force",
+	    "upload 0, start 0 x1, reset");
+
+	(void)IDirectInputDevice8_Acquire(ansi);
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	taken(ansi, 1);
+	heard("losing it under that name stops the force",
+	    "upload 0, start 0 x1, stop all");
+	(void)IDirectInputDevice8_Acquire(ansi);
+	heard("and having it back starts it", "start 0 x1");
+	(void)IDirectInputDevice8_Release(ansi);
 	(void)IDirectInputEffect_Release(e);
 	(void)IDirectInputDevice8_Release(dev);
 	heard("and it is released", "destroy 0");
@@ -1373,6 +1417,7 @@ main(void)
 	test_unacquire();
 	test_a_wheel_taken();
 	test_whose_wheel_was_taken();
+	test_the_other_name();
 	test_a_device_released_first();
 	test_the_actuators();
 	test_a_stop_meanwhile();
