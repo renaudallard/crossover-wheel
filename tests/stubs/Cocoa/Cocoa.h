@@ -572,4 +572,13 @@ typedef void *dispatch_queue_t;
 dispatch_queue_t dispatch_get_main_queue(void);
 void dispatch_async(dispatch_queue_t q, void (^b)(void));
 
+typedef void *dispatch_semaphore_t;
+typedef uint64_t dispatch_time_t;
+#define DISPATCH_TIME_NOW	(0ull)
+#define NSEC_PER_SEC		1000000000ull
+dispatch_time_t dispatch_time(dispatch_time_t when, int64_t delta);
+dispatch_semaphore_t dispatch_semaphore_create(intptr_t value);
+intptr_t dispatch_semaphore_wait(dispatch_semaphore_t s, dispatch_time_t t);
+intptr_t dispatch_semaphore_signal(dispatch_semaphore_t s);
+
 #endif /* T150_STUB_COCOA_H */

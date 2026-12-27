@@ -3136,11 +3136,14 @@ static const struct {
 	t.standardError = p;
 
 	__weak __typeof__(self) weak = self;
+	dispatch_semaphore_t all = dispatch_semaphore_create(0);
+
 	p.fileHandleForReading.readabilityHandler = ^(NSFileHandle *fh) {
 		NSData *d = fh.availableData;
 
-		if (d.length == 0) {		/* end of file, see startDaemon */
+		if (d.length == 0) {	/* end of file, see startDaemon */
 			fh.readabilityHandler = nil;
+			(void)dispatch_semaphore_signal(all);
 			return;
 		}
 
@@ -3154,6 +3157,13 @@ static const struct {
 	t.terminationHandler = ^(NSTask *task) {
 		int st = task.terminationStatus;
 
+		/*
+		 * What it said comes on another thread than its end does, and
+		 * "read what it said above" has to come below it. A second at
+		 * most, for something it left running with its output open.
+		 */
+		(void)dispatch_semaphore_wait(all, dispatch_time(
+		    DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC));
 		dispatch_async(dispatch_get_main_queue(), ^{
 			done(st);
 		});
@@ -3231,9 +3241,12 @@ static const struct {
 	 * already in their bottle is the kind of wrong that sends them looking
 	 * somewhere else.
 	 */
-	[self say:st == 0 ?
+	BOOL running = (self.daemon != nil && self.daemon.isRunning) ||
+	    [self daemonElsewhere];
+
+	[self say:st == 0 ? (running ? @"\nDone. Start your game.\n" :
 	    @"\nDone. Start the daemon from the menu bar, then start your "
-	    "game.\n" :
+	    "game.\n") :
 	    [NSString stringWithFormat:
 	    @"\nThat did not work. Read what it said above: the installer "
 	    "stops at the first thing it cannot verify, so nothing was left "
@@ -3943,13 +3956,17 @@ sha256_of(NSData *d)
 		return;
 	}
 
+	NSError *err = nil;
 	BOOL got = [fm copyItemAtPath:[mnt stringByAppendingPathComponent:
-	    @"crossover-wheel.app"] toPath:staged error:NULL];
+	    @"crossover-wheel.app"] toPath:staged error:&err];
 
 	(void)[self run:@"/usr/bin/hdiutil" args:@[ @"detach", mnt, @"-quiet" ]];
 
 	if (!got) {
-		[self updateFailed:@"The disk image did not contain the application."];
+		[self updateFailed:[NSString stringWithFormat:@"The "
+		    "application could not be copied out of the downloaded "
+		    "disk image, so nothing was changed. %@",
+		    err.localizedDescription ?: @""]];
 		return;
 	}
 
