@@ -65,7 +65,9 @@ usage(void)
 	    "  -p pid     product id (default 0x%04x, T-series boot mode)\n"
 	    "  -s         also try USBDeviceOpenSeize if USBDeviceOpen fails\n"
 	    "  -w         actually send the mode switch, not just the query\n"
-	    "  -V value   switch value to use with -w (default 0x%04x, T150)\n"
+	    "  -V value   switch value to use with -w (default 0x%04x, and "
+	    "only\n"
+	    "             for a T150)\n"
 	    "\n"
 	    "Without -w this tool only reads. Run it as your user, and under "
 	    "sudo only\nif that is refused.\n",
@@ -84,7 +86,8 @@ main(int argc, char *argv[])
 	long vid = T150_VID, pid = T150_PID_BOOT;
 	uint16_t switch_value = T150_SWITCH_VALUE;
 	uint8_t buf[T150_RQ_MODEL_LEN];
-	int ch, seize = 0, do_switch = 0, opened = 0, queried = 0, rc = 1;
+	int ch, seize = 0, do_switch = 0, value_given = 0;
+	int opened = 0, queried = 0, rc = 1;
 
 	while ((ch = getopt(argc, argv, "v:p:swV:")) != -1) {
 		switch (ch) {
@@ -108,6 +111,7 @@ main(int argc, char *argv[])
 			if (probe_parse_uint(optarg, 0xffff, &parsed) != 0)
 				usage();
 			switch_value = (uint16_t)parsed;
+			value_given = 1;
 			break;
 		default:
 			usage();
@@ -200,7 +204,14 @@ main(int argc, char *argv[])
 		}
 	}
 
-	if (queried && do_switch) {
+	/* The default is the T150's, and another model reads it otherwise. */
+	if (queried && do_switch && !value_given &&
+	    (done <= T150_RQ_MODEL_OFF_MODEL ||
+	    buf[T150_RQ_MODEL_OFF_MODEL] != T150_MODEL)) {
+		printf("\nno switch sent: this is not known to be a T150, so "
+		    "it needs its own value\nwith -V\n");
+		rc = 1;
+	} else if (queried && do_switch) {
 		printf("\nsending the mode switch, value 0x%04x\n",
 		    switch_value);
 		r = t150_usb_switch(dev, switch_value);
