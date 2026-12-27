@@ -65,6 +65,12 @@ struct effect_obj {
 	 */
 	ULONGLONG		 owed_until;
 	/*
+	 * The last start was refused and nothing has stopped the effect since.
+	 * The daemon plays one that it could not write once the wheel is back,
+	 * so it may be on although this object does not say so.
+	 */
+	int			 refused;
+	/*
 	 * What the game passed to Start, which nothing kept: the reconnect
 	 * replay below built its own payload with a hard coded 1, so a rumble
 	 * a game had asked to repeat twenty times came back as one pass of it
@@ -344,6 +350,7 @@ all_stopped(void)
 		if (e == NULL)
 			continue;
 		e->playing = 0;
+		e->refused = 0;
 		/* A reset or a stop-all is not a pause: nothing is owed back. */
 		e->paused = 0;
 		/*
@@ -521,9 +528,11 @@ send_start(struct effect_obj *e)
 	(void)InterlockedExchange(&ff_paused, 0);
 	if (t150_client_call(T150_OP_EFFECT_START, start, 2) != 0) {
 		e->playing = 0;
+		e->refused = 1;
 		e->sent_valid = 0;
 		return -1;
 	}
+	e->refused = 0;
 
 	/*
 	 * The clock goes with it, and first, for a walk on another thread that
@@ -1367,6 +1376,7 @@ stop_effect(struct effect_obj *e)
 	if (r != 0)
 		e->sent_valid = 0;
 	e->playing = 0;
+	e->refused = 0;
 	/*
 	 * And it is not owed back by a continue. The pause records what was
 	 * running so DISFFC_CONTINUE can restore it, and a game is free to
@@ -1407,7 +1417,8 @@ t150_effect_stop_of(const struct t150_device *dev,
 	n = registry_snapshot(seen, dev);
 	for (i = 0; i < n; i++) {
 		if (&seen[i]->iface != but && (still_playing(seen[i]) ||
-		    seen[i]->paused || seen[i]->start_owed))
+		    seen[i]->paused || seen[i]->start_owed ||
+		    seen[i]->refused))
 			(void)stop_effect(seen[i]);
 		IDirectInputEffect_Release(&seen[i]->iface);
 	}
@@ -1594,6 +1605,7 @@ eff_Unload(IDirectInputEffect *self)
 	EnterCriticalSection(&order);
 	(void)t150_client_call(T150_OP_EFFECT_DESTROY, &slot, 1);
 	e->playing = 0;
+	e->refused = 0;
 	e->paused = 0;		/* nor after the game has unloaded it */
 	/* And no start is left waiting for a slot being dropped. */
 	(void)InterlockedIncrement(&e->quiet_gen);

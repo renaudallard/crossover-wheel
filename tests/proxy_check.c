@@ -1212,7 +1212,7 @@ static void
 test_a_refused_start(void)
 {
 	IDirectInputDevice8W *dev = wheel();
-	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE), *f;
 
 	refuse(T150_OP_EFFECT_START);
 	if (IDirectInputEffect_Start(e, 1, 0) != (HRESULT)DIERR_NOTDOWNLOADED)
@@ -1223,9 +1223,24 @@ test_a_refused_start(void)
 	(void)set_level(e, 6000, 0);
 	heard("a refused start goes with the next upload",
 	    "upload 0, start 0 x1, upload 0, start 0 x1");
+
+	/* Given up in the end, it may be on once the wheel is back. */
+	(void)IDirectInputEffect_Stop(e);
+	refuse(T150_OP_EFFECT_START);
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	refuse(0);
+	Sleep(2100);
+	(void)set_level(e, 7000, 0);
+	f = constant(dev, 5000, INFINITE);
+	(void)IDirectInputEffect_Start(f, 1, DIES_SOLO);
+	(void)IDirectInputEffect_Start(f, 1, DIES_SOLO);
+	heard("and a solo start stops one that was given up",
+	    "stop 0, start 0 x1, upload 0, upload 1, stop 0, start 1 x1, "
+	    "start 1 x1");
+	(void)IDirectInputEffect_Release(f);
 	(void)IDirectInputEffect_Release(e);
 	(void)IDirectInputDevice8_Release(dev);
-	heard("and it is released", "destroy 0");
+	heard("and both are released", "destroy 1, destroy 0");
 }
 
 /* Whether the proxy's log ends with that line. */
