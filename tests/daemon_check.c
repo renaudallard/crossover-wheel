@@ -1359,6 +1359,19 @@ test_a_queued_write_the_wheel_refused_is_taught_again(void)
 	use_normal_backend();
 }
 
+/* Whether any slot of the session still owes a stop. */
+static int
+stops_left(void)
+{
+	size_t i;
+
+	for (i = 0; i < T150_SLOT_MAX; i++)
+		if (sess.slots[i].used && sess.slots[i].stop_owed)
+			return 1;
+
+	return 0;
+}
+
 /* A playing constant in slot 0, on a wheel that has taken all of it. */
 static void
 deferred_constant(void)
@@ -1466,6 +1479,16 @@ test_a_stop_refused_late_is_sent_again(void)
 	deferred_run();
 	if (!log_contains("write 4: 41 00 00 01\n"))
 		fail("the next session does not know of the refused stop");
+
+	/* The daemon leaving has no next tick, so it tries a second time. */
+	deferred_constant();
+	deferred_refuse_at = 1;
+	t150_session_shutdown(&sess, NULL);
+	deferred_run();
+	if (!log_contains("write 4: 41 00 00 01\n"))
+		fail("the daemon leaves without trying a refused stop again");
+	if (stops_left())
+		fail("and a stop that then landed is still owed");
 
 	use_normal_backend();
 }

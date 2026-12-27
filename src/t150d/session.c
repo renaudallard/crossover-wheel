@@ -908,6 +908,14 @@ session_release(struct t150_session *s, const char *why, int force)
 
 	session_safe_state(s, why, 0);
 
+	/*
+	 * Nothing ticks once the daemon is leaving, so a stop the wheel would
+	 * not take gets its second try here or never. Before the input is
+	 * closed, which only a T150 goes quiet for.
+	 */
+	if (force && (stops_owed(s) || s->lost != atomic_load(&s->be->lost)))
+		session_safe_state(s, "the wheel refused a stop, once more", 0);
+
 	if (force) {
 		n = s->be->wheel->input != NULL ?
 		    s->be->wheel->input(seq, T150_SEQ_MAX, 0) : 0;
