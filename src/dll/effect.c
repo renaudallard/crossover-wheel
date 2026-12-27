@@ -195,9 +195,10 @@ static volatile LONG ff_off;
 
 /*
  * The game was given the wheel again since it turned the actuators off, which
- * puts them on for DirectInput and a game need not say it. What it left
- * playing is not started for that: it may have been silent for a reason. The
- * next force the game asks for ends the hold. Under the order lock too.
+ * puts them on for DirectInput and a game need not say it. It ends what was
+ * playing as well, so the next force the game starts ends the hold and is the
+ * only one felt. A game that says it turns them on has the others back, as
+ * without this. Under the order lock too.
  */
 static volatile LONG off_lapsed;
 
@@ -595,8 +596,11 @@ static void
 end_lapsed(void)
 {
 	EnterCriticalSection(&order);
-	if (off_lapsed)
-		t150_effect_actuators(T150_OFF_GAME, 1);
+	if (off_lapsed) {
+		all_stopped();
+		ff_off &= ~T150_OFF_GAME;
+		off_lapsed = 0;
+	}
 	LeaveCriticalSection(&order);
 }
 
@@ -611,7 +615,6 @@ t150_effect_all_continued(void)
 	 * sets it whether or not anything was playing.
 	 */
 	(void)InterlockedExchange(&ff_paused, 0);
-	end_lapsed();
 
 	n = registry_snapshot(seen, NULL);
 

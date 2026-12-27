@@ -904,8 +904,34 @@ test_the_actuators(void)
 	(void)IDirectInputDevice8_Acquire(dev);
 	heard("a wheel taken back starts nothing by itself", "stop all");
 	(void)IDirectInputEffect_Start(c, 1, 0);
-	heard("and plays from the next start on",
-	    "start 0 x1, start 1 x3, upload 2, start 2 x1");
+	heard("and plays only what is started from then on",
+	    "upload 2, start 2 x1");
+	if (playing(a) || playing(b))
+		fail("what the actuators had silenced plays with another");
+
+	/* Said, they have it back, and turned off once more they stay off. */
+	(void)IDirectInputEffect_Stop(c);
+	command(dev, DISFFC_SETACTUATORSOFF);
+	(void)IDirectInputEffect_Start(a, 1, 0);
+	taken(dev, 0);
+	(void)IDirectInputDevice8_Acquire(dev);
+	command(dev, DISFFC_SETACTUATORSON);
+	heard("the actuators turned on start what plays",
+	    "stop 2, stop all, stop all, start 0 x1");
+	command(dev, DISFFC_SETACTUATORSOFF);
+	taken(dev, 0);
+	(void)IDirectInputDevice8_Acquire(dev);
+	command(dev, DISFFC_SETACTUATORSOFF);
+	(void)IDirectInputEffect_Start(b, 3, 0);
+	heard("and stay off when they are turned off after that",
+	    "stop all, stop all, stop all");
+	taken(dev, 0);
+	(void)IDirectInputDevice8_Acquire(dev);
+	command(dev, DISFFC_RESET);
+	command(dev, DISFFC_SETACTUATORSOFF);
+	(void)IDirectInputEffect_Start(b, 3, 0);
+	heard("and after a reset as well",
+	    "stop all, reset, stop all, upload 1");
 	(void)IDirectInputEffect_Release(a);
 	(void)IDirectInputEffect_Release(b);
 	(void)IDirectInputEffect_Release(c);
