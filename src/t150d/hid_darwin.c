@@ -386,8 +386,8 @@ struct acq_writes {
  * ACQ_RETRY_MS bounds it for the whole acquire and not for each write, so that
  * a wheel that refuses everything holds nobody up for long. Without a writer a
  * client is waiting for its answer meanwhile, and the proxy hangs up after
- * T150_WATCHDOG_MS / 2, so there it is half of that, the pauses of the acquire
- * itself coming on top.
+ * T150_WATCHDOG_MS / 2, so ACQ_RETRY_SERVING_MS is shorter: the pauses of the
+ * acquire itself, which a longer -g makes longer, come on top.
  */
 #define ACQ_RETRY_MS	200
 #define ACQ_RETRY_SERVING_MS	100

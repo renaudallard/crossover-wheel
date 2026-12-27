@@ -39,9 +39,9 @@ struct effect_obj {
 	 * it is worth is in iterations below, which start_effect records
 	 * before anything can fail for exactly this reason.
 	 *
-	 * Interlocked, like refs above, because there is no lock over one
-	 * effect's own state: the registry lock covers the array, and nothing
-	 * may hold it across a round trip to the daemon.
+	 * Interlocked, like refs above, because not everything that reads or
+	 * raises a debt holds the order lock: an upload looks at it before its
+	 * own round trip, and a start whose upload failed raises it after one.
 	 */
 	LONG			 start_owed;
 	/*
