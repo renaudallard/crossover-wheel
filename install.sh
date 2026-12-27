@@ -44,7 +44,7 @@ usage: $SELF [-n] [-p prefix] [-b bottle] [-d dll] [--no-bottle] [--no-binaries]
   -d dll         path to t150-dinput8.dll. Found automatically if it is
                  beside this script or under build/bin.
   -n             say what would happen and change nothing
-  --no-bottle    install only the macOS binaries
+  --no-bottle    install only the macOS binaries and crossover-wheel.app
   --no-binaries  install only the proxy into a bottle
   --no-app       do not install crossover-wheel.app
   --keep-hidraw  leave the bottle's hidraw setting alone. Without this the
@@ -733,7 +733,7 @@ install_app()
 }
 
 [ "$WANT_BINARIES" -eq 1 ] && install_binaries
-[ "$WANT_APP" -eq 1 ] && install_app
+[ "$WANT_BINARIES" -eq 1 ] && [ "$WANT_APP" -eq 1 ] && install_app
 [ "$WANT_BOTTLE" -eq 1 ] && install_proxy
 
 # After a dry run there is nothing to start.

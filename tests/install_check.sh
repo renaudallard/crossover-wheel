@@ -654,16 +654,20 @@ test_the_application_is_installed_when_it_is_there()
 	app=$work/home/Applications/crossover-wheel.app
 
 	build_tree alpha
+	stage_binaries
 	stage_app
 
-	run_install "" --no-binaries || :
+	run_install "" --no-bottle || :
 	[ -f "$app/Contents/MacOS/t150menu" ] ||
 	    fail "the application was not installed"
 
-	# And --no-app has something to switch off.
+	# And --no-app has something to switch off. Nor does it go with the
+	# proxy alone, which is what --no-binaries asks for.
 	rm -rf "$work/home/Applications"
-	run_install "" --no-binaries --no-app || :
+	run_install "" --no-bottle --no-app || :
 	[ -d "$app" ] && fail "--no-app installed it anyway"
+	run_install "" --no-binaries || fail "the proxy alone was not installed"
+	[ -d "$app" ] && fail "--no-binaries installed it anyway"
 }
 
 # The daemon was t150d and crossover-wheelctl was t150ctl before they were
