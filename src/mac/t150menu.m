@@ -798,7 +798,12 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 
 	[self showGlyph:running];
 
-	if (elsewhere)
+	/*
+	 * The daemon of the login item is this application's as much as its
+	 * own child is, and its log says whether a program is on it. One
+	 * started by hand says neither.
+	 */
+	if (elsewhere && ![self loginEnabled])
 		self.statusLine.title = [NSString stringWithFormat:
 		    @"%@ · daemon running, started elsewhere", text];
 	else if (running && self.clientConnected)
