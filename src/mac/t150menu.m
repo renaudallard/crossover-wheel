@@ -2483,8 +2483,15 @@ static const struct {
  * Written together and removed together, so there is no state in which one of
  * them is on disk and the other is not.
  */
+/*
+ * Nothing is written from a copy that is gone at the next login. Opening one
+ * once, to update or to look, put its own path into the item of the installed
+ * application, and that login then started nothing.
+ */
 - (BOOL)writeLoginAgent
 {
+	if ([self unstableBundleReason] != nil)
+		return NO;
 	if (![self writeAgent:AGENT_LABEL args:[self loginArguments]
 	    daemon:YES])
 		return NO;

@@ -153,7 +153,8 @@ records where this bundle is, and macOS runs an app that is still in the
 folder it was downloaded to from a temporary place of its own that is gone
 before the next login. Ticking the row from either now says so and does
 nothing, rather than writing an item that can never start anything and a tick
-that looks exactly like one that works. If launchd refuses the item for any
+that looks exactly like one that works. Opening such a copy leaves the item of
+the installed one alone. If launchd refuses the item for any
 other reason the row goes back off and says so, and any daemon that was
 running is left running.
 
