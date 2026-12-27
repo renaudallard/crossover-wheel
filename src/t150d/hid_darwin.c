@@ -141,6 +141,8 @@ struct hid_be {
 	 * thing that makes the next one news.
 	 */
 	int		 write_failed_said;
+	/* And why the wheel could not be opened, which is tried every scan. */
+	IOReturn	 open_failed;
 
 	/*
 	 * The writer, when -w asked for one. Everything about the device is
@@ -695,8 +697,10 @@ acquire(struct hid_be *h)
 
 	drop_device(h);
 
-	if ((h->devices = find_wheels(h)) == NULL)
+	if ((h->devices = find_wheels(h)) == NULL) {
+		h->open_failed = kIOReturnSuccess;
 		return boot_switch_if_present(h);
+	}
 	n = CFSetGetCount(h->devices);
 	if ((items = calloc((size_t)n, sizeof(*items))) == NULL) {
 		CFRelease(h->devices);
@@ -759,19 +763,21 @@ acquire(struct hid_be *h)
 	 */
 	r = IOHIDDeviceOpen(h->dev, kIOHIDOptionsTypeNone);
 	if (r != kIOReturnSuccess) {
-		if (h->verbose)
+		if (h->verbose && r != h->open_failed)
 			daemon_log("cannot open the wheel "
 			    "%04x:%04x: 0x%08x%s\n",
 			    (unsigned int)h->wheels[best]->vid,
 			    (unsigned int)h->wheels[best]->pid, (unsigned int)r,
 			    r == kIOReturnExclusiveAccess ?
 			    ", something has seized it" : "");
+		h->open_failed = r;
 		h->dev = NULL;
 		CFRelease(h->devices);
 		h->devices = NULL;
 		return -1;
 	}
 	h->opened = 1;
+	h->open_failed = kIOReturnSuccess;
 
 	/*
 	 * Only once it is open, so the wheel never changes without the epoch
