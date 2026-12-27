@@ -1116,6 +1116,16 @@ test_a_force_that_ended(void)
 	d_restart(e);
 	heard("and so does a new daemon",
 	    "start 0 x1, upload 0, upload 0, hello, upload 0");
+
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	Sleep(150);
+	refuse(T150_OP_EFFECT_UPLOAD);
+	(void)IDirectInputEffect_Start(e, INFINITE, 0);
+	refuse(0);
+	if (playing(e))
+		fail("a force that ended plays again after a refused start");
+	(void)IDirectInputEffect_Stop(e);
+	heard("that start is the last one", "start 0 x1, stop 0");
 	(void)IDirectInputEffect_Release(e);
 	(void)IDirectInputDevice8_Release(dev);
 	heard("and it is released", "destroy 0");

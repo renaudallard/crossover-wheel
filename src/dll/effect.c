@@ -1393,6 +1393,19 @@ stop_effect(struct effect_obj *e)
 }
 
 /*
+ * An effect that has run out no longer plays, whatever length or count the game
+ * gives it next.
+ */
+static void
+note_the_end(struct effect_obj *e)
+{
+	EnterCriticalSection(&order);
+	if (!still_playing(e))
+		e->playing = 0;
+	LeaveCriticalSection(&order);
+}
+
+/*
  * What DIES_SOLO asks for: every other effect of the device stopped before
  * this one starts. Only those with something to stop, since a game may start
  * a force this way on every frame.
@@ -1458,6 +1471,7 @@ start_effect(struct effect_obj *e, DWORD iterations, DWORD flags)
 	int r;
 
 	end_lapsed();
+	note_the_end(e);
 
 	/*
 	 * What the game asked for goes down before anything can fail, because
@@ -1527,11 +1541,7 @@ eff_SetParameters(IDirectInputEffect *self, const DIEFFECT *p, DWORD flags)
 {
 	struct effect_obj *e = from_iface(self);
 
-	/* A length the game changes now is not one it had while it played. */
-	EnterCriticalSection(&order);
-	if (!still_playing(e))
-		e->playing = 0;
-	LeaveCriticalSection(&order);
+	note_the_end(e);
 	t150_effect_convert(&e->ef, p, flags);
 
 	/*
