@@ -209,6 +209,11 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 /* The wheel the daemon last said it opened, or NULL: see noteDaemonLine. */
 @property (assign) const struct known_wheel *heldWheel;
 /*
+ * Or that it found one and could not open it, which it goes on trying. Asked
+ * through cannotOpen, since a daemon that died has not said that it stopped.
+ */
+@property (assign) BOOL wheelRefused;
+/*
  * Whether the daemon that just ended was meant to end. Everything that stops
  * it on purpose clears this first, so the termination handler can tell a stop
  * from a death: a death is the case where the wheel is left holding whatever
@@ -342,6 +347,12 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 {
 	return [self daemonElsewhere] &&
 	    (![self loginEnabled] || self.logSaysTaken);
+}
+
+/* Whether the daemon there is last said it could not open the wheel. */
+- (BOOL)cannotOpen
+{
+	return self.wheelRefused && ![self daemonForeign];
 }
 
 /*
@@ -752,7 +763,7 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 {
 	NSString *name;
 
-	if (!running || self.wheel != WHEEL_READY)
+	if (!running || self.wheel != WHEEL_READY || [self cannotOpen])
 		name = @"t150-idleTemplate";
 	else if (self.clientConnected)
 		name = @"t150-activeTemplate";
@@ -793,12 +804,18 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	 * And a wheel in the PS4 position says so, naming the switch and where
 	 * to put it, because that is the whole fix and it is on the base of the
 	 * wheel rather than anywhere this software can reach.
+	 *
+	 * Nor is one connected that the daemon was refused, by a program that
+	 * keeps it to itself for example: a game started then has no force
+	 * feedback.
 	 */
 	NSString *text;
 
 	switch (self.wheel) {
 	case WHEEL_READY:
-		text = @"wheel connected";
+		text = running && [self cannotOpen] ?
+		    @"wheel found, but the daemon cannot open it" :
+		    @"wheel connected";
 		break;
 	case WHEEL_BOOT:
 		text = @"wheel starting up, not ready for a game";
@@ -823,7 +840,7 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	if ([self daemonForeign])
 		self.statusLine.title = [NSString stringWithFormat:
 		    @"%@ · daemon running, started elsewhere", text];
-	else if (running && self.clientConnected)
+	else if (running && self.clientConnected && ![self cannotOpen])
 		self.statusLine.title = [NSString stringWithFormat:
 		    @"%@ · daemon running · a program has the wheel",
 		    text];
@@ -1730,6 +1747,7 @@ static const struct {
 	self.healthy = nil;
 	/* And a daemon starting holds no wheel until it says it does. */
 	self.heldWheel = NULL;
+	self.wheelRefused = NO;
 
 	p.fileHandleForReading.readabilityHandler = ^(NSFileHandle *fh) {
 		NSData *d = fh.availableData;
@@ -1770,6 +1788,7 @@ static const struct {
 			weak.daemonArgs = nil;
 			weak.clientConnected = NO;
 			weak.heldWheel = NULL;
+			weak.wheelRefused = NO;
 
 			/*
 			 * A daemon that was not asked to stop has died, and
@@ -1938,8 +1957,14 @@ static const struct {
 
 	/*
 	 * Not the line that it listens: a daemon has looked for the wheel by
-	 * then, and what it said of it stands.
+	 * then, and what it said of it stands. "No wheel yet" comes after one
+	 * it could not open as well, so that says nothing of a refusal.
 	 */
+	if ([line containsString:@"cannot open the wheel"])
+		self.wheelRefused = YES;
+	else if ([line containsString:@"the wheel left the bus"] ||
+	    [line containsString:@"safe state: shutting down"])
+		self.wheelRefused = NO;
 	if ([line containsString:@"the wheel left the bus"] ||
 	    [line containsString:@"no wheel yet"] ||
 	    [line containsString:@"cannot open the wheel"] ||
@@ -1961,8 +1986,10 @@ static const struct {
 	else
 		return;
 	if (sscanf(at, "wheel %4x:%4x open%n", &vid, &pid, &n) == 2 &&
-	    n > 0)
+	    n > 0) {
 		self.heldWheel = [self knownWheelAt:vid product:pid];
+		self.wheelRefused = NO;
+	}
 }
 
 #pragma mark - start at login

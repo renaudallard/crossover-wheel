@@ -172,7 +172,7 @@ up for a minute earns the allowance back.
 
 | icon | meaning |
 | --- | --- |
-| thin hub | the daemon is stopped, or the wheel is not one it can drive yet: unplugged, still starting up, or in the PS4 position |
+| thin hub | the daemon is stopped, or the wheel is not one it can drive yet: unplugged, still starting up, in the PS4 position, or found and not to be opened |
 | filled hub | the daemon is running and a wheel it can drive is connected |
 | full hub | a program in a bottle has connected to the daemon, usually the game |
 
@@ -210,6 +210,11 @@ the selector on the base of the wheel. It used to read *no wheel found*, which
 was honest about the two ids the app asked after and wrong about the wheel in
 front of you, and it sent one person hunting for a fault in the software instead
 of looking at the switch.
+
+*Wheel found, but the daemon cannot open it* is another program keeping the
+wheel to itself, or another person logged in at the screen. A game started then
+gets no force feedback. The daemon goes on trying, and the log has the reason
+macOS gave.
 
 **Copy the log** puts what the daemon has printed on the clipboard, whether or
 not a window is open to show it. A long tail of it rather than the whole
