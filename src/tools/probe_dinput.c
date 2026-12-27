@@ -575,6 +575,7 @@ struct result {
 	char		 found[80];
 	char		 detail[120];
 	int		 seen;
+	int		 unread;	/* the device gave no state */
 	int		 disputed;
 	int		 skipped;
 	int		 unanswered;
@@ -697,6 +698,20 @@ describe_axis(char *buf, size_t len, int i)
 }
 
 /*
+ * The device gave no state, which says nothing about the control: the table
+ * must not read as if somebody had worked it and nothing had moved.
+ */
+static void
+unreadable(struct result *r)
+{
+	r->unread = 1;
+	(void)snprintf(r->found, sizeof(r->found), "UNREADABLE");
+	(void)snprintf(r->detail, sizeof(r->detail),
+	    "the device gave no state");
+	out("  -> %s, %s\n", r->found, r->detail);
+}
+
+/*
  * Watch one control through a whole press and release. Axes are sampled the
  * entire time rather than at the first movement, so the record is the real
  * travel: where it rests, how far it goes, and which way. A pedal that rests
@@ -708,7 +723,7 @@ watch_control(const struct control *c, struct result *r)
 {
 	DIJOYSTATE2 rest, now;
 	LONG lo[16], hi[16];
-	int i, waited, best = -1, btn = -1, pov = -1;
+	int i, waited, best = -1, btn = -1, pov = -1, reads = 0;
 
 	r->prompt = c->prompt;
 
@@ -717,7 +732,7 @@ watch_control(const struct control *c, struct result *r)
 
 	Sleep(400);
 	if (poll_state(&rest) != 0) {
-		(void)snprintf(r->found, sizeof(r->found), "device unreadable");
+		unreadable(r);
 		return;
 	}
 
@@ -729,6 +744,7 @@ watch_control(const struct control *c, struct result *r)
 		Sleep(POLL_MS);
 		if (poll_state(&now) != 0)
 			continue;
+		reads++;
 
 		for (i = 0; i < naxes; i++) {
 			LONG v;
@@ -764,6 +780,11 @@ watch_control(const struct control *c, struct result *r)
 		if (pov < 0 && LOWORD(now.rgdwPOV[0]) != 0xffff &&
 		    LOWORD(rest.rgdwPOV[0]) == 0xffff)
 			pov = (int)now.rgdwPOV[0];
+	}
+
+	if (reads == 0) {
+		unreadable(r);
+		return;
 	}
 
 	/* The axis that travelled furthest is the one that was worked. */
@@ -840,6 +861,8 @@ identify(void)
 		}
 
 		watch_control(&controls[i], &results[i]);
+		if (results[i].unread)
+			continue;
 
 		c = confirm(&results[i]);
 		if (c < 0)
@@ -862,7 +885,7 @@ identify(void)
 			continue;
 		}
 		out("%-44s %-34s %s%s%s\n", controls[i].prompt,
-		    r->seen ? r->found : "NOT SEEN", r->detail,
+		    r->seen || r->unread ? r->found : "NOT SEEN", r->detail,
 		    r->disputed ? "  [DISPUTED]" : "",
 		    r->unanswered ? "  [NEVER ANSWERED]" : "");
 		if (r->disputed)
