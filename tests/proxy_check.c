@@ -997,9 +997,11 @@ test_the_actuators(void)
 	(void)IDirectInputEffect_Start(a, 1, 0);
 	taken(dev, 0);
 	(void)IDirectInputDevice8_Acquire(dev);
+	command(dev, DISFFC_PAUSE);
+	command(dev, DISFFC_CONTINUE);
 	command(dev, DISFFC_SETACTUATORSON);
-	heard("the actuators turned on start what plays",
-	    "stop 2, stop all, stop all, start 0 x1");
+	heard("the actuators turned on start what plays, and no continue",
+	    "stop 2, stop all, stop all, stop all, start 0 x1");
 	command(dev, DISFFC_SETACTUATORSOFF);
 	taken(dev, 0);
 	(void)IDirectInputDevice8_Acquire(dev);

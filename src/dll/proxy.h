@@ -215,8 +215,9 @@ void	t150_effect_all_continued(void);
 void	t150_effect_actuators(int why, int on);
 
 /*
- * The game was given the wheel, which leaves the actuators on and nothing
- * playing. The next force it starts is felt, and none that it had before.
+ * The game was given the wheel. If it had turned the actuators off, that puts
+ * them on and leaves nothing playing: the next force it starts is felt, and
+ * none that it had before.
  */
 void	t150_effect_acquired(void);
 
