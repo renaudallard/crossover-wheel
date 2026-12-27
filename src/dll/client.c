@@ -56,14 +56,15 @@ t150_log(const char *fmt, ...)
 {
 	static int checked, wanted, havelog;
 	static char logpath[MAX_PATH];
-	char buf[512];
+	char buf[512], v[4] = "";
 	va_list ap;
 	DWORD len;
 	int n;
 
 	if (!checked) {
 		checked = 1;
-		wanted = GetEnvironmentVariableA("T150_DEBUG", NULL, 0) > 0;
+		wanted = GetEnvironmentVariableA("T150_DEBUG", v,
+		    sizeof(v)) > 0 && strcmp(v, "0") != 0;
 		len = GetEnvironmentVariableA("T150_LOG", logpath,
 		    sizeof(logpath));
 		havelog = len > 0 && len < sizeof(logpath);

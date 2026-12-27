@@ -1313,7 +1313,7 @@ touching the registry. Exporting `WINEDLLOVERRIDES` does nothing: CrossOver's
 wine wrapper deletes it from the environment and honours only `--dll`.
 
 **The proxy's environment.** `T150_DEBUG=1` makes it say what it is doing
-on stderr, and `T150_ENDPOINT` points it at the daemon's endpoint file.
+on stderr, `T150_DEBUG=0` is the same as leaving it out, and `T150_ENDPOINT` points it at the daemon's endpoint file.
 Unset, the proxy finds the file itself: it tries
 `Library\Application Support\t150ffb\endpoint` in the home folder Wine says
 it runs in, then in `Z:\Users\<USERNAME>` and then in every home under
