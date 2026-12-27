@@ -449,8 +449,8 @@ drives(const struct t150_device *d)
  * stops force feedback. The daemon's watchdog would get there eventually, but
  * only after half a second of the wheel still pulling.
  *
- * An effect can be started on a wheel that is not acquired, so one that plays
- * counts as much as the wheel being held.
+ * An effect can be started on a wheel that is not acquired. Then only the
+ * object's own are stopped, since another may hold the wheel.
  *
  * A wheel that was taken from the game stays so: another window still has it,
  * and a game that let go of a wheel it had lost may go on starting forces.
@@ -459,9 +459,10 @@ static void
 let_go(struct t150_device *d, int was_acquired, int ends_forces)
 {
 	EnterCriticalSection(&held_lock);
-	if (ends_forces && (d->held || was_acquired ||
-	    t150_effect_any_playing(d)))
+	if (ends_forces && (d->held || was_acquired))
 		t150_effect_stop_all(1);
+	else if (ends_forces)
+		t150_effect_stop_of(d, NULL);
 	d->held = 0;
 	LeaveCriticalSection(&held_lock);
 }

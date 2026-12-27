@@ -362,22 +362,6 @@ all_stopped(void)
 	(void)InterlockedExchange(&ff_paused, 0);
 }
 
-int
-t150_effect_any_playing(const struct t150_device *dev)
-{
-	size_t i;
-	int r = 0;
-
-	EnterCriticalSection(&registry);
-	for (i = 0; i < T150_SLOT_MAX; i++)
-		if (live[i] != NULL && live[i]->dev == dev &&
-		    (still_playing(live[i]) || live[i]->start_owed))
-			r = 1;
-	LeaveCriticalSection(&registry);
-
-	return r;
-}
-
 /*
  * Stop everything for the game, and with a reset release it as well.
  *
@@ -1410,19 +1394,19 @@ note_the_end(struct effect_obj *e)
 }
 
 /*
- * What DIES_SOLO asks for: every other effect of the device stopped before
- * this one starts. Only those with something to stop, since a game may start
- * a force this way on every frame.
+ * Only those with something to stop, since a game may start a force with
+ * DIES_SOLO, which stops the others first, on every frame.
  */
-static void
-stop_others(struct effect_obj *e)
+void
+t150_effect_stop_of(const struct t150_device *dev,
+    const IDirectInputEffect *but)
 {
 	struct effect_obj *seen[T150_SLOT_MAX];
 	size_t n, i;
 
-	n = registry_snapshot(seen, e->dev);
+	n = registry_snapshot(seen, dev);
 	for (i = 0; i < n; i++) {
-		if (seen[i] != e && (still_playing(seen[i]) ||
+		if (&seen[i]->iface != but && (still_playing(seen[i]) ||
 		    seen[i]->paused || seen[i]->start_owed))
 			(void)stop_effect(seen[i]);
 		IDirectInputEffect_Release(&seen[i]->iface);
@@ -1521,7 +1505,7 @@ start_effect(struct effect_obj *e, DWORD iterations, DWORD flags)
 	}
 
 	if (flags & DIES_SOLO)
-		stop_others(e);
+		t150_effect_stop_of(e->dev, &e->iface);
 
 	/*
 	 * A refused start is the daemon saying it does not hold this slot, so

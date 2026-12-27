@@ -638,7 +638,7 @@ static void
 test_unacquire(void)
 {
 	IDirectInputDevice8W *dev = wheel(), *other;
-	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE), *f;
 
 	(void)IDirectInputEffect_Start(e, 1, 0);
 	other = create(&inner_other);
@@ -664,7 +664,28 @@ test_unacquire(void)
 	(void)IDirectInputEffect_Start(e, 1, 0);
 	(void)IDirectInputDevice8_Unacquire(dev);
 	heard("a force started since then is stopped",
-	    "upload 0, start 0 x1, reset");
+	    "upload 0, start 0 x1, stop 0");
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	command(dev, DISFFC_PAUSE);
+	(void)IDirectInputDevice8_Unacquire(dev);
+	command(dev, DISFFC_CONTINUE);
+	heard("and one that is paused does not come back",
+	    "start 0 x1, stop all, stop 0");
+
+	/* Which leaves the forces of the object that holds the wheel alone. */
+	(void)IDirectInputDevice8_Acquire(dev);
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	other = create(&inner_other);
+	f = constant(other, 6000, INFINITE);
+	(void)IDirectInputEffect_Start(f, 1, 0);
+	(void)IDirectInputDevice8_Release(other);
+	heard("one released without having had the wheel stops its own",
+	    "start 0 x1, upload 1, start 1 x1, stop 1");
+	if (!playing(e) || playing(f))
+		fail("the wrong force ended with another object of the wheel");
+	(void)IDirectInputEffect_Release(f);
+	(void)IDirectInputDevice8_Unacquire(dev);
+	heard("and the wheel's own go with it", "destroy 1, reset");
 
 	/* It said it only reads, and has a force all the same. */
 	(void)IDirectInputDevice8_SetCooperativeLevel(dev, NULL,
