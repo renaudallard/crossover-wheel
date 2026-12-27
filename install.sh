@@ -92,6 +92,16 @@ run()
 	"$@"
 }
 
+# Copy $1 beside where it is to go, $2, for a rename to put it there. Written in
+# place, a copy that stopped half way left the bottle with neither the old file
+# nor the new one, and one that is a link was written to whatever it leads to.
+stage()
+{
+	cp "$1" "$2.new" && return 0
+	rm -f "$2.new"
+	return 1
+}
+
 # A Wine builtin says so in its DOS stub, starting at byte 64. Reading 128
 # bytes covers it; 64 covers nothing on any file, right or wrong.
 is_wine_builtin()
@@ -556,25 +566,33 @@ install_proxy()
 	# refusal arrives as an ordinary permission error. Saying so here is
 	# the difference between a person granting one permission and a person
 	# concluding the installer is broken.
-	if [ "$DRYRUN" -eq 0 ] &&
-	    ! cp "$builtin" "$sys32/dinput8_orig.dll" 2>/dev/null; then
+	if [ "$DRYRUN" -eq 0 ] && ! cat "$builtin" >/dev/null 2>&1; then
 		warn "could not read CrossOver's builtin:"
 		warn "  $builtin"
 		app_management_hint
 		die "nothing was changed in the bottle"
 	fi
-	[ "$DRYRUN" -eq 1 ] && run cp "$builtin" "$sys32/dinput8_orig.dll"
-	say "  dinput8_orig.dll  <- CrossOver's builtin"
-	run cp "$DLL" "$sys32/dinput8.dll"
-	say "  dinput8.dll       <- the proxy"
 
-	if [ "$DRYRUN" -eq 0 ]; then
-		is_wine_builtin "$sys32/dinput8_orig.dll" ||
-		    die "dinput8_orig.dll is not the builtin after copying"
-		is_our_proxy "$sys32/dinput8.dll" ||
-		    die "dinput8.dll is not the proxy after copying"
-		say "  both files verified"
+	# Both beside their places first, so neither is replaced unless both
+	# can be. The proxy last: it is of no use without the other.
+	if [ "$DRYRUN" -eq 1 ]; then
+		run cp "$builtin" "$sys32/dinput8_orig.dll"
+		run cp "$DLL" "$sys32/dinput8.dll"
+	elif stage "$builtin" "$sys32/dinput8_orig.dll" &&
+	    stage "$DLL" "$sys32/dinput8.dll" &&
+	    is_wine_builtin "$sys32/dinput8_orig.dll.new" &&
+	    is_our_proxy "$sys32/dinput8.dll.new"; then
+		mv -f "$sys32/dinput8_orig.dll.new" "$sys32/dinput8_orig.dll"
+		mv -f "$sys32/dinput8.dll.new" "$sys32/dinput8.dll"
+	else
+		rm -f "$sys32/dinput8_orig.dll.new" "$sys32/dinput8.dll.new"
+		warn "could not copy both files into"
+		warn "  $sys32"
+		die "the two that were there are unchanged"
 	fi
+	say "  dinput8_orig.dll  <- CrossOver's builtin"
+	say "  dinput8.dll       <- the proxy"
+	[ "$DRYRUN" -eq 1 ] || say "  both files verified"
 
 	step "the registry override"
 	if [ -x "$CX_ROOT/bin/wine" ]; then

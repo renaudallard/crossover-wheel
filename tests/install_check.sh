@@ -477,6 +477,62 @@ test_only_a_64_bit_builtin_is_taken()
 	    fail "the builtin installed is not the 64-bit one"
 }
 
+# A cp that fails half way through one file, as on a full disk, and is the real
+# one for every other.
+make_failing_cp()
+{
+	{
+		printf '#!/bin/sh\ncase $1 in\n'
+		printf '*/%s) head -c 5 "$1" > "$2"; exit 1 ;;\nesac\n' "$1"
+		printf 'exec %s "$@"\n' "$(command -v cp)"
+	} > "$work/failing_cp"
+	mv "$work/failing_cp" "$work/bin/cp"
+	chmod 755 "$work/bin/cp"
+}
+
+# A copy that stops half way leaves the bottle as it was: the proxy and the
+# builtin of the install before, and nothing beside them.
+test_a_copy_that_fails_changes_nothing()
+{
+	build_tree alpha
+	run_install "" --no-binaries --no-app || fail "the first install failed"
+	s32=$work/bottles/alpha/drive_c/windows/system32
+	cp "$s32/dinput8.dll" "$work/was.dll"
+	cp "$s32/dinput8_orig.dll" "$work/was_orig.dll"
+
+	for bad in dinput8.dll t150-dinput8.dll; do
+		make_failing_cp "$bad"
+		run_install "" --no-binaries --no-app &&
+		    fail "a copy of $bad that failed was reported as installed"
+		grep -q "are unchanged" "$work/out" ||
+		    fail "a failed copy of $bad did not say what it left"
+		cmp -s "$s32/dinput8.dll" "$work/was.dll" &&
+		    cmp -s "$s32/dinput8_orig.dll" "$work/was_orig.dll" ||
+		    fail "a failed copy of $bad changed the bottle"
+		for f in dinput8.dll.new dinput8_orig.dll.new; do
+			[ -e "$s32/$f" ] && fail "$f was left behind"
+		done
+	done
+}
+
+# A bottle's dinput8.dll may be a link, to a copy several bottles share. What it
+# leads to is not this bottle's to change.
+test_a_link_in_the_bottle_is_replaced_not_followed()
+{
+	build_tree alpha
+	s32=$work/bottles/alpha/drive_c/windows/system32
+	make_builtin "$work/shared.dll"
+	cp "$work/shared.dll" "$work/was.dll"
+	ln -s "$work/shared.dll" "$s32/dinput8.dll"
+
+	run_install "" --no-binaries --no-app ||
+	    fail "a link stopped the install"
+	installed_in alpha || fail "nothing was installed over a link"
+	cmp -s "$work/shared.dll" "$work/was.dll" ||
+	    fail "the file a link leads to was overwritten"
+	[ -L "$s32/dinput8.dll" ] && fail "the link is still there"
+}
+
 # And the absence of syswow64 says nothing: it is where a prefix keeps its
 # 32-bit DLLs, and a bottle that needs none has none. Refusing on that blocked
 # the install outright for every bottle built without 32-bit support.
@@ -578,6 +634,8 @@ test_hidraw_is_turned_off_in_the_bottle
 test_a_third_party_wrapper_is_never_lost
 test_a_32_bit_bottle_is_refused
 test_only_a_64_bit_builtin_is_taken
+test_a_copy_that_fails_changes_nothing
+test_a_link_in_the_bottle_is_replaced_not_followed
 test_a_bottle_without_syswow64_is_still_installed_into
 test_the_application_is_installed_when_it_is_there
 test_the_old_names_are_replaced
