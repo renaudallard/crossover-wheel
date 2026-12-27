@@ -513,6 +513,12 @@ keep_backup()
 	fi
 }
 
+# $1 as a shell reads it, whatever is in it.
+quoted()
+{
+	printf "'%s'" "$(printf '%s\n' "$1" | sed "s/'/'\\\\''/g")"
+}
+
 # One value in the bottle's registry: the key, the name, the type and the value,
 # and what to say once it is there. One that cannot be set does not stop the
 # rest, so that whoever finishes by hand has only this left to do.
@@ -534,10 +540,10 @@ set_reg()
 
 	unfinished=1
 	warn "To set $2 by hand:"
-	warn "  CX_BOTTLE_PATH='$BOTTLE_ROOT' \\"
-	warn "    '$CX_ROOT/bin/wine' --bottle '$BOTTLE' \\"
-	warn "    --cx-app reg.exe add '$1' \\"
-	warn "    /v $2 /t $3 /d $4 /f"
+	printf '  %s \\\n' "CX_BOTTLE_PATH=$(quoted "$BOTTLE_ROOT")" \
+	    "  $(quoted "$CX_ROOT/bin/wine") --bottle $(quoted "$BOTTLE")" \
+	    "  --cx-app reg.exe add $(quoted "$1")" >&2
+	printf '    /v %s /t %s /d %s /f\n' "$2" "$3" "$4" >&2
 }
 
 install_proxy()

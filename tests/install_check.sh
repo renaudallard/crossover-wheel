@@ -710,6 +710,27 @@ test_a_wine_that_fails_is_said()
 	done
 }
 
+# And that command can be pasted, whatever the bottle is called.
+test_the_command_to_run_by_hand_works()
+{
+	name="Bob's \"fast\" \$HOME game"
+	build_tree "$name"
+	mv "$work/cx/bin/wine" "$work/wine"
+	run_install "" --no-binaries --no-app &&
+	    fail "no wine, and reported as an install"
+	mv "$work/wine" "$work/cx/bin/wine"
+
+	sed -n '/^  CX_BOTTLE_PATH=/,/ \/f$/p' "$work/out" > "$work/by-hand"
+	sh "$work/by-hand" || fail "the commands to run by hand do not run"
+	cp "$work/cx/wine.log" "$work/by-hand.log"
+	rm "$work/cx/wine.log"
+	run_install "" --no-binaries --no-app || fail "wine is back but refused"
+	cmp -s "$work/cx/wine.log" "$work/by-hand.log" ||
+	    fail "the commands to run by hand are not what the install runs"
+	[ "$(sort -u "$work/cx/wine.where")" = "$work/bottles" ] ||
+	    fail "the commands to run by hand name another bottles folder"
+}
+
 # And the absence of syswow64 says nothing: it is where a prefix keeps its
 # 32-bit DLLs, and a bottle that needs none has none. Refusing on that blocked
 # the install outright for every bottle built without 32-bit support.
@@ -846,6 +867,7 @@ test_only_a_64_bit_builtin_is_taken
 test_every_folder_of_dllpath_is_looked_in
 test_a_bottles_folder_that_was_moved_is_found
 test_a_wine_that_fails_is_said
+test_the_command_to_run_by_hand_works
 test_the_two_dlls_cannot_be_mistaken
 test_a_configuration_is_rewritten_whole_or_not
 test_a_copy_that_fails_changes_nothing
