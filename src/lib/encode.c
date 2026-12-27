@@ -466,19 +466,13 @@ t150_enc_ff_commit(uint8_t *buf, size_t buflen, const struct t150_effect *ef)
 		return 0;
 
 	/*
-	 * 0xFFFF is the wheel's endless marker, so a finite duration must
-	 * never reach it. us_to_ms saturates there, which turned any effect
-	 * of 65.535 seconds or more into one that never stops: the game would
-	 * expect it to end on its own and the wheel would keep pushing. Cap a
-	 * finite length one millisecond short instead.
+	 * us_to_ms saturates at 0xFFFF, which is T150_FF_LENGTH_INFINITE, so
+	 * an effect of 65.535 seconds or more is an endless one on the wheel
+	 * as well, and the daemon's tick stops it when its time is up, as it
+	 * does every effect. Capped just short of the marker, it ended after
+	 * 65.5 seconds while the game believed it was still playing.
 	 */
-	if (ef->duration == T150_DURATION_INFINITE) {
-		length = T150_FF_LENGTH_INFINITE;
-	} else {
-		length = us_to_ms(ef->duration);
-		if (length == T150_FF_LENGTH_INFINITE)
-			length = T150_FF_LENGTH_INFINITE - 1;
-	}
+	length = us_to_ms(ef->duration);
 
 	memset(buf, 0, T150_FF_COMMIT_LEN);
 	buf[0] = T150_FF_COMMIT_F0;

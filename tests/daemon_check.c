@@ -1662,6 +1662,39 @@ test_a_finished_ramp_stops_pinning_the_timeout(void)
 }
 
 /*
+ * An effect longer than the commit's sixteen bits of milliseconds plays for
+ * as long as the game asked, and no longer. The wheel is told it is endless,
+ * and the tick ends it.
+ */
+static void
+test_a_long_effect_plays_for_all_of_it(void)
+{
+	const uint8_t start[2] = { 0, 1 };
+	struct t150_effect ef;
+	uint64_t now;
+
+	reset_session();
+	hello(0);
+	constant(&ef, 0, 10000);
+	ef.duration = 100000000;	/* 100 seconds */
+	upload_at(&ef, 0);
+	frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_OK, T150_ERR_NONE);
+	expect_log("a hundred seconds is endless on the wheel",
+	    "write 9: 02 1c 00 00 00 00 00 00 00\n"
+	    "write 4: 03 0e 00 40\n"
+	    "write 15: 01 00 00 40 ff ff 00 00 00 0e 00 1c 00 00 00\n"
+	    "write 4: 41 00 41 01\n");
+	for (now = 100; now < 100000; now += 100) {
+		frame(T150_OP_KEEPALIVE, NULL, 0, now, T150_OP_OK,
+		    T150_ERR_NONE);
+		(void)tick(now);
+	}
+	expect_log("nothing ends it early", "");
+	(void)tick(100000);
+	expect_log("and the daemon ends it", "write 4: 41 00 00 01\n");
+}
+
+/*
  * A slot that holds nothing but an inherited stop is released once that stop
  * is paid, even across a re-acquire.
  *
@@ -6275,6 +6308,7 @@ main(void)
 	test_an_upload_does_not_rewind_a_running_ramp();
 	test_an_upload_after_the_end_does_not_rewind_a_ramp();
 	test_a_finished_ramp_stops_pinning_the_timeout();
+	test_a_long_effect_plays_for_all_of_it();
 	test_the_end_of_an_effect_counts_delay_and_iterations();
 	test_an_inherited_stop_is_released_across_a_re_acquire();
 	test_an_unencodable_effect_is_refused_at_the_door();

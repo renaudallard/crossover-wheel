@@ -80,10 +80,9 @@ test_settings(void)
 	    0x40, 0x11, 0xff, 0xff);
 
 	/*
-	 * A finite duration must never land on 0xFFFF, which is the wheel's
-	 * endless marker. Anything from 65.535 seconds up used to saturate
-	 * straight onto it, so a game asking for a long effect got one that
-	 * never stopped.
+	 * The commit holds 65.534 seconds at most, and 0xFFFF is the wheel's
+	 * endless marker. A longer effect gets that marker and is ended by
+	 * the daemon: see test_a_long_effect_plays_for_all_of_it.
 	 */
 	{
 		struct t150_effect d;
@@ -92,7 +91,13 @@ test_settings(void)
 		d.kind = T150_EFFECT_CONSTANT;
 		d.gain = T150_DI_MAX;
 		d.duration = 70000000;		/* 70 seconds */
-		CHECK("a long finite duration stops short of endless", b,
+		CHECK("a duration past the field is endless", b,
+		    t150_enc_ff_commit(b, sizeof(b), &d),
+		    0x01, 0x00, 0x00, 0x40, 0xff, 0xff, 0x00, 0x00, 0x00,
+		    0x0e, 0x00, 0x1c, 0x00, 0x00, 0x00);
+
+		d.duration = 65534000;
+		CHECK("the longest that fits is itself", b,
 		    t150_enc_ff_commit(b, sizeof(b), &d),
 		    0x01, 0x00, 0x00, 0x40, 0xfe, 0xff, 0x00, 0x00, 0x00,
 		    0x0e, 0x00, 0x1c, 0x00, 0x00, 0x00);

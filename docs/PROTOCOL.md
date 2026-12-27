@@ -343,9 +343,9 @@ f0  id  effect_type:u16  length:u16  f1:u16  f2  pk_id1:u16  pk_id0:u16  delay:u
 ```
 
 `f0` is `0x01`, `id` is the slot, and `f1` and `f2` are 0. `length` is the
-duration in milliseconds, with `0xFFFF` meaning endless; a finite length that
-scales to `0xFFFF` is capped one millisecond short, so that it cannot be read
-as endless. `delay` is a 16-bit little-endian millisecond value in the last two
+duration in milliseconds, with `0xFFFF` meaning endless; a finite length too
+long for the field is sent as endless, and the daemon stops the effect when its
+time is up. `delay` is a 16-bit little-endian millisecond value in the last two
 bytes. Fifteen bytes in total.
 
 | `effect_type` | Effect |
