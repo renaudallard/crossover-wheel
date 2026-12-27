@@ -500,9 +500,10 @@ autocentre and input open lines carry the code of their own failure. A wheel
 macOS refuses every write to reads differently from one that took them all,
 which it did not before:
 .Li 0xe00002c5
-is another process holding the wheel seized,
-.Li 0xe00002e2
-a session that is not the console user's.
+is another process holding the wheel seized.
+A session that is not the console user's is refused every write with
+.Li 0xe00002e2 ,
+and the daemon then says that it cannot open the wheel.
 .El
 .Sh LOSING THE WHEEL
 A wheel unplugged while a game is running takes the mach port behind its
@@ -510,6 +511,11 @@ device reference with it, and the next report fails with a status from below
 IOKit rather than one of IOKit's own. Any status from outside IOKit's domain
 is treated as the device having gone: the reference is released and the scan
 for a wheel starts again.
+.Pp
+The daemon of a user who is switched out loses the wheel the same way at its
+next write, since macOS refuses it, and the daemon of the user at the screen
+can have it. It takes the wheel anew, with everything a game has on it, once
+its own user is back.
 .Pp
 .Sy "A replug takes a few seconds to come back, and that is the wheel."
 Four things happen in order, each on the daemon's half-second scan: it

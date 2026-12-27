@@ -287,6 +287,12 @@ drop_device(struct hid_be *h)
  * begins 0xE00002xx. A status from any other system came from below the
  * driver, and by the time a mach send has failed the port is already dead,
  * which is the same thing as the device being gone.
+ *
+ * Not permitted is macOS telling the daemon of a user who has been switched
+ * out (RESEARCH.md B7), and the wheel is gone for that one too. The daemon of
+ * whoever is at the screen has it now, and what this one put on it is not
+ * there any more by the time it is permitted again. So it is taken anew then,
+ * as after a replug.
  */
 #define ERR_SYSTEM(x)	(((unsigned int)(x) >> 26) & 0x3f)
 #define SYS_IOKIT	0x38u
@@ -301,13 +307,15 @@ means_removed(IOReturn r)
 
 	return r == kIOReturnNoDevice || r == kIOReturnNotOpen ||
 	    r == kIOReturnOffline || r == kIOReturnNotAttached ||
-	    r == kIOReturnNotResponding;
+	    r == kIOReturnNotResponding || r == kIOReturnNotPermitted;
 }
 
+/* One packet to a device that is that wheel. */
 static IOReturn
-raw_write(struct hid_be *h, const uint8_t *buf, size_t len)
+write_to(IOHIDDeviceRef dev, const struct t150_wheel *w, const uint8_t *buf,
+    size_t len)
 {
-	uint8_t id = h->wheel->out_report_id;
+	uint8_t id = w->out_report_id;
 	uint8_t framed[T150_PKT_MAX + 1];
 	uint8_t padded[T150_PKT_MAX];
 
@@ -316,12 +324,11 @@ raw_write(struct hid_be *h, const uint8_t *buf, size_t len)
 	 * one longer than the packet, which is what the Linux HID layer puts
 	 * on the wire for the same command.
 	 */
-	if (len < h->wheel->out_report_len &&
-	    h->wheel->out_report_len <= T150_PKT_MAX) {
+	if (len < w->out_report_len && w->out_report_len <= T150_PKT_MAX) {
 		memset(padded, 0, sizeof(padded));
 		memcpy(padded, buf, len);
 		buf = padded;
-		len = h->wheel->out_report_len;
+		len = w->out_report_len;
 	}
 
 	/*
@@ -331,7 +338,7 @@ raw_write(struct hid_be *h, const uint8_t *buf, size_t len)
 	 * unnumbered. RESEARCH.md A19.
 	 */
 	if (id == 0)
-		return IOHIDDeviceSetReport(h->dev, kIOHIDReportTypeOutput, 0,
+		return IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, 0,
 		    buf, (CFIndex)len);
 
 	/*
@@ -343,8 +350,14 @@ raw_write(struct hid_be *h, const uint8_t *buf, size_t len)
 	framed[0] = id;
 	memcpy(framed + 1, buf, len);
 
-	return IOHIDDeviceSetReport(h->dev, kIOHIDReportTypeOutput, id,
-	    framed, (CFIndex)len + 1);
+	return IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, id, framed,
+	    (CFIndex)len + 1);
+}
+
+static IOReturn
+raw_write(struct hid_be *h, const uint8_t *buf, size_t len)
+{
+	return write_to(h->dev, h->wheel, buf, len);
 }
 
 /*
@@ -760,8 +773,19 @@ acquire(struct hid_be *h)
 	 * kIOHIDOptionsTypeNone, never kIOHIDOptionsTypeSeizeDevice. Seizing
 	 * would take the wheel away from CrossOver, which is exactly what
 	 * this whole design exists to avoid.
+	 *
+	 * Opening is not refused to a user who has been switched out, writing
+	 * is. The first packet of the scrub below tells, before anything here
+	 * or the menu takes the wheel for held.
 	 */
 	r = IOHIDDeviceOpen(h->dev, kIOHIDOptionsTypeNone);
+	if (r == kIOReturnSuccess) {
+		h->opened = 1;
+		if (h->wheels[best]->scrub(seq, T150_SEQ_MAX) > 0 &&
+		    write_to(h->dev, h->wheels[best], seq[0].buf,
+		    seq[0].len) == kIOReturnNotPermitted)
+			r = kIOReturnNotPermitted;
+	}
 	if (r != kIOReturnSuccess) {
 		if (h->verbose && r != h->open_failed)
 			daemon_log("cannot open the wheel "
@@ -769,14 +793,13 @@ acquire(struct hid_be *h)
 			    (unsigned int)h->wheels[best]->vid,
 			    (unsigned int)h->wheels[best]->pid, (unsigned int)r,
 			    r == kIOReturnExclusiveAccess ?
-			    ", something has seized it" : "");
+			    ", something has seized it" :
+			    r == kIOReturnNotPermitted ?
+			    ", it is for whoever is at the screen" : "");
 		h->open_failed = r;
-		h->dev = NULL;
-		CFRelease(h->devices);
-		h->devices = NULL;
+		drop_device(h);
 		return -1;
 	}
-	h->opened = 1;
 	h->open_failed = kIOReturnSuccess;
 
 	/*
