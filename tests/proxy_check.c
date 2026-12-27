@@ -660,6 +660,12 @@ test_unacquire(void)
 	(void)IDirectInputDevice8_Unacquire(dev);
 	heard("and that is said once", "");
 
+	/* A frame on another thread may start it once more after that. */
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	(void)IDirectInputDevice8_Unacquire(dev);
+	heard("a force started since then is stopped",
+	    "upload 0, start 0 x1, reset");
+
 	/* It said it only reads, and has a force all the same. */
 	(void)IDirectInputDevice8_SetCooperativeLevel(dev, NULL,
 	    DISCL_NONEXCLUSIVE | DISCL_BACKGROUND);

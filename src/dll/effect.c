@@ -353,6 +353,22 @@ all_stopped(void)
 	(void)InterlockedExchange(&ff_paused, 0);
 }
 
+int
+t150_effect_any_playing(const struct t150_device *dev)
+{
+	size_t i;
+	int r = 0;
+
+	EnterCriticalSection(&registry);
+	for (i = 0; i < T150_SLOT_MAX; i++)
+		if (live[i] != NULL && live[i]->dev == dev &&
+		    (still_playing(live[i]) || live[i]->start_owed))
+			r = 1;
+	LeaveCriticalSection(&registry);
+
+	return r;
+}
+
 /*
  * Stop everything for the game, and with a reset release it as well.
  *

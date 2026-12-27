@@ -184,6 +184,9 @@ HRESULT	t150_effect_create(struct t150_device *dev, REFGUID guid,
 HRESULT	t150_effect_enum(struct t150_device *dev,
 	    LPDIENUMCREATEDEFFECTOBJECTSCALLBACK cb, LPVOID ref);
 
+/* Whether one of the device's effects plays, or is waiting to be started. */
+int	t150_effect_any_playing(const struct t150_device *dev);
+
 /*
  * Stop every effect this process holds, and with a reset release them all as
  * well, which only the device knows of. See upload().

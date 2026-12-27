@@ -448,12 +448,16 @@ drives(const struct t150_device *d)
  * The game lets go of the wheel. DirectInput's contract is that unacquiring
  * stops force feedback. The daemon's watchdog would get there eventually, but
  * only after half a second of the wheel still pulling.
+ *
+ * An effect can be started on a wheel that is not acquired, so one that plays
+ * counts as much as the wheel being held.
  */
 static void
 let_go(struct t150_device *d, int was_acquired, int ends_forces)
 {
 	EnterCriticalSection(&held_lock);
-	if ((d->held || was_acquired) && ends_forces)
+	if (ends_forces && (d->held || was_acquired ||
+	    t150_effect_any_playing(d)))
 		t150_effect_stop_all(1);
 	if (taken_from == d)
 		give_back();
