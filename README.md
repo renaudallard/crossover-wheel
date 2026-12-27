@@ -1256,7 +1256,8 @@ cp build/bin/t150-dinput8.dll "$SYS32/dinput8.dll"
 
 With the bottles moved to another folder, `SYS32` is under that one, and
 CrossOver's `wine` has to be told of it: put
-`CX_BOTTLE_PATH="<that folder>"` in front of each of the two commands.
+`CX_BOTTLE_PATH="<that folder>"` in front of each of the two commands, and of
+the one further down that takes the second value out again.
 
 From a release, the proxy is inside the application, at
 `crossover-wheel.app/Contents/Resources/t150-dinput8.dll`, in place of
