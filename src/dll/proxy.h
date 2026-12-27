@@ -129,7 +129,7 @@ struct t150_device {
 	 */
 	LONG			 held;
 	int			 reads_only;
-	LONG			 uses;		/* itself and its effects */
+	LONG			 uses;		/* the game and its effects */
 	DWORD			 gain;		/* last DIPROP_FFGAIN seen */
 	DWORD			 autocenter;	/* last DIPROP_AUTOCENTER seen */
 	/*
@@ -164,6 +164,7 @@ struct t150_device {
 
 HRESULT	t150_device_wrap(IDirectInputDevice8W *inner, int wide,
 	    const GUID *product, void **out);
+void	t150_device_unuse(struct t150_device *d);
 
 /*
  * Take and give back one of the wheel's effect slots. Returns -1 when there

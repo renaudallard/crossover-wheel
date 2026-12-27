@@ -1111,9 +1111,8 @@ eff_Release(IDirectInputEffect *self)
 
 		(void)t150_client_call(T150_OP_EFFECT_DESTROY, &slot, 1);
 		t150_slot_free(e->slot);
-		(void)InterlockedDecrement(&e->dev->uses);
-		/* Balances the reference taken in t150_effect_create. */
-		IDirectInputDevice8_Release((IDirectInputDevice8W *)e->dev);
+		/* Balances the use taken in t150_effect_create. */
+		t150_device_unuse(e->dev);
 		free(e);
 	}
 
@@ -1576,10 +1575,8 @@ t150_effect_create(struct t150_device *dev, REFGUID guid, const DIEFFECT *params
 	e->dev = dev;
 	/*
 	 * An effect outliving its device is legal and would otherwise leave
-	 * this pointing at freed memory, so hold a reference like any other
-	 * COM object would.
+	 * this pointing at freed memory.
 	 */
-	IDirectInputDevice8_AddRef((IDirectInputDevice8W *)dev);
 	(void)InterlockedIncrement(&dev->uses);
 	e->guid = *guid;
 	e->slot = slot;

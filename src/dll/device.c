@@ -392,6 +392,41 @@ dev_AddRef(IDirectInputDevice8W *self)
 	return (ULONG)InterlockedIncrement(&from_iface(self)->refs);
 }
 
+/*
+ * What the game's Release does not free is freed by the last effect. An
+ * effect may outlive its device and still asks it for the gain, but it does
+ * not hold a reference the game can see: a device released before its effects
+ * stayed acquired with its force on, and a game that releases until the count
+ * is zero took the one an effect was counting on.
+ */
+void
+t150_device_unuse(struct t150_device *d)
+{
+	if (InterlockedDecrement(&d->uses) == 0)
+		free(d);
+}
+
+/*
+ * What letting go of the wheel means for its forces. DirectInput's contract is
+ * that unacquiring stops force feedback. The daemon's watchdog would get there
+ * eventually, but only after half a second of the wheel still pulling.
+ *
+ * Only what was acquired, and for more than reading, which is the builtin's
+ * own rule: the reset reaches every effect of the process, and a game that
+ * lets go of a second object it had made to look at the wheel lost the forces
+ * of the first. One that has effects does more than read whatever it said.
+ */
+static void
+let_go(struct t150_device *d, int held)
+{
+	if (!held || (d->reads_only && d->uses == 1))
+		return;
+
+	(void)t150_client_call(T150_OP_RESET, NULL, 0);
+	t150_effect_all_stopped();
+	t150_effect_all_unloaded();
+}
+
 static ULONG WINAPI
 dev_Release(IDirectInputDevice8W *self)
 {
@@ -399,8 +434,12 @@ dev_Release(IDirectInputDevice8W *self)
 	LONG r = InterlockedDecrement(&d->refs);
 
 	if (r == 0) {
-		IDirectInputDevice8_Release(d->inner);
-		free(d);
+		LONG held = InterlockedExchange(&d->held, 0);
+
+		/* Not while the other flavour of it is there: it goes on. */
+		if (IDirectInputDevice8_Release(d->inner) == 0 && d->uses > 1)
+			let_go(d, held);
+		t150_device_unuse(d);
 	}
 
 	return (ULONG)r;
@@ -765,22 +804,10 @@ dev_Unacquire(IDirectInputDevice8W *self)
 	HRESULT hr = IDirectInputDevice8_Unacquire(d->inner);
 
 	/*
-	 * DirectInput's contract is that unacquiring stops force feedback.
-	 * The daemon's watchdog would get there eventually, but only after
-	 * half a second of the wheel still pulling.
-	 *
-	 * Only what was acquired, and for more than reading, which is the
-	 * builtin's own rule: the reset reaches every effect of the process,
-	 * and a game that lets go of a second object it had made to look at
-	 * the wheel lost the forces of the first. One that has effects does
-	 * more than read whatever it said. The builtin is asked too, because
-	 * the other flavour of the same device may be what acquired it.
+	 * The builtin is asked too, because the other flavour of the same
+	 * device may be what acquired it.
 	 */
-	if ((held || hr == DI_OK) && (!d->reads_only || d->uses > 1)) {
-		(void)t150_client_call(T150_OP_RESET, NULL, 0);
-		t150_effect_all_stopped();
-		t150_effect_all_unloaded();
-	}
+	let_go(d, held || hr == DI_OK);
 
 	return hr;
 }

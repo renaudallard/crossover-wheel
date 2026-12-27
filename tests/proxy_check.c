@@ -593,6 +593,36 @@ test_unacquire(void)
 }
 
 /*
+ * A device released before its effects lets go of the wheel then, and the
+ * effects can still be released afterwards. Releasing it in a loop is what
+ * some games do.
+ */
+static void
+test_a_device_released_first(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+
+	(void)IDirectInputDevice8_AddRef(dev);
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	heard("a force on a device held twice", "upload 0, start 0 x1");
+	if (IDirectInputDevice8_Release(dev) != 1)
+		fail("a device counts more than the game's own references");
+	heard("one reference less changes nothing", "");
+	if (IDirectInputDevice8_Release(dev) != 0)
+		fail("a device outlives the game's last reference");
+	if (inner.refs != 0)
+		fail("the builtin's device was not released with it");
+	heard("a device released with a force on stops it", "reset");
+	if (playing(e))
+		fail("a force plays without its device");
+	(void)set_level(e, 6000, 0);
+	(void)IDirectInputEffect_Release(e);
+	heard("its effect is there until it is released",
+	    "upload 0, destroy 0");
+}
+
+/*
  * With the actuators off nothing moves the wheel, whatever is started, and
  * once they are on what is playing by then does.
  */
@@ -787,6 +817,7 @@ main(void)
 	test_repeats();
 	test_a_pause();
 	test_unacquire();
+	test_a_device_released_first();
 	test_the_actuators();
 	test_a_new_daemon();
 	test_solo();
