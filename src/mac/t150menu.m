@@ -1878,9 +1878,15 @@ static const struct {
 	    [line containsString:@"settings read again from"])
 		self.logSaysReloads = YES;
 
+	/*
+	 * And a daemon that starts has nobody on it. The one before may have
+	 * died without a word of its client, and the menu then said for good
+	 * that a program had the wheel, and held back a restart a setting owed.
+	 */
 	if ([line containsString:@"said hello, the wheel"])
 		self.clientConnected = YES;
-	else if ([line containsString:@"client went away"]) {
+	else if ([line containsString:@"client went away"] ||
+	    [line containsString:@"listening on 127.0.0.1"]) {
 		BOOL owed = self.clientConnected && self.restartOwed;
 
 		self.clientConnected = NO;
@@ -1893,7 +1899,8 @@ static const struct {
 	} else if ([line containsString:@"safe state: shutting down"])
 		self.clientConnected = NO;
 
-	if ([line containsString:@"the wheel left the bus"] ||
+	if ([line containsString:@"listening on 127.0.0.1"] ||
+	    [line containsString:@"the wheel left the bus"] ||
 	    [line containsString:@"no wheel yet"] ||
 	    [line containsString:@"cannot open the wheel"] ||
 	    [line containsString:@"safe state: shutting down"]) {
