@@ -161,6 +161,34 @@ EOF
 	    fail "nothing was put back on screen after a slow quit"
 }
 
+# One that does not go is left alone in the end, after ten minutes: 3000 times a
+# "sleep" that takes no time here. The process ends at the 3300th, so that a
+# script that goes on waiting is found swapping it.
+test_it_gives_up_on_one_that_does_not_quit()
+{
+	build_tree
+	sleep 300 &
+	live=$!
+	echo 0 > "$work/naps"
+	cat > "$work/bin/sleep" <<EOF
+#!/bin/sh
+read n < "$work/naps"
+echo \$((n + 1)) > "$work/naps"
+[ "\$n" -lt 3300 ] || kill $live 2>/dev/null || :
+EOF
+	chmod +x "$work/bin/sleep"
+
+	run_update "$work/staged/crossover-wheel.app" \
+	    "$work/apps/crossover-wheel.app" "$live" &&
+	    fail "an application that never quit was swapped"
+	kill "$live" 2>/dev/null
+
+	bundle_is "$work/apps/crossover-wheel.app" old ||
+	    fail "an application that never quit was touched"
+	[ "$(cat "$work/naps")" -ge 3000 ] ||
+	    fail "an application was given up on before ten minutes"
+}
+
 # The application on another volume, and no room there for the new one. What was
 # copied has to go, and must never be what is put back on screen.
 test_half_a_copy_changes_nothing()
@@ -474,6 +502,7 @@ test_it_waits_for_the_process_to_go()
 
 test_a_swap_that_works
 test_it_waits_for_one_that_is_slow_to_quit
+test_it_gives_up_on_one_that_does_not_quit
 test_half_a_copy_changes_nothing
 test_a_failed_move_aside_changes_nothing
 test_a_reason_that_cannot_be_written_still_opens_the_application
