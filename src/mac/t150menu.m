@@ -566,9 +566,10 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	[m addItem:[NSMenuItem separatorItem]];
 
 	/*
-	 * The two things the wheel itself keeps, which no game can ask for.
-	 * DirectInput has no property for either, so on Windows they live in
-	 * Thrustmaster's control panel and here they live in this menu.
+	 * The two things the wheel itself keeps, which no game can ask for as
+	 * wanted. DirectInput has no property for the rotation and only turns
+	 * the spring on or off, so on Windows they live in the vendor's
+	 * control panel and here they live in this menu.
 	 */
 	self.rotationItem = [[NSMenuItem alloc] initWithTitle:@"Rotation"
 	    action:NULL keyEquivalent:@""];

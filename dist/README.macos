@@ -138,7 +138,7 @@ By hand:
 The proxy looks for the daemon when the game creates its wheel. If one answers
 then, the game keeps it: a later call that finds the socket gone re-dials, at
 most once a second, so a daemon restarted under a running game is picked up
-within a frame or two and the game gets its force feedback back by itself.
+within about a second and the game gets its force feedback back by itself.
 
 If nothing answers at that moment the game is given the wheel directly and
 nothing in it looks again, so starting the daemon afterwards does not reach

@@ -111,8 +111,9 @@ daemon takes the wheel. Zero releases it and is the default, because a game's
 own forces do the centring and the firmware's spring only fights them.
 .Pp
 A game that sends no force feedback at all wants the opposite, and has no way
-to ask for it: DirectInput has no property for a wheel's centring spring, so
-on Windows it lives in the vendor's control panel. This is where it lives
+to ask for how much: DirectInput turns a wheel's centring spring on or off and
+has no strength for it, so
+on Windows that lives in the vendor's control panel. This is where it lives
 here, and the application offers it in its menu as
 .Em Centring spring .
 .Pp
@@ -862,7 +863,9 @@ device reset, a stop-everything and a pause. It carries which of those it was
 taken on and how long ago, so one arriving while the debt was being raised
 drops it rather than racing it, and a debt no upload has been able to pay for
 two seconds is dropped as well. A debt that outlives the intent behind it is a
-force nobody asked for.
+force nobody asked for. Only a force without an end that the proxy itself was
+starting again, after a pause or for a new daemon, waits for as long as it takes,
+since the game believes that one is on.
 .Pp
 When the stop does land, the slot is left exactly as one the wheel took at once
 would have been. A plain
