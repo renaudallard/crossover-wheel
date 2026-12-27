@@ -39,6 +39,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/hid/IOHIDManager.h>
 
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -180,18 +181,16 @@ struct hid_be {
 	 * between taking a packet and admitting to holding it.
 	 */
 	int			 inflight;
+	/* The writer has left its loop and touches nothing here any more. */
+	int			 ended;
 };
 
 /*
- * How long hid_drain waits without the queue getting any shorter.
- *
- * Against a wheel that has stopped taking packets, not against one that is
- * merely slow, which is why any progress buys the whole of it again. A fixed
- * total got that wrong: -g pauses the writer after every packet and its
- * ceiling is 20 ms, so a safe state's own stops can need more than this in
- * gap alone, and every one of them landing still reported a failed drain.
+ * How long hid_drain waits without the queue getting any shorter, and how long
+ * hid_close does, which has nothing after it: see writer_wait.
  */
 #define DRAIN_MS	250u
+#define CLOSE_MS	5000u
 
 static uint64_t
 mono_ms(void)
@@ -1279,6 +1278,10 @@ writer_main(void *arg)
 	}
 	leave_wheel(h);
 
+	pthread_mutex_lock(&h->mtx);
+	h->ended = 1;
+	pthread_mutex_unlock(&h->mtx);
+
 	return NULL;
 }
 
@@ -1317,6 +1320,49 @@ hid_idle(void *priv)
 }
 
 /*
+ * Wait for the writer to have nothing left, or at the end to have ended, and
+ * give up once it has got nowhere for limit_ms.
+ *
+ * That is against a wheel that has stopped taking packets, not against one
+ * that is merely slow, so any progress buys the whole of it again. A fixed
+ * wall clock got that wrong: -g pauses the writer after every packet, and at
+ * its ceiling of 20 ms a safe state's own stops need more than DRAIN_MS of gap
+ * alone, so every one of them landed and the drain reported failure anyway.
+ * The session then held every slot owed and stayed armed, and did the same
+ * thing again on the next watchdog, for ever.
+ *
+ * Only whether it emptied. Whether anything in it was refused is the backend's
+ * lost count, which the caller reads for itself: answering both here meant
+ * consuming something to answer the second, and whatever this consumed was
+ * taken from hid_write.
+ */
+static int
+writer_wait(struct hid_be *h, int to_end, unsigned int limit_ms)
+{
+	unsigned int left, last = UINT_MAX;
+	uint64_t deadline = 0;
+	int done;
+
+	pthread_cond_signal(&h->cv);
+
+	for (;;) {
+		pthread_mutex_lock(&h->mtx);
+		left = t150_wq_depth(&h->q);
+		done = to_end ? h->ended : left == 0 && !h->inflight;
+		pthread_mutex_unlock(&h->mtx);
+		if (done)
+			return 0;
+		if (left < last) {
+			last = left;
+			deadline = mono_ms() + limit_ms;
+		}
+		if (mono_ms() >= deadline)
+			return -1;
+		nap_ms(1);
+	}
+}
+
+/*
  * Wait for the wheel to have been told everything, and say whether it took it.
  *
  * See the drain hook in t150d.h for why this exists. In short: with a writer
@@ -1328,54 +1374,8 @@ static int
 hid_drain(void *priv)
 {
 	struct hid_be *h = priv;
-	unsigned int left, last;
-	uint64_t deadline;
-	int done = 0;
 
-	if (!h->threaded)
-		return 0;
-
-	pthread_cond_signal(&h->cv);
-
-	pthread_mutex_lock(&h->mtx);
-	last = t150_wq_depth(&h->q);
-	pthread_mutex_unlock(&h->mtx);
-	deadline = mono_ms() + DRAIN_MS;
-
-	for (;;) {
-		pthread_mutex_lock(&h->mtx);
-		left = t150_wq_depth(&h->q);
-		done = left == 0 && !h->inflight;
-		pthread_mutex_unlock(&h->mtx);
-		if (done)
-			break;
-		/*
-		 * The budget is against a wheel that has stopped taking
-		 * packets, not against one that is merely slow, so any
-		 * progress buys the whole of it again. A fixed wall clock got
-		 * that wrong: -g pauses the writer after every packet, and at
-		 * its ceiling of 20 ms a safe state's own stops need more than
-		 * DRAIN_MS of gap alone, so every one of them landed and the
-		 * drain reported failure anyway. The session then held every
-		 * slot owed and stayed armed, and did the same thing again on
-		 * the next watchdog, for ever.
-		 */
-		if (left < last) {
-			last = left;
-			deadline = mono_ms() + DRAIN_MS;
-		}
-		if (mono_ms() >= deadline)
-			break;
-		nap_ms(1);
-	}
-
-	/*
-	 * Only whether it emptied. Whether anything in it was refused is the
-	 * backend's lost count, which the caller reads for itself: answering
-	 * both here meant consuming something to answer the second, and
-	 * whatever this consumed was taken from hid_write.
-	 */
-	return done ? 0 : -1;
+	return h->threaded ? writer_wait(h, 0, DRAIN_MS) : 0;
 }
 
 /* Queue it, and never block the caller. */
@@ -1627,7 +1627,18 @@ hid_close(void *priv)
 		pthread_mutex_lock(&h->mtx);
 		h->stop = 1;
 		pthread_mutex_unlock(&h->mtx);
-		pthread_cond_signal(&h->cv);
+		/*
+		 * Not for ever, since whoever asked the daemon to end may be
+		 * waiting for it. The writer still uses all of this then, so
+		 * it is left for the end of the process, which ends the
+		 * writer and the write it is in as well.
+		 */
+		if (writer_wait(h, 1, CLOSE_MS) != 0) {
+			if (h->verbose)
+				daemon_log("the wheel takes nothing any more, "
+				    "leaving it as it is\n");
+			return;
+		}
 		(void)pthread_join(h->thread, NULL);
 		/*
 		 * Merged packets are the queue working: the daemon builds

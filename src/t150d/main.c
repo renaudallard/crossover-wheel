@@ -891,7 +891,11 @@ main(int argc, char *argv[])
 {
 	char endpoint[PATH_MAX], token[T150_TOKEN_LEN + 1];
 	struct stat epstat;
-	struct t150_backend be;
+	/*
+	 * Static, since a writer the wheel holds up can outlast main. It is
+	 * zeroed too, so a hook a backend does not set is NULL.
+	 */
+	static struct t150_backend be;
 	struct t150_session sess, psess, fresh;
 	struct pollfd pfd[4];
 	const char *epopt = NULL, *home, *settings = NULL, *bad;
@@ -1062,12 +1066,6 @@ main(int argc, char *argv[])
 			    endpoint);
 		errx(1, "cannot take the lock beside %s", endpoint);
 	}
-
-	/*
-	 * Zeroed before either backend fills it in, so an optional hook a
-	 * backend does not set is NULL rather than whatever was on the stack.
-	 */
-	memset(&be, 0, sizeof(be));
 
 	if (make_token(token, sizeof(token)) != 0)
 		err(1, "cannot generate a token");

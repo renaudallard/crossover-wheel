@@ -839,7 +839,10 @@ been seen to take owes it again, at most every 100 milliseconds.
 A daemon that is stopping tries once more before it lets the wheel go, since
 nothing comes after that. If the wheel answered as one that has gone and is on
 the bus all the same, it is opened once more for that, which stops everything on
-it.
+it. With
+.Fl w
+it waits for the writer to finish, and quits without it once the wheel has taken
+nothing for five seconds, which leaves on the wheel whatever it was playing.
 The debt also survives everything that replaces what the daemon knows about a
 slot without changing what the wheel is rendering: the game uploading a new
 effect to that slot, a second client displacing the first, and a client simply
