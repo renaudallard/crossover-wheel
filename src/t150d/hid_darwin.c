@@ -144,6 +144,9 @@ struct hid_be {
 	/* And why the wheel could not be opened, which is tried every scan. */
 	IOReturn	 open_failed;
 
+	/* How long an acquire may try its writes again: see ACQ_RETRY_MS. */
+	unsigned int	 retry_ms;
+
 	/* The wheel took the acquire and not the open of its input. */
 	int		 input_owed;
 
@@ -381,9 +384,13 @@ struct acq_writes {
  * later: a stop the scrub lost left a force of a daemon before this one
  * playing, and an open that was lost left the pedals reading the wrong way.
  * ACQ_RETRY_MS bounds it for the whole acquire and not for each write, so that
- * a wheel that refuses everything holds nobody up for long.
+ * a wheel that refuses everything holds nobody up for long. Without a writer a
+ * client is waiting for its answer meanwhile, and the proxy hangs up after
+ * T150_WATCHDOG_MS / 2, so there it is half of that, the pauses of the acquire
+ * itself coming on top.
  */
 #define ACQ_RETRY_MS	200
+#define ACQ_RETRY_SERVING_MS	100
 #define ACQ_RETRY_GAP	10
 
 static IOReturn
@@ -395,7 +402,7 @@ acq_write(struct hid_be *h, struct acq_writes *aw, const uint8_t *buf,
 	while ((r = raw_write(h, buf, len)) != kIOReturnSuccess &&
 	    !means_removed(r)) {
 		if (aw->until == 0)
-			aw->until = mono_ms() + ACQ_RETRY_MS;
+			aw->until = mono_ms() + h->retry_ms;
 		if (mono_ms() >= aw->until)
 			break;
 		nap_ms(ACQ_RETRY_GAP);
@@ -1592,6 +1599,7 @@ t150_backend_hid(struct t150_backend *be,
 	for (i = 0; i < WHEELS_MAX; i++)
 		h->last_boot[i] = -1;
 	h->gap_ms = gap_ms;
+	h->retry_ms = ACQ_RETRY_MS;
 	be->autocenter = autocenter;
 	h->verbose = verbose;
 	/* Wired before the first acquire, which bumps the epoch itself. */
@@ -1651,6 +1659,8 @@ t150_backend_hid(struct t150_backend *be,
 			return -1;
 		}
 		h->threaded = 1;
+	} else {
+		h->retry_ms = ACQ_RETRY_SERVING_MS;
 	}
 
 	be->name = threaded ? "macOS HID, threaded" : "macOS HID";
