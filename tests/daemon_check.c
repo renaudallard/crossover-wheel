@@ -6211,7 +6211,9 @@ test_g923_refused_rev_lights(void)
 static void
 test_g923_owed_dark_strip(void)
 {
+	uint8_t start[2] = { 0, 1 };
 	struct t150_session fresh;
+	struct t150_effect ef;
 
 	g_reset();
 	g_hello(0);
@@ -6231,6 +6233,27 @@ test_g923_owed_dark_strip(void)
 	    "write 7: f8 12 00 00 00 00 00\n");
 	(void)t150_session_tick(&gsess, 2 + 3 * T150_LEDS_RETRY_MS);
 	expect_log("and only once", "");
+
+	/*
+	 * The watchdog's off, refused after it was queued, while the client
+	 * that lit the strip stays connected and silent.
+	 */
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	g_upload(&ef, 1);
+	g_frame(T150_OP_EFFECT_START, start, 2, 1, T150_OP_OK, T150_ERR_NONE);
+	revs_on(&gsess, 8000, 7000, 8000, 1);
+	drain_log();
+	(void)t150_session_tick(&gsess, 1 + T150_WATCHDOG_MS);
+	if (!log_contains("write 7: f8 12 00 00 00 00 00\n"))
+		fail("the watchdog did not turn the strip off");
+	atomic_fetch_add(&gbe.leds_lost, 1);
+	(void)t150_session_tick(&gsess, 600);
+	drain_log();
+	(void)t150_session_tick(&gsess, 600 + T150_LEDS_RETRY_MS);
+	expect_log("a watchdog's off the writer refused is written again",
+	    "write 7: f8 12 00 00 00 00 00\n");
 
 	/* Refused again, then a client arrives before the tick sees it. */
 	g_reset();

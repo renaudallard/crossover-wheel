@@ -2813,7 +2813,9 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	 * strip shows is no longer known, and nothing else is touched. A
 	 * client that has lit the strip itself puts it right with its revs,
 	 * which an off owed and written on its behalf does not count as. Any
-	 * other session owes an off: with no client the off may be what was
+	 * other session owes an off, and so does that one when dark is the
+	 * last it was told: that may be the watchdog's, and a client gone
+	 * quiet sends no revs: with no client the off may be what was
 	 * lost, and a client that has lit nothing may be seeing the refusal
 	 * of the off the session before it sent on the way out, which lands
 	 * after the handover that would have carried it.
@@ -2822,7 +2824,7 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 		s->leds_lost = atomic_load(&s->be->leds_lost);
 		s->leds_known = 0;
 		s->leds_retry_ms = now_ms + T150_LEDS_RETRY_MS;
-		if (!(s->hello && s->leds_lit_here)) {
+		if (!(s->hello && s->leds_lit_here) || s->leds_lit == 0) {
 			s->leds_used = 1;
 			s->leds_off_owed = 1;
 		}
