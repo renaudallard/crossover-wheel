@@ -73,7 +73,8 @@ now_ms(void)
  * and renamed, so anything readable here is complete.
  */
 static int
-read_endpoint(unsigned short *port, char *token, size_t tokenlen)
+read_endpoint(const char *path, unsigned short *port, char *token,
+    size_t tokenlen)
 {
 	uint64_t deadline = now_ms() + STARTUP_MS;
 
@@ -83,7 +84,7 @@ read_endpoint(unsigned short *port, char *token, size_t tokenlen)
 		unsigned long p;
 		FILE *fp;
 
-		if ((fp = fopen(endpoint, "r")) != NULL) {
+		if ((fp = fopen(path, "r")) != NULL) {
 			int ok = 0;
 
 			/*
@@ -392,41 +393,304 @@ endpoint_lines(const char *path, char *third, size_t thirdlen)
 	return -1;
 }
 
+/* What a daemon of a test's own needs, beside the one main() starts. */
+struct own {
+	char	 path[64];		/* its endpoint */
+	char	 lock[80];
+	char	 settings[80];		/* for its -c */
+	pid_t	 pid;
+	int	 out;			/* what it prints */
+};
+
+static void
+own_paths(struct own *d, const char *name)
+{
+	(void)snprintf(d->path, sizeof(d->path), ENDPOINT_DIR
+	    "/socket_check.%ld.%s", (long)getpid(), name);
+	(void)snprintf(d->lock, sizeof(d->lock), "%s.lock", d->path);
+	(void)snprintf(d->settings, sizeof(d->settings), "%s.settings",
+	    d->path);
+	(void)unlink(d->path);
+}
+
+/* Starts it with its output on out, and empties the log for it. */
+static int
+own_exec(struct own *d, int out)
+{
+	loghave = 0;
+	logbuf[0] = '\0';
+	if ((d->pid = fork()) == -1) {
+		fail("cannot fork a daemon");
+		return -1;
+	}
+	if (d->pid == 0) {
+		(void)dup2(out, STDOUT_FILENO);
+		(void)dup2(out, STDERR_FILENO);
+		execl(DAEMON, "crossover-wheeld", "-n", "-c", d->settings,
+		    "-e", d->path, (char *)NULL);
+		_exit(127);
+	}
+
+	return 0;
+}
+
+static int
+own_start(struct own *d)
+{
+	int p[2], r;
+
+	if (pipe(p) == -1) {
+		fail("cannot make a pipe for a daemon");
+		return -1;
+	}
+	(void)fcntl(p[0], F_SETFD, FD_CLOEXEC);
+	r = own_exec(d, p[1]);
+	(void)close(p[1]);
+	if (r != 0)
+		(void)close(p[0]);
+	d->out = p[0];
+
+	return r;
+}
+
+static void
+own_stop(struct own *d)
+{
+	int status;
+
+	(void)kill(d->pid, SIGTERM);
+	(void)waitpid(d->pid, &status, 0);
+	(void)close(d->out);
+	(void)unlink(d->path);
+	(void)unlink(d->lock);
+	(void)unlink(d->settings);
+	loghave = 0;
+	logbuf[0] = '\0';
+}
+
+static void
+settings_are(const struct own *d, const char *text)
+{
+	FILE *fp = fopen(d->settings, "w");
+
+	if (fp == NULL || fputs(text, fp) == EOF || fclose(fp) != 0)
+		fail("cannot write a settings file");
+}
+
+/* A client of its own that has said hello, or -1. */
+static int
+own_client(const struct own *d)
+{
+	char token[T150_TOKEN_LEN + 1];
+	unsigned short port;
+	int fd;
+
+	if (read_endpoint(d->path, &port, token, sizeof(token)) != 0 ||
+	    (fd = connect_to(port)) == -1) {
+		fail("cannot connect to a daemon of its own");
+		return -1;
+	}
+	(void)send_frame(fd, T150_OP_HELLO, (const uint8_t *)token,
+	    T150_TOKEN_LEN);
+	expect_ok(fd, "a daemon of its own did not take the token");
+
+	return fd;
+}
+
 static void
 test_reload_line(void)
 {
-	char path[64], settings[80], lock[80], third[80];
-	pid_t pid;
-	int n, status;
+	struct own d;
+	char third[80];
+	int n;
 
-	(void)snprintf(path, sizeof(path), ENDPOINT_DIR
-	    "/socket_check.%ld.c.endpoint", (long)getpid());
-	(void)snprintf(settings, sizeof(settings), "%s.settings", path);
-	(void)snprintf(lock, sizeof(lock), "%s.lock", path);
-	(void)unlink(path);
-
-	if ((pid = fork()) == -1) {
-		fail("cannot fork a daemon with -c");
+	own_paths(&d, "c");
+	if (own_start(&d) != 0)
 		return;
-	}
-	if (pid == 0) {
-		int devnull = open("/dev/null", O_WRONLY);
-
-		if (devnull != -1) {
-			(void)dup2(devnull, STDOUT_FILENO);
-			(void)dup2(devnull, STDERR_FILENO);
-		}
-		execl(DAEMON, "crossover-wheeld", "-n", "-c", settings,
-		    "-e", path, (char *)NULL);
-		_exit(127);
-	}
-	n = endpoint_lines(path, third, sizeof(third));
+	n = endpoint_lines(d.path, third, sizeof(third));
 	if (n != 3 || strcmp(third, "reload") != 0)
 		fail("a daemon with -c did not say it reloads in its endpoint");
-	(void)kill(pid, SIGTERM);
-	(void)waitpid(pid, &status, 0);
-	(void)unlink(path);
-	(void)unlink(lock);
+	own_stop(&d);
+}
+
+/* The settings file is read again on every SIGUSR1, not only on the first. */
+static void
+test_a_reload(void)
+{
+	static const struct {
+		const char *text, *packet;
+	} steps[] = {
+		{ "-s 5000\n", "write 2: 43 40\n" },
+		{ "-s 2500\n", "write 2: 43 20\n" },
+		{ "", "write 2: 43 80\n" }
+	};
+	struct own d;
+	size_t i, mark;
+	int fd;
+
+	own_paths(&d, "r");
+	settings_are(&d, "-s 10000\n");
+	if (own_start(&d) != 0)
+		return;
+	if ((fd = own_client(&d)) != -1) {
+		for (i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+			drain(d.out);
+			mark = loghave;
+			settings_are(&d, steps[i].text);
+			(void)kill(d.pid, SIGUSR1);
+			(void)send_frame(fd, T150_OP_KEEPALIVE, NULL, 0);
+			expect_ok(fd, "a daemon that reloads went away");
+			if (wait_for_after(d.out, steps[i].packet, mark) != 0)
+				fail("a reload did not reach the wheel");
+		}
+		(void)close(fd);
+	}
+	own_stop(&d);
+}
+
+/*
+ * One daemon to an endpoint, whose file nobody else can read, whatever the
+ * umask, and which goes with the daemon.
+ */
+static void
+test_the_endpoint_file(void)
+{
+	struct own d, second;
+	struct stat before, after;
+	mode_t was = umask(0);
+	int status = 0, r;
+
+	own_paths(&d, "e");
+	r = own_start(&d);
+	(void)umask(was);
+	if (r != 0)
+		return;
+	if (endpoint_lines(d.path, second.path, sizeof(second.path)) == -1 ||
+	    stat(d.path, &before) != 0)
+		fail("a daemon did not publish its endpoint");
+	else if ((before.st_mode & 0777) != 0600)
+		fail("others can read the endpoint file");
+
+	second = d;
+	if (own_start(&second) == 0) {
+		if (wait_for_after(second.out, "another crossover-wheeld "
+		    "already has", 0) != 0) {
+			fail("a second daemon took the endpoint of a first");
+			(void)kill(second.pid, SIGKILL);
+		}
+		(void)waitpid(second.pid, &status, 0);
+		(void)close(second.out);
+		if (!WIFEXITED(status) || WEXITSTATUS(status) != 1)
+			fail("a second daemon did not say it failed");
+	}
+	if (stat(d.path, &after) != 0 || after.st_ino != before.st_ino)
+		fail("a second daemon touched the endpoint of a first");
+
+	(void)kill(d.pid, SIGTERM);
+	(void)waitpid(d.pid, &status, 0);
+	if (stat(d.path, &after) == 0)
+		fail("the endpoint file was left behind");
+	own_stop(&d);
+}
+
+/* A second connection that never says hello is let go of after a while. */
+static void
+test_a_silent_second_client(void)
+{
+	struct own d;
+	char token[T150_TOKEN_LEN + 1], c;
+	unsigned short port;
+	struct pollfd pfd;
+	int fd, quiet = -1;
+
+	own_paths(&d, "q");
+	if (own_start(&d) != 0)
+		return;
+	if ((fd = own_client(&d)) != -1 && read_endpoint(d.path, &port, token,
+	    sizeof(token)) == 0 && (quiet = connect_to(port)) != -1) {
+		pfd.fd = quiet;
+		pfd.events = POLLIN;
+		if (poll(&pfd, 1, OUTPUT_MS) != 1 || read(quiet, &c, 1) != 0)
+			fail("a silent second client was kept");
+		(void)close(quiet);
+		(void)send_frame(fd, T150_OP_KEEPALIVE, NULL, 0);
+		expect_ok(fd, "and the first one went with it");
+	}
+	if (fd != -1)
+		(void)close(fd);
+	own_stop(&d);
+}
+
+/*
+ * A stop the wheel refused is still owed when another client comes, after the
+ * one that left it or in place of it. The wheel here is the daemon's output,
+ * and it refuses while nobody has the other end of the fifo open.
+ */
+static void
+test_a_stop_still_owed(int displaced)
+{
+	struct timespec nap = { 0, 300 * 1000 * 1000 };
+	uint8_t buf[T150_PROTO_EFFECT_LEN];
+	struct t150_effect ef;
+	struct own d;
+	char fifo[96];
+	int fd, w, next = -1;
+
+	own_paths(&d, displaced ? "o" : "p");
+	(void)snprintf(fifo, sizeof(fifo), "%s.fifo", d.path);
+	(void)unlink(fifo);
+	if (mkfifo(fifo, 0600) == -1 ||
+	    (d.out = open(fifo, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) == -1 ||
+	    (w = open(fifo, O_WRONLY)) == -1) {
+		fail("cannot make a fifo");
+		return;
+	}
+	if (own_exec(&d, w) != 0)
+		return;
+	(void)close(w);
+
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_CONSTANT;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.gain = T150_DI_MAX;
+	ef.u.constant.magnitude = 10000;
+	if ((fd = own_client(&d)) != -1) {
+		(void)send_frame(fd, T150_OP_EFFECT_UPLOAD, buf,
+		    t150_proto_pack_effect(buf, sizeof(buf), &ef));
+		expect_ok(fd, "a daemon with a fifo refused an upload");
+		buf[0] = 0;
+		buf[1] = 1;
+		(void)send_frame(fd, T150_OP_EFFECT_START, buf, 2);
+		expect_ok(fd, "a daemon with a fifo refused a start");
+		if (wait_for(d.out, "write 4: 41 00 41 01\n") != 0)
+			fail("the force did not start");
+		drain(d.out);
+
+		(void)close(d.out);
+		if (displaced) {
+			/* It gives way once it has been quiet for a while. */
+			nap.tv_sec = T150_IN_USE_MS / 1000;
+			(void)nanosleep(&nap, NULL);
+			next = own_client(&d);
+		}
+		(void)close(fd);
+		if (!displaced) {
+			nap.tv_sec = 0;
+			(void)nanosleep(&nap, NULL);
+			next = own_client(&d);
+		}
+		d.out = open(fifo, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		loghave = 0;
+		logbuf[0] = '\0';
+		if (wait_for(d.out, "write 4: 41 00 00 01\n") != 0)
+			fail(displaced ? "a stop was forgotten when a client "
+			    "took the place of another" : "a stop was "
+			    "forgotten when the next client came");
+		if (next != -1)
+			(void)close(next);
+	}
+	own_stop(&d);
+	(void)unlink(fifo);
 }
 
 /*
@@ -437,40 +701,25 @@ test_reload_line(void)
 static void
 test_settings_that_cannot_be_read(void)
 {
-	char path[64], lock[80];
-	int p[2], status;
-	pid_t pid;
+	struct own d;
 
-	(void)snprintf(path, sizeof(path), ENDPOINT_DIR
-	    "/socket_check.%ld.u.endpoint", (long)getpid());
-	(void)snprintf(lock, sizeof(lock), "%s.lock", path);
-	if (pipe(p) == -1 || (pid = fork()) == -1) {
-		fail("cannot start a daemon with a folder for -c");
+	own_paths(&d, "u");
+	if (mkdir(d.settings, 0700) == -1) {
+		fail("cannot make a folder for -c");
 		return;
 	}
-	if (pid == 0) {
-		(void)dup2(p[1], STDOUT_FILENO);
-		(void)dup2(p[1], STDERR_FILENO);
-		(void)close(p[0]);
-		execl(DAEMON, "crossover-wheeld", "-n", "-c", ENDPOINT_DIR,
-		    "-e", path, (char *)NULL);
-		_exit(127);
+	if (own_start(&d) == 0) {
+		if (wait_for(d.out, "Is a directory, using the command "
+		    "line") != 0 || wait_for(d.out, "read again on "
+		    "SIGUSR1") != 0)
+			fail("a settings file that cannot be read was not "
+			    "said to be");
+		(void)kill(d.pid, SIGUSR1);
+		if (wait_for(d.out, "Is a directory, the settings stay") != 0)
+			fail("nor at a reload");
+		(void)rmdir(d.settings);
+		own_stop(&d);
 	}
-	(void)close(p[1]);
-	loghave = 0;
-	if (wait_for_after(p[0], "Is a directory, using the command line",
-	    0) != 0 || wait_for_after(p[0], "read again on SIGUSR1", 0) != 0)
-		fail("a settings file that cannot be read was not said to be");
-	(void)kill(pid, SIGUSR1);
-	if (wait_for_after(p[0], "Is a directory, the settings stay", 0) != 0)
-		fail("nor at a reload");
-	(void)kill(pid, SIGTERM);
-	(void)waitpid(pid, &status, 0);
-	(void)close(p[0]);
-	(void)unlink(path);
-	(void)unlink(lock);
-	loghave = 0;
-	logbuf[0] = '\0';
 }
 
 int
@@ -515,7 +764,7 @@ main(void)
 	}
 	(void)close(pipefd[1]);
 
-	if (read_endpoint(&port, token, sizeof(token)) != 0) {
+	if (read_endpoint(endpoint, &port, token, sizeof(token)) != 0) {
 		fail("the daemon did not publish an endpoint");
 		goto out;
 	}
@@ -531,6 +780,11 @@ main(void)
 	}
 	test_reload_line();
 	test_settings_that_cannot_be_read();
+	test_a_reload();
+	test_the_endpoint_file();
+	test_a_silent_second_client();
+	test_a_stop_still_owed(0);
+	test_a_stop_still_owed(1);
 	/*
 	 * The version gate, before anything else takes the client slot.
 	 *
