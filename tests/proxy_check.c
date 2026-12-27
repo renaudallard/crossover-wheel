@@ -757,6 +757,52 @@ test_a_wheel_taken(void)
 }
 
 /*
+ * The hold is the lost wheel's own. Another object that lost it too, and only
+ * looks at it, does not end the hold by letting go, and the hold does end when
+ * the wheel comes back to an object that only looks at it by then.
+ */
+static void
+test_whose_wheel_was_taken(void)
+{
+	IDirectInputDevice8W *dev = wheel(), *other;
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+	int release;
+
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	heard("a force", "upload 0, start 0 x1");
+	for (release = 0; release < 2; release++) {
+		other = create(&inner_other);
+		(void)IDirectInputDevice8_SetCooperativeLevel(other, NULL,
+		    DISCL_NONEXCLUSIVE | DISCL_FOREGROUND);
+		(void)IDirectInputDevice8_Acquire(other);
+		taken(dev, 1);
+		inner_other.acquired = 0;
+		(void)IDirectInputDevice8_Poll(other);
+		if (!release)
+			(void)IDirectInputDevice8_Unacquire(other);
+		(void)IDirectInputDevice8_Release(other);
+		(void)IDirectInputDevice8_Poll(dev);
+		heard("a wheel looked at by another object is still",
+		    "stop all");
+		(void)IDirectInputDevice8_Acquire(dev);
+		heard("until the game has it back", "start 0 x1");
+	}
+
+	taken(dev, 1);
+	(void)IDirectInputEffect_Release(e);
+	(void)IDirectInputDevice8_SetCooperativeLevel(dev, NULL,
+	    DISCL_NONEXCLUSIVE | DISCL_BACKGROUND);
+	(void)IDirectInputDevice8_Acquire(dev);
+	e = constant(dev, 6000, INFINITE);
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	heard("a wheel that came back for less plays",
+	    "stop all, destroy 0, upload 0, start 0 x1");
+	(void)IDirectInputEffect_Release(e);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("and it is released", "destroy 0");
+}
+
+/*
  * A device released before its effects lets go of the wheel then, and the
  * effects can still be released afterwards. Releasing it in a loop is what
  * some games do.
@@ -1188,6 +1234,7 @@ main(void)
 	test_a_pause();
 	test_unacquire();
 	test_a_wheel_taken();
+	test_whose_wheel_was_taken();
 	test_a_device_released_first();
 	test_the_actuators();
 	test_a_stop_meanwhile();

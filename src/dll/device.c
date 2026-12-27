@@ -418,6 +418,20 @@ t150_device_unuse(struct t150_device *d)
 static CRITICAL_SECTION held_lock;
 
 /*
+ * The object that lost the wheel while the forces are held back for it. One
+ * that only looks at the wheel loses it at the same moment, and the forces came
+ * back when the game let go of that one.
+ */
+static const struct t150_device *taken_from;
+
+static void
+give_back(void)
+{
+	taken_from = NULL;
+	t150_effect_actuators(T150_OFF_TAKEN, 1);
+}
+
+/*
  * Whether this object is the one the forces depend on. The reset an Unacquire
  * sends reaches every effect of the process, and a game that let go of a
  * second object it had made to look at the wheel lost the forces of the first.
@@ -441,8 +455,8 @@ let_go(struct t150_device *d, int was_acquired, int ends_forces)
 	EnterCriticalSection(&held_lock);
 	if ((d->held || was_acquired) && ends_forces)
 		t150_effect_stop_all(1);
-	if (d->held == TAKEN)
-		t150_effect_actuators(T150_OFF_TAKEN, 1);
+	if (taken_from == d)
+		give_back();
 	d->held = 0;
 	LeaveCriticalSection(&held_lock);
 }
@@ -478,11 +492,12 @@ after_read(struct t150_device *d, HRESULT hr)
 	EnterCriticalSection(&held_lock);
 	if (d->held == from) {
 		d->held = gone ? TAKEN : HELD;
-		if (!gone) {
-			t150_effect_actuators(T150_OFF_TAKEN, 1);
+		if (!gone && (drives(d) || taken_from == d)) {
+			give_back();
 		} else if (hr == DIERR_NOTACQUIRED && drives(d)) {
 			t150_log("the wheel was taken from the game, no force "
 			    "until it is back\n");
+			taken_from = d;
 			t150_effect_actuators(T150_OFF_TAKEN, 0);
 		}
 	}
@@ -856,11 +871,15 @@ dev_Acquire(IDirectInputDevice8W *self)
 	if (FAILED(hr = IDirectInputDevice8_Acquire(d->inner)))
 		return hr;
 
-	/* Whichever flavour of the device it was taken from. */
+	/*
+	 * Whichever flavour of the device it was taken from, and any object
+	 * that was given the wheel just now: the game has it again. One that
+	 * only looks at the wheel and had it all along says nothing.
+	 */
 	EnterCriticalSection(&held_lock);
 	d->held = HELD;
-	if (drives(d))
-		t150_effect_actuators(T150_OFF_TAKEN, 1);
+	if (hr == DI_OK || drives(d) || taken_from == d)
+		give_back();
 	LeaveCriticalSection(&held_lock);
 
 	return hr;
