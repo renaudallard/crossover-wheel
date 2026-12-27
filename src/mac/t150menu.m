@@ -931,11 +931,12 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	 * A daemon of our own arrives through its pipe. One started at login
 	 * has to be read from the file its agent writes, and here is the only
 	 * clock this application has. Once more when it has gone, for what it
-	 * said last. That it came or went is seen here and nowhere else, so
+	 * said last, unless one of our own has its place by now and has said
+	 * otherwise. That it came or went is seen here and nowhere else, so
 	 * the icon went on showing a daemon that had stopped.
 	 */
 	self.wasElsewhere = there;
-	if (there || changed)
+	if (there || (changed && self.daemon == nil))
 		[self readAgentLog];
 
 	if (self.wheel != was || changed)
