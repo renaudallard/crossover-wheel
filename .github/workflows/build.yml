@@ -431,8 +431,8 @@ jobs:
           # Phase five asks whether the upload ARRIVED, which is the proxy's
           # half of this, rather than what the daemon did with it, which is
           # daemon_check's. The wheel has no ramp, so the daemon says it is
-          # sending one as a constant every time it takes one, and that line
-          # appears exactly when an upload does.
+          # sending one as a constant every time it takes one that is not
+          # playing, and this one has just been stopped.
           #
           # Not the level packet, which was the first thing tried and is
           # wrong: an upload puts a ramp back to its start, and if the ramp is

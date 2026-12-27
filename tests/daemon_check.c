@@ -3624,6 +3624,43 @@ damper(struct t150_effect *ef, uint8_t slot)
 
 
 /*
+ * An effect the wheel has no name for is said to be sent as another, and not
+ * again for each of the updates it is given while it plays. For one that is
+ * stopped it is said every time: the ramp check in build.yml counts on that.
+ */
+static void
+test_a_downgrade_is_logged_once(void)
+{
+	char said[1024];
+	uint8_t start[2] = { 1, 1 }, stop[1] = { 1 };
+	struct t150_effect ef;
+	uint64_t now;
+
+	reset_session();
+	hello(0);
+	if (capture_start() != 0)
+		return;
+	damper(&ef, 1);
+	ef.kind = T150_EFFECT_FRICTION;
+	for (now = 0; now < 100; now += 10) {
+		ef.u.condition.pos_coeff -= 100;
+		upload_at(&ef, now);
+		if (now == 0)
+			frame(T150_OP_EFFECT_START, start, 2, now, T150_OP_OK,
+			    T150_ERR_NONE);
+	}
+	ef.kind = T150_EFFECT_INERTIA;
+	upload_at(&ef, now);
+	frame(T150_OP_EFFECT_STOP, stop, 1, now, T150_OP_OK, T150_ERR_NONE);
+	upload_at(&ef, now);
+	capture_end(said, sizeof(said));
+	if (count_substr(said, "effect 10 sent as") != 1)
+		fail("friction was not said once to be sent as a damper");
+	if (count_substr(said, "effect 11 sent as") != 2)
+		fail("a stopped effect was not said to be sent as another");
+}
+
+/*
  * The verbose parameter line has to say which condition it is. A spring
  * resists displacement from a centre and a damper resists velocity, so only
  * one of them can produce a vibration anchored to a position, and the tester
@@ -6723,6 +6760,7 @@ main(void)
 	test_a_start_after_a_stop_still_teaches_the_wheel();
 	test_a_refused_start_is_replayed_when_the_wheel_returns();
 	test_a_start_every_frame_does_not_starve_other_slots();
+	test_a_downgrade_is_logged_once();
 	test_the_parameter_log_names_the_condition();
 	test_start_and_stop_are_logged_once_per_transition();
 	test_the_watchdog_says_how_long_and_what_it_took();

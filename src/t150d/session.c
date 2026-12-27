@@ -1347,10 +1347,13 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	/*
 	 * Downgrade rather than refuse. A game that gets DIERR_UNSUPPORTED
 	 * back from CreateEffect may turn force feedback off altogether, so
-	 * an approximation beats an honest no.
+	 * an approximation beats an honest no. Not said again for the
+	 * updates of one that plays, or friction alone pushed all the rest out
+	 * of the log.
 	 */
 	ef.kind = t150_effect_downgrade(want);
-	if (s->verbose && ef.kind != want)
+	if (s->verbose && ef.kind != want &&
+	    !(sl->playing && sl->source_kind == want))
 		daemon_log("slot %u: effect %u sent as %u\n",
 		    ef.slot, want, ef.kind);
 
