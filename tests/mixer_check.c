@@ -795,6 +795,80 @@ test_condition_slots(void)
 	}
 
 	/*
+	 * A condition that renders nothing takes no slot, whichever way it
+	 * lost its strength, so a spring started after three of them plays.
+	 */
+	{
+		struct t150_effect c[4];
+		struct t150_mix_effect f[4];
+		size_t k;
+
+		for (k = 0; k < 4; k++) {
+			c[k] = condition(T150_EFFECT_DAMPER, (uint8_t)k, 5000,
+			    10000);
+			f[k].ef = &c[k];
+			f[k].started_ms = 0;
+			f[k].iterations = 0;
+		}
+		/* No saturation, no coefficient, and one under a sixteenth. */
+		c[0].u.condition.pos_saturation = 0;
+		c[0].u.condition.neg_saturation = 0;
+		c[1].u.condition.pos_coeff = 0;
+		c[1].u.condition.neg_coeff = 0;
+		c[2].u.condition.pos_coeff = 624;
+		c[2].u.condition.neg_coeff = -624;
+		c[3] = condition(T150_EFFECT_SPRING, 3, 10000, 10000);
+		fresh(&m);
+		got = t150_mix_pass(&m, f, 4, T150_DI_MAX, 0, out,
+		    T150_MIX_SLOTS);
+		if (got != 1 || out[0].buf[0] != 0x21 || out[0].buf[1] != 0x0b)
+			fail("conditions that render nothing kept a spring out");
+
+		/* One whose strength goes gives its slot to one that waits. */
+		for (k = 0; k < 3; k++)
+			c[k] = condition(T150_EFFECT_DAMPER, (uint8_t)k, 5000,
+			    10000);
+		fresh(&m);
+		(void)t150_mix_pass(&m, f, 4, T150_DI_MAX, 0, out,
+		    T150_MIX_SLOTS);
+		c[1].u.condition.pos_coeff = 0;
+		c[1].u.condition.neg_coeff = 0;
+		got = t150_mix_pass(&m, f, 4, T150_DI_MAX, 2, out,
+		    T150_MIX_SLOTS);
+		if (got != 1 || out[0].buf[0] != 0x43 || !m.pending)
+			fail("a condition with no strength left kept its slot");
+		got = t150_mix_pass(&m, f, 4, T150_DI_MAX, 4, out,
+		    T150_MIX_SLOTS);
+		if (got != 1 || out[0].buf[0] != 0x41 || out[0].buf[1] != 0x0b)
+			fail("the spring did not take the slot it left");
+
+		/* No gain stops them all, and its return loads them again. */
+		if (t150_mix_pass(&m, f, 4, 0, 6, out, T150_MIX_SLOTS) != 3)
+			fail("a gain of 0 did not stop three conditions");
+		if (t150_mix_pass(&m, f, 4, T150_DI_MAX, 8, out,
+		    T150_MIX_SLOTS) != 3 || (out[0].buf[0] & 0x0f) != 0x01)
+			fail("the conditions did not come back with the gain");
+
+		/*
+		 * And the same three, not one that had been waiting: the one
+		 * without a place is now the first there is.
+		 */
+		for (k = 0; k < 4; k++)
+			c[k] = condition(T150_EFFECT_DAMPER, (uint8_t)k, 5000,
+			    10000);
+		c[3].kind = T150_EFFECT_SPRING;
+		fresh(&m);
+		(void)t150_mix_pass(&m, f + 1, 3, T150_DI_MAX, 0, out,
+		    T150_MIX_SLOTS);
+		(void)t150_mix_pass(&m, f, 4, 0, 2, out, T150_MIX_SLOTS);
+		(void)t150_mix_pass(&m, f, 4, 0, 4, out, T150_MIX_SLOTS);
+		got = t150_mix_pass(&m, f, 4, T150_DI_MAX, 6, out,
+		    T150_MIX_SLOTS);
+		if (got != 3 || out[2].buf[1] != 0x0b)
+			fail("a gain of 0 gave a place to another condition");
+	}
+
+	/*
 	 * The highest slot number is an owner like any other, not none: a
 	 * condition in slot 255 keeps its wire slot, so a second condition
 	 * does not take it.

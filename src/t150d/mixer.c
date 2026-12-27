@@ -447,6 +447,29 @@ damper(uint8_t cmd[T150_MIX_CMD_LEN], const struct t150_condition *c,
 		cmd[6] = 2;
 }
 
+/*
+ * Whether an effect needs one of the three condition slots: a condition that
+ * runs and that the wheel would render something for. One with no strength of
+ * its own would hold a slot for nothing, and three of them left a spring of
+ * full strength with nowhere to go. The device gain is not asked, since a game
+ * that takes it to nothing and back would find another three playing.
+ */
+static int
+wants_slot(const struct t150_mix_effect *fx, uint64_t now_ms)
+{
+	const struct t150_effect *ef = fx->ef;
+	const struct t150_condition *c;
+
+	if (ef == NULL || !is_condition(ef->kind) ||
+	    !t150_mix_running(fx, now_ms))
+		return 0;
+	c = &ef->u.condition;
+
+	return clip(c, T150_DI_MAX) != 0 &&
+	    (sixteenths(c->neg_coeff, T150_DI_MAX) != 0 ||
+	    sixteenths(c->pos_coeff, T150_DI_MAX) != 0);
+}
+
 /* The constant force byte for a level in DirectInput units. */
 static uint8_t
 force_byte(int32_t level)
@@ -557,19 +580,16 @@ t150_mix_pass(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
 	}
 
 	/*
-	 * A condition slot whose effect no longer runs is let go, and stays
-	 * empty for this pass so its stop goes out before anything else is
-	 * loaded into it.
+	 * A condition slot whose effect no longer needs it is let go, and
+	 * stays empty for this pass so its stop goes out before anything else
+	 * is loaded into it.
 	 */
 	for (i = T150_MIX_CONSTANT + 1; i < T150_MIX_SLOTS; i++) {
 		if (m->owner[i] == 0)
 			continue;
 		for (k = 0; k < n; k++) {
-			const struct t150_effect *ef = fx[k].ef;
-
-			if (ef != NULL && is_condition(ef->kind) &&
-			    ef->slot + 1u == m->owner[i] &&
-			    t150_mix_running(&fx[k], now_ms))
+			if (wants_slot(&fx[k], now_ms) &&
+			    fx[k].ef->slot + 1u == m->owner[i])
 				break;
 		}
 		if (k < n) {
@@ -581,16 +601,15 @@ t150_mix_pass(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
 	}
 
 	/*
-	 * A running condition without a slot takes the first one free. With
-	 * all three taken it has nowhere to go, which is the wheel's limit and
-	 * not this file's.
+	 * A condition that needs a slot and has none takes the first one free.
+	 * With all three taken it has nowhere to go, which is the wheel's limit
+	 * and not this file's.
 	 */
 	for (k = 0; k < n; k++) {
 		const struct t150_effect *ef = fx[k].ef;
 		unsigned int held = 0;
 
-		if (ef == NULL || !is_condition(ef->kind) ||
-		    !t150_mix_running(&fx[k], now_ms))
+		if (!wants_slot(&fx[k], now_ms))
 			continue;
 		for (i = T150_MIX_CONSTANT + 1; i < T150_MIX_SLOTS; i++)
 			held |= m->owner[i] == ef->slot + 1u;
@@ -620,7 +639,7 @@ t150_mix_pass(struct t150_mix *m, const struct t150_mix_effect *fx, size_t n,
 			spring(want[i], &ef->u.condition, device_gain);
 		else
 			damper(want[i], &ef->u.condition, device_gain);
-		/* A condition with no strength left is stopped, not loaded. */
+		/* One the device gain leaves nothing of is stopped. */
 		play[i] = want[i][6] != 0;
 	}
 

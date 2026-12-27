@@ -351,7 +351,8 @@ Pedals and Brake applied by the daemon rather than kept by the wheel:
   Thrustmaster's control panel does: constant force, vibrations, spring and
   damper, each from 100% down to off. Friction and inertia go with the
   damper, which is what both wheels render for them. Like Strength, they
-  scale what the game asks for.
+  scale what the game asks for. A G923 or a G29 renders three springs and
+  dampers at a time, and one that is off leaves its place to another.
 - **Pedals**: *Windows layout* puts each pedal on the axis it has on Windows,
   for a game that comes with its own profile for the wheel. *Swapped* and
   *Inverted* act on the accelerator and the brake, for a game that assumes the
