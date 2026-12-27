@@ -852,6 +852,11 @@ test_dry_run_changes_nothing()
 	    fail "-n said that something was done"
 	grep -q '^==> nothing was changed' "$work/out" ||
 	    fail "-n did not say that nothing was changed"
+
+	# Nor does it fail for a wine that is not there.
+	rm "$work/cx/bin/wine"
+	run_install "" -n || fail "-n without a wine exited nonzero"
+	grep -q 'no wine at' "$work/out" || fail "-n hid the missing wine"
 }
 
 test_every_bottle_in_the_list_can_be_chosen

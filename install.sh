@@ -719,7 +719,7 @@ install_proxy()
 	step "the bottle's environment"
 	set_bottle_env "$bdir/cxbottle.conf"
 
-	if [ -n "$unfinished" ]; then
+	if [ -n "$unfinished" ] && [ "$DRYRUN" -eq 0 ]; then
 		warn "The wheel will not work in '$BOTTLE' without what could"
 		warn "not be set. Open the bottle in CrossOver once and run"
 		die "this again, or use the commands above"
