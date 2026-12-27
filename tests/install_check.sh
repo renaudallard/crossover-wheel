@@ -633,6 +633,37 @@ test_a_configuration_is_rewritten_whole_or_not()
 	    fail "half a configuration was left beside it"
 }
 
+# The mode somebody gave the configuration is still there afterwards, and one
+# that cannot be written to is rewritten a second time as well.
+test_a_configuration_keeps_its_mode()
+{
+	conf=$work/bottles/alpha/cxbottle.conf
+	mask=$(umask)
+	umask 022
+	for mode in 600 444 640 664; do
+		build_tree alpha
+		echo old > "$conf.crossover-wheel.bak"
+		chmod 644 "$conf.crossover-wheel.bak"
+		chmod "$mode" "$conf"
+		was=$(ls -l "$conf" | cut -c1-10)
+		for n in first second; do
+			run_install "" --no-binaries --no-app ||
+			    fail "the $n install failed with mode $mode"
+			[ "$(ls -l "$conf" | cut -c1-10)" = "$was" ] ||
+			    fail "the $n install changed mode $mode"
+			[ "$(ls -l "$conf.crossover-wheel.bak" |
+			    cut -c1-10)" = "$was" ] ||
+			    fail "the $n install kept a copy not of mode $mode"
+			grep -q MFI "$conf" ||
+			    fail "the $n install did not write mode $mode"
+			grep -v MFI "$conf" > "$work/less"
+			cp -f "$work/less" "$conf"
+			chmod "$mode" "$conf"
+		done
+	done
+	umask "$mask"
+}
+
 # A cp that fails half way through one file, as on a full disk, and is the real
 # one for every other.
 make_failing_cp()
@@ -671,6 +702,24 @@ test_a_copy_that_fails_changes_nothing()
 		for f in dinput8.dll.new dinput8_orig.dll.new; do
 			[ -e "$s32/$f" ] && fail "$f was left behind"
 		done
+	done
+}
+
+# Nor does the configuration change when the copy of it fails.
+test_a_configuration_that_cannot_be_copied_stays()
+{
+	build_tree alpha
+	conf=$work/bottles/alpha/cxbottle.conf
+	cp "$conf" "$work/was.conf"
+	make_failing_cp cxbottle.conf
+	run_install "" --no-binaries --no-app &&
+	    fail "a configuration that was not copied was reported as done"
+	grep -q "cxbottle.conf, which is unchanged" "$work/out" ||
+	    fail "a configuration that was not copied was not said to be"
+	cmp -s "$conf" "$work/was.conf" ||
+	    fail "a configuration that was not copied was changed"
+	for f in "$conf".*; do
+		[ -e "$f" ] && fail "${f##*/} was left behind"
 	done
 }
 
@@ -957,7 +1006,9 @@ test_a_wine_that_fails_is_said
 test_the_command_to_run_by_hand_works
 test_the_two_dlls_cannot_be_mistaken
 test_a_configuration_is_rewritten_whole_or_not
+test_a_configuration_keeps_its_mode
 test_a_copy_that_fails_changes_nothing
+test_a_configuration_that_cannot_be_copied_stays
 test_a_link_in_the_bottle_is_replaced_not_followed
 test_a_bottle_without_syswow64_is_still_installed_into
 test_the_application_is_installed_when_it_is_there

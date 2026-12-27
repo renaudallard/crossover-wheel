@@ -444,6 +444,18 @@ check_bottle_env()
 	done
 }
 
+# A copy of the bottle's configuration with the mode it has: one that only its
+# owner could read came back readable by everybody. Never into a file that is
+# there, whose own mode would stay, and not with cp -p, which on macOS copies
+# the lock Finder can put on a file as well.
+copy_conf()
+{
+	rm -f "$2"
+	(umask 0; cp "$1" "$2") && return
+	rm -f "$2"
+	return 1
+}
+
 # Every variable of BOTTLE_ENV that is not already 0 goes in
 # [EnvironmentVariables], in one rewrite. Runs last, with check_bottle_env
 # having already ruled out the one value this cannot put right: the writing
@@ -476,7 +488,10 @@ set_bottle_env()
 	# fragment: measured under /bin/sh, an awk that exits non-zero after one
 	# line leaves a nine byte cxbottle.conf and set -e ends the script
 	# without a word about it. rename is what makes it all or nothing.
-	cp "$conf" "$conf.crossover-wheel.bak"
+	copy_conf "$conf" "$conf.crossover-wheel.bak" &&
+	    copy_conf "$conf" "$conf.crossover-wheel.new" &&
+	    chmod u+w "$conf.crossover-wheel.new" ||
+	    die "could not copy $conf, which is unchanged"
 	awk -v vars="$missing" '
 		function add(	n, i, v) {
 			n = split(vars, v, " ")
@@ -499,7 +514,8 @@ set_bottle_env()
 		rm -f "$conf.crossover-wheel.new"
 		die "could not rewrite $conf, which is unchanged"
 	}
-	mv "$conf.crossover-wheel.new" "$conf"
+	[ -w "$conf" ] || chmod u-w "$conf.crossover-wheel.new"
+	mv -f "$conf.crossover-wheel.new" "$conf"
 	for v in $missing; do
 		say "  $v=0 added"
 	done
