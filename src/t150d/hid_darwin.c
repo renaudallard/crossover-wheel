@@ -416,6 +416,47 @@ acq_write(struct hid_be *h, struct acq_writes *aw, const uint8_t *buf,
 }
 
 /*
+ * Leave the wheel at -a, and return what that was.
+ *
+ * Reported rather than sent in silence, for the reason the gain and the range
+ * are: a wheel that vibrates about a point is what A17 says this spring feels
+ * like, the tester now reports one at dead centre and again near 135 degrees,
+ * and nothing anywhere could say whether this packet had reached the wheel,
+ * been refused, or been sent to a wheel that was already going away. That is
+ * three faults with one silence between them.
+ *
+ * On the T150 this is the force, then the flag, which is the order
+ * crossover-wheelctl uses. Said once for the pair, and failed if either was
+ * refused, since a force without its flag is the spring the firmware may
+ * discard.
+ */
+static uint32_t
+acq_autocenter(struct hid_be *h, struct acq_writes *aw)
+{
+	struct t150_wire seq[T150_SEQ_MAX];
+	uint32_t spring = atomic_load(&h->be->autocenter);
+	IOReturn r, first = kIOReturnSuccess;
+	size_t i, n;
+
+	if ((n = h->wheel->autocenter(seq, T150_SEQ_MAX, spring)) == 0)
+		return spring;
+	for (i = 0; i < n; i++) {
+		r = acq_write(h, aw, seq[i].buf, seq[i].len);
+		if (r != kIOReturnSuccess && first == kIOReturnSuccess)
+			first = r;
+		nap_ms(h->gap_ms);
+	}
+	if (h->verbose && first == kIOReturnSuccess)
+		daemon_log("wheel autocentre %s: sent\n",
+		    spring == 0 ? "released" : "set");
+	else if (h->verbose)
+		daemon_log("wheel autocentre %s: the write failed: 0x%08x\n",
+		    spring == 0 ? "released" : "set", (unsigned int)first);
+
+	return spring;
+}
+
+/*
  * What the manager's matching finds, or NULL for nothing. The manager is
  * scheduled on the run loop and pumped until it goes quiet, because a
  * manager that has never run its sources reports no devices.
@@ -878,41 +919,8 @@ acquire(struct hid_be *h)
 	 * so the condition that made the flag decorative is gone. Sending the
 	 * force without it leaves the daemon asking for a spring the firmware
 	 * is entitled to discard.
-	 *
-	 * Reported rather than sent in silence, for the reason the gain and
-	 * the range are: a wheel that vibrates about a point is what A17 says
-	 * this spring feels like, the tester now reports one at dead centre
-	 * and again near 135 degrees, and nothing anywhere could say whether
-	 * this packet had reached the wheel, been refused, or been sent to a
-	 * wheel that was already going away. That is three faults with one
-	 * silence between them.
-	 *
-	 * On the T150 this is the force, then the flag, which is the order
-	 * crossover-wheelctl uses. Said once for the pair, and failed if
-	 * either was refused, since a force without its flag is the spring the
-	 * firmware may discard.
 	 */
-	spring = atomic_load(&h->be->autocenter);
-	if ((nseq = h->wheel->autocenter(seq, T150_SEQ_MAX, spring)) > 0) {
-		IOReturn ar = kIOReturnSuccess;
-
-		for (i = 0; i < nseq; i++) {
-			IOReturn r1 = acq_write(h, &aw, seq[i].buf,
-			    seq[i].len);
-
-			if (r1 != kIOReturnSuccess && ar == kIOReturnSuccess)
-				ar = r1;
-			nap_ms(h->gap_ms);
-		}
-		if (h->verbose && ar == kIOReturnSuccess)
-			daemon_log("wheel autocentre %s: sent\n",
-			    spring == 0 ? "released" : "set");
-		else if (h->verbose)
-			daemon_log("wheel autocentre %s: the "
-			    "write failed: 0x%08x\n",
-			    spring == 0 ? "released" : "set",
-			    (unsigned int)ar);
-	}
+	spring = acq_autocenter(h, &aw);
 
 	/*
 	 * Close the input, then open it, and both halves are load bearing.
@@ -972,9 +980,24 @@ acquire(struct hid_be *h)
 	 * Except for a wheel proposed to the session's thread, whose epoch
 	 * moves where it is adopted, with the wheel: moved here as well, a
 	 * session ticking between the two started again for each.
+	 *
+	 * What was queued meanwhile was built for the wheel as it was, updates
+	 * and starts of effects this one does not have, and all of it is built
+	 * anew once the epoch has moved.
 	 */
-	if (h->be != NULL && !proposed)
-		h->be->epoch++;
+	if (h->be != NULL && !proposed) {
+		if (h->writer) {
+			pthread_mutex_lock(&h->mtx);
+			t150_wq_clear(&h->q);
+			h->be->epoch++;
+			pthread_mutex_unlock(&h->mtx);
+		} else {
+			h->be->epoch++;
+		}
+	}
+	/* -a may have been changed since, and what said so was dropped here. */
+	if (h->be != NULL && atomic_load(&h->be->autocenter) != spring)
+		(void)acq_autocenter(h, &aw);
 	for (i = 0; i < WHEELS_MAX; i++)
 		h->last_boot[i] = -1;
 
