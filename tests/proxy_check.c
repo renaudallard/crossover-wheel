@@ -44,6 +44,7 @@ static char d_heard[4096];		/* the frames since the last look */
 static uint8_t d_refuse;		/* this op is answered an error */
 static int d_refuse_err;		/* and this one */
 static uint8_t d_slow;			/* and this one is answered late */
+static int d_refuse_slot = -1;		/* an upload to this is refused once */
 static uint8_t d_loaded[T150_SLOT_MAX][T150_PROTO_EFFECT_LEN];
 static uint8_t d_known[T150_SLOT_MAX];	/* and whether anything is in there */
 static SOCKET d_client = INVALID_SOCKET;
@@ -144,6 +145,11 @@ d_serve(SOCKET s)
 		    d_refuse_err :
 		    hdr.op == T150_OP_EFFECT_START && !d_known[buf[0]] ?
 		    T150_ERR_BAD_SLOT : 0;
+		if (hdr.op == T150_OP_EFFECT_UPLOAD &&
+		    buf[1] == d_refuse_slot) {
+			d_refuse_slot = -1;
+			refuse = T150_ERR_DEVICE_IO;
+		}
 		slow = d_slow != 0 && hdr.op == d_slow;
 		LeaveCriticalSection(&d_lock);
 		if (slow)
@@ -910,6 +916,16 @@ test_a_new_daemon(void)
 	d_again(a);
 	heard("a new daemon after the game came back gets both",
 	    "stop all, hello, upload 0, start 0 x1, upload 1, start 1 x3");
+
+	/* One that answers an error first gets the other all the same. */
+	d_refuse_slot = 1;
+	d_restart(a);
+	heard("a new daemon refuses the other",
+	    "hello, upload 0, start 0 x1, upload 1");
+	set_level(a, 5600, 0);
+	set_level(a, 5700, 0);
+	heard("and is told again with the next frame",
+	    "upload 0, start 1 x3, upload 0");
 	(void)IDirectInputEffect_Release(a);
 	(void)IDirectInputEffect_Release(b);
 	(void)IDirectInputEffect_Release(c);

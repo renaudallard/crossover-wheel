@@ -886,7 +886,9 @@ t150_effect_convert(struct t150_effect *ef, const DIEFFECT *p, DWORD flags)
  * A game that holds a spring and changes only its steering force touches one
  * of the two, and the other stayed silent for as long as nothing asked for it
  * by name. Claimed with an exchange, so each new daemon is told once and the
- * uploads in here do not come back to this.
+ * uploads in here do not come back to this. Given back when one of them was
+ * refused, which the daemon also does once for a write that failed before it,
+ * so that the next upload tries what is left.
  */
 static void
 put_back_others(const struct effect_obj *e, unsigned int gen)
@@ -894,6 +896,7 @@ put_back_others(const struct effect_obj *e, unsigned int gen)
 	static volatile LONG told_gen;
 	struct effect_obj *seen[T150_SLOT_MAX];
 	size_t n, i;
+	int failed = 0;
 
 	if ((unsigned int)InterlockedExchange(&told_gen, (LONG)gen) == gen)
 		return;
@@ -901,10 +904,15 @@ put_back_others(const struct effect_obj *e, unsigned int gen)
 	n = registry_snapshot(seen, NULL);
 	for (i = 0; i < n; i++) {
 		if (seen[i] != e && seen[i]->gen != gen &&
-		    (still_playing(seen[i]) || seen[i]->start_owed))
-			(void)upload(seen[i]);
+		    (still_playing(seen[i]) || (seen[i]->start_owed &&
+		    GetTickCount64() < seen[i]->owed_until)) &&
+		    upload(seen[i]) != 0)
+			failed = 1;
 		IDirectInputEffect_Release(&seen[i]->iface);
 	}
+	if (failed)
+		(void)InterlockedCompareExchange(&told_gen, (LONG)(gen - 1),
+		    (LONG)gen);
 }
 
 /*
