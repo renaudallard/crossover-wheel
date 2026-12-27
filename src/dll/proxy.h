@@ -211,6 +211,12 @@ void	t150_effect_all_continued(void);
 void	t150_effect_actuators(int why, int on);
 
 /*
+ * The game was given the wheel, which leaves the actuators on. The next force
+ * it starts is felt; none is started by this alone.
+ */
+void	t150_effect_acquired(void);
+
+/*
  * What this process holds, for the device level status a game can ask for.
  * One walk, because a status that says nothing is downloaded and something is
  * playing describes no state this proxy can be in.

@@ -193,6 +193,14 @@ static volatile LONG ff_paused;
  */
 static volatile LONG ff_off;
 
+/*
+ * The game was given the wheel again since it turned the actuators off, which
+ * puts them on for DirectInput and a game need not say it. What it left
+ * playing is not started for that: it may have been silent for a reason. The
+ * next force the game asks for ends the hold. Under the order lock too.
+ */
+static volatile LONG off_lapsed;
+
 /* From DllMain, and with no teardown: see t150_client_init_lock. */
 void	t150_effect_init_lock(void);
 
@@ -387,6 +395,7 @@ t150_effect_stop_all(int reset)
 		/* It puts the actuators on as well, with nothing to start. */
 		(void)InterlockedIncrement(&unload_gen);
 		ff_off &= ~T150_OFF_GAME;
+		off_lapsed = 0;
 	}
 	LeaveCriticalSection(&order);
 }
@@ -573,6 +582,24 @@ start_again(struct effect_obj *e, int after_pause)
 }
 
 void
+t150_effect_acquired(void)
+{
+	EnterCriticalSection(&order);
+	off_lapsed = (ff_off & T150_OFF_GAME) != 0;
+	LeaveCriticalSection(&order);
+}
+
+/* Checked under the lock, or an actuators-off said meanwhile was undone. */
+static void
+end_lapsed(void)
+{
+	EnterCriticalSection(&order);
+	if (off_lapsed)
+		t150_effect_actuators(T150_OFF_GAME, 1);
+	LeaveCriticalSection(&order);
+}
+
+void
 t150_effect_all_continued(void)
 {
 	struct effect_obj *seen[T150_SLOT_MAX];
@@ -583,6 +610,7 @@ t150_effect_all_continued(void)
 	 * sets it whether or not anything was playing.
 	 */
 	(void)InterlockedExchange(&ff_paused, 0);
+	end_lapsed();
 
 	n = registry_snapshot(seen, NULL);
 
@@ -603,6 +631,8 @@ t150_effect_actuators(int why, int on)
 	EnterCriticalSection(&order);
 	were_off = ff_off;
 	off = ff_off = on ? ff_off & ~why : ff_off | why;
+	if (why & T150_OFF_GAME)
+		off_lapsed = 0;
 	if (!on)
 		(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
 	LeaveCriticalSection(&order);
@@ -1426,6 +1456,8 @@ start_effect(struct effect_obj *e, DWORD iterations, DWORD flags)
 {
 	LONG quiet;
 	int r;
+
+	end_lapsed();
 
 	/*
 	 * What the game asked for goes down before anything can fail, because

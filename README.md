@@ -938,6 +938,8 @@ game believes that one is on.
 (`DISFFC_SETACTUATORSOFF`) wants a still wheel, and its effects run on without
 being felt. The proxy stopped what was playing and then let the next start move
 the wheel. What still plays when the game turns them on again is started then.
+Being given the wheel again turns them on as well, as it does in DirectInput,
+and is felt from the next force the game starts.
 A start during a pause does play, and the device then no longer says it is
 paused, so a game that never sends the continue keeps its forces.
 

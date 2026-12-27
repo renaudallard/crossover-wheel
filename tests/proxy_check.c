@@ -883,6 +883,19 @@ test_the_actuators(void)
 	(void)IDirectInputEffect_Start(a, 1, 0);
 	heard("a reset puts the actuators on",
 	    "stop all, reset, upload 0, start 0 x1");
+
+	/* So does taking the wheel again, with the next force asked for. */
+	command(dev, DISFFC_SETACTUATORSOFF);
+	(void)IDirectInputDevice8_Acquire(dev);
+	(void)IDirectInputEffect_Start(b, 3, 0);
+	heard("a wheel the game had all along keeps them off",
+	    "stop all, upload 1");
+	taken(dev, 0);
+	(void)IDirectInputDevice8_Acquire(dev);
+	heard("a wheel taken back starts nothing by itself", "stop all");
+	(void)IDirectInputEffect_Start(c, 1, 0);
+	heard("and plays from the next start on",
+	    "start 0 x1, start 1 x3, upload 2, start 2 x1");
 	(void)IDirectInputEffect_Release(a);
 	(void)IDirectInputEffect_Release(b);
 	(void)IDirectInputEffect_Release(c);

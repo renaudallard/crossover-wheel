@@ -882,6 +882,8 @@ dev_Acquire(IDirectInputDevice8W *self)
 	 */
 	EnterCriticalSection(&held_lock);
 	d->held = HELD;
+	if (hr == DI_OK && drives(d))
+		t150_effect_acquired();
 	if (hr == DI_OK || drives(d) || taken_from == d)
 		give_back();
 	LeaveCriticalSection(&held_lock);
