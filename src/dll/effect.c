@@ -97,6 +97,33 @@ from_iface(IDirectInputEffect *p)
 }
 
 /*
+ * Whether an effect plays, by the clock as well as by what the game said.
+ *
+ * An effect with a length of its own ends when that runs out, and nothing on
+ * the wire says so: the wheel is given the length and stops by itself, the
+ * daemon knows, and the protocol has no way to tell the proxy. So the same
+ * arithmetic is done here, from the Start this object made and the duration
+ * it holds.
+ *
+ * Without it the flag was set by Start and cleared only by Stop, an Unload or
+ * a device level command, so a finite effect said DIEGES_PLAYING for the rest
+ * of the process. That breaks the standard idiom exactly: a game that fires a
+ * kerb effect with "if it is not playing, start it" fires it once and is
+ * silent from then on. And whatever else read the flag took a jolt that was
+ * long over for one still running: a continue after a pause and a reconnect
+ * played it again.
+ *
+ * Only asked, never written back, because a device level walk asks it of an
+ * effect another thread may be starting at that moment.
+ */
+static int
+still_playing(const struct effect_obj *e)
+{
+	return e->playing && GetTickCount64() - e->started_ms <
+	    t150_effect_span_ms(&e->ef, e->iterations);
+}
+
+/*
  * Every effect object that is currently alive, indexed by the slot it holds.
  *
  * A slot is taken for exactly as long as its effect object exists and no two
@@ -312,7 +339,7 @@ t150_effect_all_paused(void)
 		 */
 		(void)InterlockedIncrement(&e->quiet_gen);
 		(void)InterlockedExchange(&e->start_owed, 0);
-		if (!e->playing)
+		if (!still_playing(e))
 			continue;
 		/*
 		 * Only from playing to paused, never the other way. Reading
@@ -383,15 +410,16 @@ send_start(struct effect_obj *e)
 		return -1;
 	}
 
-	e->playing = 1;
 	/*
-	 * The clock goes with it. The wheel plays a resumed effect from its
+	 * The clock goes with it, and first, for a walk on another thread that
+	 * asks still_playing. The wheel plays a resumed effect from its
 	 * beginning, which is what the daemon's own do_start does to the slot,
 	 * so a finite effect's window has to be measured from here. Measured
 	 * from the original start, GetEffectStatus declared a resumed effect
 	 * finished the moment it came back.
 	 */
 	e->started_ms = GetTickCount64();
+	e->playing = 1;
 
 	return 0;
 }
@@ -537,10 +565,10 @@ t150_effect_survey(int *downloaded, int *playing, int *paused)
 
 		if (e == NULL)
 			continue;
-		if (e->sent_valid || e->playing)
+		if (still_playing(e))
+			*playing = *downloaded = 1;
+		if (e->sent_valid)
 			*downloaded = 1;
-		if (e->playing)
-			*playing = 1;
 	}
 	LeaveCriticalSection(&registry);
 }
@@ -894,7 +922,7 @@ upload(struct effect_obj *e)
 	t150_device_replay_props(e->dev, gen);
 	if (e->gen != gen) {
 		e->gen = gen;
-		if (e->playing) {
+		if (still_playing(e)) {
 			t150_log("the daemon is a new one, starting slot %d "
 			    "again\n", e->slot);
 			/*
@@ -1254,6 +1282,9 @@ eff_SetParameters(IDirectInputEffect *self, const DIEFFECT *p, DWORD flags)
 {
 	struct effect_obj *e = from_iface(self);
 
+	/* A length the game changes now is not one it had while it played. */
+	if (!still_playing(e))
+		e->playing = 0;
 	t150_effect_convert(&e->ef, p, flags);
 
 	/*
@@ -1337,34 +1368,7 @@ eff_GetEffectStatus(IDirectInputEffect *self, DWORD *out)
 	if (out == NULL)
 		return E_POINTER;
 
-	/*
-	 * An effect with a length of its own ends when that runs out, and
-	 * nothing on the wire says so: the wheel is given the length and stops
-	 * by itself, the daemon knows, and the protocol has no way to tell the
-	 * proxy. So the same arithmetic is done here, from the Start this
-	 * object made and the duration it holds.
-	 *
-	 * Without it the flag was set by Start and cleared only by Stop, an
-	 * Unload or a device level command, so a finite effect said
-	 * DIEGES_PLAYING for the rest of the process. That breaks the standard
-	 * idiom exactly: a game that fires a kerb effect with "if it is not
-	 * playing, start it" fires it once and is silent from then on.
-	 */
-	/*
-	 * Everything the wheel was told, the way the daemon's slot_expired
-	 * counts it: the commit carries a start delay and the play packet an
-	 * iteration count, so the window begins at started_ms plus the delay
-	 * and lasts that many durations. Counting the duration alone declared
-	 * a delayed effect finished before the wheel had begun it, and a
-	 * repeating one finished after its first pass - and the idiom this
-	 * exists to serve, "if it is not playing, start it", would then have
-	 * restarted it from the top on the very next frame.
-	 */
-	if (e->playing && GetTickCount64() - e->started_ms >=
-	    t150_effect_span_ms(&e->ef, e->iterations))
-		e->playing = 0;
-
-	*out = e->playing ? DIEGES_PLAYING : 0;
+	*out = still_playing(e) ? DIEGES_PLAYING : 0;
 
 	return DI_OK;
 }

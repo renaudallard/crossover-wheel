@@ -382,6 +382,17 @@ set_level(IDirectInputEffect *e, LONG magnitude, DWORD flags)
 }
 
 static void
+set_length(IDirectInputEffect *e, DWORD duration)
+{
+	DIEFFECT p;
+
+	memset(&p, 0, sizeof(p));
+	p.dwSize = sizeof(p);
+	p.dwDuration = duration;
+	(void)IDirectInputEffect_SetParameters(e, &p, DIEP_DURATION);
+}
+
+static void
 command(IDirectInputDevice8W *dev, DWORD what)
 {
 	if (IDirectInputDevice8_SendForceFeedbackCommand(dev, what) != DI_OK)
@@ -397,6 +408,25 @@ playing(IDirectInputEffect *e)
 		fail("an effect would not say its status");
 
 	return (st & DIEGES_PLAYING) != 0;
+}
+
+/*
+ * A daemon started again under the game, which goes on setting this force
+ * until the proxy has found the new one.
+ */
+static void
+d_restart(IDirectInputEffect *e)
+{
+	ULONGLONG until = GetTickCount64() + 5000;
+
+	d_stop();
+	if (d_start() != 0) {
+		fail("the stand-in daemon did not start again");
+		return;
+	}
+	while (IDirectInputEffect_Download(e) != DI_OK &&
+	    GetTickCount64() < until)
+		Sleep(20);
 }
 
 /* The life of a force: created, started, changed, stopped and let go. */
@@ -468,6 +498,41 @@ test_a_pause(void)
 	heard("both are released", "destroy 0, destroy 1");
 }
 
+/*
+ * A force whose length ran out is over for everything, not only for a game
+ * that asks: neither a continue nor a new daemon plays it again.
+ */
+static void
+test_a_force_that_ended(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *e = constant(dev, 9000, 50000);
+	DWORD st = 0;
+
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	Sleep(150);
+	(void)IDirectInputDevice8_GetForceFeedbackState(dev, &st);
+	if (!(st & DIGFFS_STOPPED))
+		fail("a device whose only force has ended is not stopped");
+	command(dev, DISFFC_PAUSE);
+	command(dev, DISFFC_CONTINUE);
+	heard("a continue leaves a force that ended alone",
+	    "upload 0, start 0 x1, stop all");
+
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	Sleep(150);
+	set_length(e, INFINITE);
+	if (playing(e))
+		fail("a force that ended plays again once it is made longer");
+	set_length(e, 50000);
+	d_restart(e);
+	heard("and so does a new daemon",
+	    "start 0 x1, upload 0, upload 0, hello, upload 0");
+	(void)IDirectInputEffect_Release(e);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("and it is released", "destroy 0");
+}
+
 /* A start the daemon refused goes out with the next upload. */
 static void
 test_a_refused_start(void)
@@ -516,6 +581,7 @@ main(void)
 	test_a_force();
 	test_repeats();
 	test_a_pause();
+	test_a_force_that_ended();
 	test_a_refused_start();
 
 	d_stop();
