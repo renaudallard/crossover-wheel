@@ -804,7 +804,7 @@ acquire(struct hid_be *h)
 			    (unsigned int)h->wheels[best]->pid, (unsigned int)r,
 			    r == kIOReturnExclusiveAccess ?
 			    ", something has seized it" :
-			    r == kIOReturnNotPermitted ?
+			    r == kIOReturnNotPermitted && h->opened ?
 			    ", it is for whoever is at the screen" : "");
 		h->open_failed = r;
 		drop_device(h);
