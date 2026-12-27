@@ -331,6 +331,9 @@ project a northward direction onto no force at all.
 CI: it unit tests the DIEFFECT conversion, runs the pedal corrections and the
 brake setting over a stand-in for each wheel, then loads the DLL with a copy
 of the system `dinput8` beside it and confirms both entry points chain-load.
+`tests/proxy_check.c` runs there too: it plays a game's part against the
+proxy's own sources and a stand-in for the daemon, and checks what the daemon
+is told.
 And the chain-load in a real bottle is now verified too: test 14 loaded the
 proxy as `native` in a CrossOver 26 bottle, chain-loaded the builtin from
 `dinput8_orig.dll`, and forwarded `DllRegisterServer` into it, with the

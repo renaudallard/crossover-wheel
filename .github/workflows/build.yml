@@ -79,6 +79,7 @@ jobs:
           path: |
             build/bin/t150-dinput8.dll
             build/bin/dll_check.exe
+            build/bin/proxy_check.exe
             build/bin/probe_dinput.exe
             build/bin/crossover-wheel-*-bottle-probe.zip
           if-no-files-found: error
@@ -101,6 +102,9 @@ jobs:
       - name: check the proxy
         shell: pwsh
         run: .\dll_check.exe .\t150-dinput8.dll
+      - name: check what the proxy says to the daemon
+        shell: pwsh
+        run: .\proxy_check.exe
       # probe_dinput is handed to a person with a wheel and one session to
       # spend, so a fault on the way to the first line of output costs a whole
       # session. No runner has a wheel, but everything before the wheel is

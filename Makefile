@@ -106,6 +106,7 @@ DLL_CC	  ?= x86_64-w64-mingw32-gcc
 HAVE_DLL_CC := $(shell command -v $(DLL_CC) >/dev/null 2>&1 && echo yes)
 DLL_BIN	   = $(BIN)/t150-dinput8.dll
 DLL_CHECK_BIN = $(BIN)/dll_check.exe
+PROXY_CHECK_BIN = $(BIN)/proxy_check.exe
 DINPUT_PROBE_BIN = $(BIN)/probe_dinput.exe
 DLL_SRCS   = src/dll/main.c src/dll/device.c src/dll/effect.c \
 	     src/dll/client.c src/dll/leds.c src/lib/proto.c src/lib/revs.c
@@ -213,21 +214,21 @@ daemon: $(DAEMON_BIN)
 # never going to be there. With no rule a proxy already in place is a file like
 # any other.
 ifeq ($(HAVE_DLL_CC),yes)
-dll: $(DLL_BIN) $(DLL_CHECK_BIN) $(DINPUT_PROBE_BIN)
+dll: $(DLL_BIN) $(DLL_CHECK_BIN) $(PROXY_CHECK_BIN) $(DINPUT_PROBE_BIN)
 
 $(DLL_BIN): $(DLL_DEPS) | $(BIN)
 	$(DLL_CC) $(DLL_CPPFLAGS) $(DLL_CFLAGS) -shared \
 	    -Wl,--no-insert-timestamp -o $@ $(DLL_SRCS) \
 	    src/dll/dinput8.def -static-libgcc $(DLL_LIBS)
 
-# The proxy's own test, which links the sources it checks and loads the DLL
-# it was built alongside. Only runnable on Windows, so CI runs it there.
-$(DLL_CHECK_BIN): tests/dll_check.c $(DLL_SRCS) src/dll/proxy.h src/lib/le.h \
-    $(SHARED_HDRS) \
-    | $(BIN)
-	$(DLL_CC) $(DLL_CPPFLAGS) $(DLL_CFLAGS) -o $@ tests/dll_check.c \
-	    src/dll/device.c src/dll/effect.c src/dll/client.c \
-	    src/dll/leds.c src/lib/proto.c src/lib/revs.c -static-libgcc \
+# The proxy's own tests, which link the sources they check: dll_check, which
+# also loads the DLL it was built alongside, and proxy_check, which plays a
+# game against a daemon of its own. Only runnable on Windows, so CI runs them
+# there.
+$(DLL_CHECK_BIN) $(PROXY_CHECK_BIN): $(BIN)/%.exe: tests/%.c $(DLL_SRCS) \
+    src/dll/proxy.h src/lib/le.h $(SHARED_HDRS) | $(BIN)
+	$(DLL_CC) $(DLL_CPPFLAGS) $(DLL_CFLAGS) -o $@ $< \
+	    $(filter-out src/dll/main.c,$(DLL_SRCS)) -static-libgcc \
 	    $(DLL_LIBS)
 
 # The in-bottle diagnostic. It links no project source, only the shared

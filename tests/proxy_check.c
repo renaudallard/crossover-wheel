@@ -1,0 +1,508 @@
+/*
+ * proxy_check - what the proxy says to the daemon while a game plays.
+ *
+ * It links the proxy's own sources and stands in for what is on either side
+ * of them: a DirectInput device below, and a daemon on a thread, which takes
+ * the proxy's connection on the loopback, writes down every frame and answers
+ * what the test told it to. A test is then what a game does and what the
+ * daemon heard of it.
+ *
+ * This runs on Windows, in CI. It cannot prove anything about a wheel.
+ *
+ * Copyright (c) 2026 Renaud Allard
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+#include <stdio.h>
+#include <string.h>
+
+#include "proxy.h"
+
+/* What DllMain calls, and has no header to say so. */
+void	t150_client_init_lock(void);
+void	t150_device_init_lock(void);
+void	t150_effect_init_lock(void);
+
+#define TOKEN		"0123456789abcdef0123456789abcdef"
+
+static int failures;
+
+static void
+fail(const char *what)
+{
+	fprintf(stderr, "FAIL %s\n", what);
+	failures++;
+}
+
+/* The daemon. */
+
+static CRITICAL_SECTION d_lock;		/* over everything below */
+static char d_heard[4096];		/* the frames since the last look */
+static uint8_t d_refuse;		/* this op is answered an error */
+static uint8_t d_loaded[T150_SLOT_MAX][T150_PROTO_EFFECT_LEN];
+static uint8_t d_known[T150_SLOT_MAX];	/* and whether anything is in there */
+static SOCKET d_client = INVALID_SOCKET;
+static SOCKET d_listen = INVALID_SOCKET;
+static HANDLE d_thread;
+static char d_endpoint[MAX_PATH];
+
+static void
+d_say(const char *fmt, ...)
+{
+	size_t n = strlen(d_heard);
+	va_list ap;
+
+	va_start(ap, fmt);
+	(void)vsnprintf(d_heard + n, sizeof(d_heard) - n, fmt, ap);
+	va_end(ap);
+}
+
+/*
+ * One frame, in words. An upload of what the slot holds already is left out:
+ * the proxy may skip one for 50 ms, so whether it goes depends on the clock.
+ */
+static void
+d_note(uint8_t op, const uint8_t *p)
+{
+	size_t i;
+
+	switch (op) {
+	case T150_OP_KEEPALIVE:
+		break;
+	case T150_OP_HELLO:
+		d_say("hello, ");
+		break;
+	case T150_OP_EFFECT_UPLOAD:
+		i = p[1];
+		if (d_known[i] && memcmp(d_loaded[i], p,
+		    T150_PROTO_EFFECT_LEN) == 0)
+			break;
+		memcpy(d_loaded[i], p, T150_PROTO_EFFECT_LEN);
+		d_known[i] = 1;
+		d_say("upload %u, ", p[1]);
+		break;
+	case T150_OP_EFFECT_START:
+		d_say("start %u x%u, ", p[0], p[1]);
+		break;
+	case T150_OP_EFFECT_STOP:
+		d_say("stop %u, ", p[0]);
+		break;
+	case T150_OP_EFFECT_DESTROY:
+		d_known[p[0]] = 0;
+		d_say("destroy %u, ", p[0]);
+		break;
+	case T150_OP_RESET:
+		memset(d_known, 0, sizeof(d_known));
+		d_say("reset, ");
+		break;
+	case T150_OP_STOP_ALL:
+		d_say("stop all, ");
+		break;
+	default:
+		d_say("op %u, ", op);
+		break;
+	}
+}
+
+static int
+d_read(SOCKET s, uint8_t *buf, size_t len)
+{
+	size_t off;
+	int r;
+
+	for (off = 0; off < len; off += (size_t)r)
+		if ((r = recv(s, (char *)buf + off, (int)(len - off), 0)) <= 0)
+			return -1;
+
+	return 0;
+}
+
+static void
+d_serve(SOCKET s)
+{
+	uint8_t buf[T150_PROTO_HDR_LEN + T150_PROTO_MAX_PAYLOAD];
+	struct t150_proto_hdr hdr;
+	size_t n;
+	int refuse;
+
+	for (;;) {
+		if (d_read(s, buf, T150_PROTO_HDR_LEN) != 0 ||
+		    t150_proto_unpack_hdr(buf, T150_PROTO_HDR_LEN, &hdr) != 0 ||
+		    hdr.length > T150_PROTO_MAX_PAYLOAD ||
+		    d_read(s, buf, hdr.length) != 0)
+			return;
+
+		EnterCriticalSection(&d_lock);
+		d_note(hdr.op, buf);
+		refuse = d_refuse != 0 && hdr.op == d_refuse;
+		LeaveCriticalSection(&d_lock);
+
+		hdr.op = refuse ? T150_OP_ERROR : T150_OP_OK;
+		hdr.length = refuse ? 2 : 0;
+		n = t150_proto_pack_hdr(buf, sizeof(buf), &hdr);
+		if (refuse) {
+			buf[n++] = T150_ERR_DEVICE_IO;
+			buf[n++] = 0;
+		}
+		if (send(s, (const char *)buf, (int)n, 0) != (int)n)
+			return;
+	}
+}
+
+static DWORD WINAPI
+d_main(LPVOID arg)
+{
+	SOCKET lfd = d_listen, s;
+
+	(void)arg;
+	while ((s = accept(lfd, NULL, NULL)) != INVALID_SOCKET) {
+		EnterCriticalSection(&d_lock);
+		d_client = s;
+		LeaveCriticalSection(&d_lock);
+		d_serve(s);
+		EnterCriticalSection(&d_lock);
+		(void)closesocket(d_client);
+		d_client = INVALID_SOCKET;
+		LeaveCriticalSection(&d_lock);
+	}
+
+	return 0;
+}
+
+/* A new daemon knows nothing of the one before, as a restarted one does. */
+static int
+d_start(void)
+{
+	struct sockaddr_in sa;
+	int len = sizeof(sa);
+	FILE *fp;
+
+	memset(d_known, 0, sizeof(d_known));
+	memset(&sa, 0, sizeof(sa));
+	sa.sin_family = AF_INET;
+	sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	if ((d_listen = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) ==
+	    INVALID_SOCKET ||
+	    bind(d_listen, (struct sockaddr *)&sa, sizeof(sa)) != 0 ||
+	    listen(d_listen, 1) != 0 ||
+	    getsockname(d_listen, (struct sockaddr *)&sa, &len) != 0 ||
+	    (fp = fopen(d_endpoint, "w")) == NULL)
+		return -1;
+	(void)fprintf(fp, "%u\n%s\n", ntohs(sa.sin_port), TOKEN);
+	(void)fclose(fp);
+
+	d_thread = CreateThread(NULL, 0, d_main, NULL, 0, NULL);
+
+	return d_thread != NULL ? 0 : -1;
+}
+
+static void
+d_stop(void)
+{
+	(void)closesocket(d_listen);
+	EnterCriticalSection(&d_lock);
+	if (d_client != INVALID_SOCKET)
+		(void)shutdown(d_client, SD_BOTH);
+	LeaveCriticalSection(&d_lock);
+	(void)WaitForSingleObject(d_thread, INFINITE);
+	(void)CloseHandle(d_thread);
+}
+
+/* What the daemon heard since the last time this was asked. */
+static void
+heard(const char *what, const char *want)
+{
+	size_t n;
+
+	EnterCriticalSection(&d_lock);
+	if ((n = strlen(d_heard)) > 0)
+		d_heard[n - 2] = '\0';	/* the last comma */
+	if (strcmp(d_heard, want) != 0) {
+		fprintf(stderr, "FAIL %s\n  want: %s\n  got:  %s\n", what,
+		    want[0] == '\0' ? "(nothing)" : want,
+		    d_heard[0] == '\0' ? "(nothing)" : d_heard);
+		failures++;
+	}
+	d_heard[0] = '\0';
+	LeaveCriticalSection(&d_lock);
+}
+
+static void
+refuse(uint8_t op)
+{
+	EnterCriticalSection(&d_lock);
+	d_refuse = op;
+	LeaveCriticalSection(&d_lock);
+}
+
+/* The device below the proxy, which is Wine's in a bottle. */
+
+static LONG inner_refs;
+static int inner_acquired;
+
+static ULONG WINAPI
+inner_AddRef(IDirectInputDevice8W *self)
+{
+	(void)self;
+
+	return (ULONG)++inner_refs;
+}
+
+static ULONG WINAPI
+inner_Release(IDirectInputDevice8W *self)
+{
+	(void)self;
+	if (--inner_refs == 0)
+		inner_acquired = 0;
+
+	return (ULONG)inner_refs;
+}
+
+static HRESULT WINAPI
+inner_Acquire(IDirectInputDevice8W *self)
+{
+	(void)self;
+	if (inner_acquired)
+		return DI_NOEFFECT;
+	inner_acquired = 1;
+
+	return DI_OK;
+}
+
+static HRESULT WINAPI
+inner_Unacquire(IDirectInputDevice8W *self)
+{
+	(void)self;
+	if (!inner_acquired)
+		return DI_NOEFFECT;
+	inner_acquired = 0;
+
+	return DI_OK;
+}
+
+static HRESULT WINAPI
+inner_GetProperty(IDirectInputDevice8W *self, REFGUID prop,
+    LPDIPROPHEADER hdr)
+{
+	(void)self;
+	(void)prop;
+	(void)hdr;
+
+	return DIERR_OBJECTNOTFOUND;
+}
+
+static HRESULT WINAPI
+inner_GetDeviceState(IDirectInputDevice8W *self, DWORD len, LPVOID data)
+{
+	(void)self;
+	if (!inner_acquired)
+		return DIERR_NOTACQUIRED;
+	memset(data, 0, len);
+
+	return DI_OK;
+}
+
+static IDirectInputDevice8WVtbl inner_vtbl = {
+	.AddRef = inner_AddRef,
+	.Release = inner_Release,
+	.Acquire = inner_Acquire,
+	.Unacquire = inner_Unacquire,
+	.GetProperty = inner_GetProperty,
+	.GetDeviceState = inner_GetDeviceState
+};
+static IDirectInputDevice8W inner = { &inner_vtbl };
+
+/* The game. */
+
+static const GUID t150_product = { 0xb677044f, 0, 0, { 0 } };
+
+/* The device a game gets, acquired. */
+static IDirectInputDevice8W *
+wheel(void)
+{
+	void *out;
+
+	inner_refs = 1;
+	inner_acquired = 0;
+	if (t150_device_wrap(&inner, 1, &t150_product, &out) != DI_OK) {
+		fail("the stand-in wheel was not wrapped");
+		exit(1);
+	}
+	(void)IDirectInputDevice8_Acquire((IDirectInputDevice8W *)out);
+
+	return out;
+}
+
+/* A constant force on that device, of this strength and length. */
+static IDirectInputEffect *
+constant(IDirectInputDevice8W *dev, LONG magnitude, DWORD duration)
+{
+	DWORD axis = DIJOFS_X;
+	LONG dir = 1;
+	DICONSTANTFORCE cf = { magnitude };
+	IDirectInputEffect *e = NULL;
+	DIEFFECT p;
+
+	memset(&p, 0, sizeof(p));
+	p.dwSize = sizeof(p);
+	p.dwFlags = DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS;
+	p.dwDuration = duration;
+	p.dwGain = DI_FFNOMINALMAX;
+	p.dwTriggerButton = DIEB_NOTRIGGER;
+	p.cAxes = 1;
+	p.rgdwAxes = &axis;
+	p.rglDirection = &dir;
+	p.cbTypeSpecificParams = sizeof(cf);
+	p.lpvTypeSpecificParams = &cf;
+	if (IDirectInputDevice8_CreateEffect(dev, &GUID_ConstantForce, &p, &e,
+	    NULL) != DI_OK || e == NULL) {
+		fail("a constant force could not be created");
+		exit(1);
+	}
+
+	return e;
+}
+
+static HRESULT
+set_level(IDirectInputEffect *e, LONG magnitude, DWORD flags)
+{
+	DICONSTANTFORCE cf = { magnitude };
+	DIEFFECT p;
+
+	memset(&p, 0, sizeof(p));
+	p.dwSize = sizeof(p);
+	p.cbTypeSpecificParams = sizeof(cf);
+	p.lpvTypeSpecificParams = &cf;
+
+	return IDirectInputEffect_SetParameters(e, &p,
+	    DIEP_TYPESPECIFICPARAMS | flags);
+}
+
+static void
+command(IDirectInputDevice8W *dev, DWORD what)
+{
+	if (IDirectInputDevice8_SendForceFeedbackCommand(dev, what) != DI_OK)
+		fail("a force feedback command was refused");
+}
+
+static int
+playing(IDirectInputEffect *e)
+{
+	DWORD st = 0;
+
+	if (IDirectInputEffect_GetEffectStatus(e, &st) != DI_OK)
+		fail("an effect would not say its status");
+
+	return (st & DIEGES_PLAYING) != 0;
+}
+
+/* The life of a force: created, started, changed, stopped and let go. */
+static void
+test_a_force(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+
+	heard("a force is loaded when it is created", "upload 0");
+	(void)IDirectInputEffect_Start(e, 2, 0);
+	heard("a start carries its count", "start 0 x2");
+	if (!playing(e))
+		fail("a started force is not playing");
+	(void)set_level(e, 6000, 0);
+	heard("a new level is uploaded and not started again", "upload 0");
+	(void)set_level(e, 7000, DIEP_START);
+	heard("with DIEP_START it is", "upload 0, start 0 x1");
+	(void)IDirectInputEffect_Stop(e);
+	heard("a stop is said", "stop 0");
+	if (playing(e))
+		fail("a stopped force is playing");
+	(void)IDirectInputEffect_Release(e);
+	heard("a force let go is released", "destroy 0");
+	(void)IDirectInputDevice8_Release(dev);
+}
+
+/* A pause stops what plays, and a continue starts that and nothing else. */
+static void
+test_a_pause(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *a = constant(dev, 5000, INFINITE);
+	IDirectInputEffect *b = constant(dev, 6000, INFINITE);
+
+	(void)IDirectInputEffect_Start(b, 1, 0);
+	heard("two forces, one started", "upload 0, upload 1, start 1 x1");
+	command(dev, DISFFC_PAUSE);
+	command(dev, DISFFC_SETACTUATORSOFF);
+	heard("a pause, said twice", "stop all, stop all");
+	command(dev, DISFFC_CONTINUE);
+	heard("a continue starts what was playing", "start 1 x1");
+	(void)IDirectInputEffect_Release(a);
+	(void)IDirectInputEffect_Release(b);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("both are released", "destroy 0, destroy 1");
+}
+
+/* A start the daemon refused goes out with the next upload. */
+static void
+test_a_refused_start(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+
+	refuse(T150_OP_EFFECT_START);
+	if (IDirectInputEffect_Start(e, 1, 0) != (HRESULT)DIERR_NOTDOWNLOADED)
+		fail("a refused start was not said to the game");
+	refuse(0);
+	if (playing(e))
+		fail("a refused start is playing");
+	(void)set_level(e, 6000, 0);
+	heard("a refused start goes with the next upload",
+	    "upload 0, start 0 x1, upload 0, start 0 x1");
+	(void)IDirectInputEffect_Release(e);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("and it is released", "destroy 0");
+}
+
+int
+main(void)
+{
+	WSADATA wsa;
+	char dir[MAX_PATH];
+	DWORD n = GetTempPathA(sizeof(dir), dir);
+
+	InitializeCriticalSection(&d_lock);
+	t150_client_init_lock();
+	t150_device_init_lock();
+	t150_effect_init_lock();
+
+	if (n == 0 || n >= sizeof(dir) || (size_t)snprintf(d_endpoint,
+	    sizeof(d_endpoint), "%st150-proxy-check-%lu", dir,
+	    (unsigned long)GetCurrentProcessId()) >= sizeof(d_endpoint) ||
+	    WSAStartup(MAKEWORD(2, 2), &wsa) != 0 || d_start() != 0) {
+		fprintf(stderr, "proxy_check: no stand-in daemon\n");
+		return 1;
+	}
+	(void)SetEnvironmentVariableA("T150_ENDPOINT", d_endpoint);
+	if (t150_client_start() != 0)
+		fail("the proxy did not connect");
+	heard("the proxy says hello", "hello");
+
+	test_a_force();
+	test_a_pause();
+	test_a_refused_start();
+
+	d_stop();
+	(void)DeleteFileA(d_endpoint);
+
+	if (failures != 0) {
+		fprintf(stderr, "proxy_check: %d failure(s)\n", failures);
+		return 1;
+	}
+
+	printf("proxy_check: ok\n");
+
+	return 0;
+}
