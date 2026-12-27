@@ -355,13 +355,33 @@ struct acq_writes {
 	int		 sent;
 	int		 failed;
 	IOReturn	 first;
+	uint64_t	 until;		/* when to stop trying again */
 };
+
+/*
+ * One that a wheel refuses is tried again, since nothing says any of these
+ * later: a stop the scrub lost left a force of a daemon before this one
+ * playing, and an open that was lost left the pedals reading the wrong way.
+ * ACQ_RETRY_MS bounds it for the whole acquire and not for each write, so that
+ * a wheel that refuses everything holds nobody up for long.
+ */
+#define ACQ_RETRY_MS	200
+#define ACQ_RETRY_GAP	10
 
 static IOReturn
 acq_write(struct hid_be *h, struct acq_writes *aw, const uint8_t *buf,
     size_t len)
 {
-	IOReturn r = raw_write(h, buf, len);
+	IOReturn r;
+
+	while ((r = raw_write(h, buf, len)) != kIOReturnSuccess &&
+	    !means_removed(r)) {
+		if (aw->until == 0)
+			aw->until = mono_ms() + ACQ_RETRY_MS;
+		if (mono_ms() >= aw->until)
+			break;
+		nap_ms(ACQ_RETRY_GAP);
+	}
 
 	aw->sent++;
 	if (r != kIOReturnSuccess && aw->failed++ == 0)
@@ -661,7 +681,7 @@ acquire(struct hid_be *h)
 	CFIndex k, n;
 	IOReturn r;
 	size_t best;
-	struct acq_writes aw = { 0, 0, kIOReturnSuccess };
+	struct acq_writes aw = { 0, 0, kIOReturnSuccess, 0 };
 	uint32_t spring;
 	/*
 	 * Every sequence the wheel's descriptor gives is at most T150_SEQ_MAX
@@ -782,8 +802,9 @@ acquire(struct hid_be *h)
 	 * outlives whoever sent it (RESEARCH.md A30), so the wheel taken here
 	 * may arrive with an effect still playing and its input still open,
 	 * left by a probe or by a daemon that died. Stop every slot, so what
-	 * follows starts from a wheel whose state is known. Failures are
-	 * ignored: if the wheel vanished mid-scrub the next write finds out.
+	 * follows starts from a wheel whose state is known. What it still
+	 * refuses is counted for the log and no more: if the wheel vanished
+	 * mid-scrub the next write finds out.
 	 */
 	nseq = h->wheel->scrub(seq, T150_SEQ_MAX);
 	for (i = 0; i < nseq; i++) {
