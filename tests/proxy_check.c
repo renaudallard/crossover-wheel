@@ -794,6 +794,15 @@ test_whose_wheel_was_taken(void)
 		heard("until the game has it back", "start 0 x1");
 	}
 
+	/* The game lets go of a wheel it lost, and one more frame comes. */
+	taken(dev, 1);
+	(void)IDirectInputDevice8_Unacquire(dev);
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	heard("a wheel that was taken and let go of is still",
+	    "stop all, reset, upload 0");
+	(void)IDirectInputDevice8_Acquire(dev);
+	heard("until the game has it back", "start 0 x1");
+
 	/* Nor does one that is only now given it to look at. */
 	other = create(&inner_other);
 	taken(dev, 1);

@@ -451,6 +451,9 @@ drives(const struct t150_device *d)
  *
  * An effect can be started on a wheel that is not acquired, so one that plays
  * counts as much as the wheel being held.
+ *
+ * A wheel that was taken from the game stays so: another window still has it,
+ * and a game that let go of a wheel it had lost may go on starting forces.
  */
 static void
 let_go(struct t150_device *d, int was_acquired, int ends_forces)
@@ -459,8 +462,6 @@ let_go(struct t150_device *d, int was_acquired, int ends_forces)
 	if (ends_forces && (d->held || was_acquired ||
 	    t150_effect_any_playing(d)))
 		t150_effect_stop_all(1);
-	if (taken_from == d)
-		give_back();
 	d->held = 0;
 	LeaveCriticalSection(&held_lock);
 }
@@ -520,6 +521,10 @@ dev_Release(IDirectInputDevice8W *self)
 		/* Not while the other flavour of it is there: it goes on. */
 		let_go(d, 0, IDirectInputDevice8_Release(d->inner) == 0 &&
 		    d->uses > 1);
+		EnterCriticalSection(&held_lock);
+		if (taken_from == d)
+			give_back();
+		LeaveCriticalSection(&held_lock);
 		t150_device_unuse(d);
 	}
 
