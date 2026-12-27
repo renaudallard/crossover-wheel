@@ -3158,22 +3158,32 @@ static const struct {
 			[weak installQueue:bottles at:i + 1 keepHidraw:keep];
 			return;
 		}
-		[weak installFinished:st untried:[bottles subarrayWithRange:
+		[weak installFinished:st of:bottles
+		    untried:[bottles subarrayWithRange:
 		    NSMakeRange(i + 1, bottles.count - i - 1)]];
 	}];
 }
 
-- (void)installFinished:(int)st untried:(NSArray<NSString *> *)untried
+- (void)installFinished:(int)st of:(NSArray<NSString *> *)bottles
+    untried:(NSArray<NSString *> *)untried
 {
 	self.installing = NO;
 	if (st == 0) {
 		[[NSUserDefaults standardUserDefaults]
 		    setBool:YES forKey:@"installedOnce"];
 		/*
-		 * Every bottle the row named has been done, so the next press
-		 * of this button is whatever the list says again.
+		 * These have been done, so the next press of this button is
+		 * whatever the list says again. The row may have named others
+		 * while this ran, and those are still to do: dropped, that
+		 * press was an install into the bottle the list showed, which
+		 * turns off a hidraw an update leaves alone.
 		 */
-		self.pendingBottles = nil;
+		NSMutableArray<NSString *> *left = [NSMutableArray array];
+
+		for (NSString *b in self.pendingBottles)
+			if (![bottles containsObject:b])
+				[left addObject:b];
+		self.pendingBottles = left;
 	}
 
 	/*
