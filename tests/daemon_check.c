@@ -1775,6 +1775,34 @@ test_a_start_refused_in_its_upload_is_replayed(void)
 }
 
 /*
+ * What such a start could not write is still owed when nothing else says so:
+ * the stop before it had taken the slot off the list of those to send.
+ */
+static void
+test_a_start_refused_after_a_stop_owes_its_upload(void)
+{
+	const uint8_t slot = 0, start[2] = { 0, 1 };
+	struct t150_effect ef;
+
+	reset_session();
+	hello(0);
+	constant(&ef, 0, 10000);
+	upload_at(&ef, 0);
+	frame(T150_OP_EFFECT_STOP, &slot, 1, 0, T150_OP_OK, T150_ERR_NONE);
+	write_fails = 1;
+	frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_ERROR,
+	    T150_ERR_DEVICE_IO);
+	write_fails = 0;
+	drain_log();
+
+	(void)tick(100);
+	expect_log("a start refused after a stop leaves its upload owed",
+	    "write 9: 02 1c 00 00 00 00 00 00 00\n"
+	    "write 4: 03 0e 00 40\n"
+	    "write 15: 01 00 00 40 ff ff 00 00 00 0e 00 1c 00 00 00\n");
+}
+
+/*
  * An effect repeated until it is stopped goes on past the 254 passes a T150's
  * play packet can ask for: it is played again before they run out, and once,
  * not on every tick.
@@ -6511,6 +6539,7 @@ main(void)
 	test_a_finished_ramp_stops_pinning_the_timeout();
 	test_a_ramp_waits_for_its_delay_and_repeats();
 	test_a_start_refused_in_its_upload_is_replayed();
+	test_a_start_refused_after_a_stop_owes_its_upload();
 	test_an_endless_repeat_does_not_run_out();
 	test_a_long_effect_plays_for_all_of_it();
 	test_the_end_of_an_effect_counts_delay_and_iterations();
