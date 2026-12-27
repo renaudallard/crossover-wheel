@@ -253,6 +253,8 @@ static int32_t ramp_level(const struct t150_slot *sl, uint64_t now_ms);
 /* Whether a slot's own window has passed. Defined with the emitter. */
 static int slot_expired(const struct t150_slot *sl, uint64_t now_ms);
 
+static void session_notice_lost(struct t150_session *s);
+
 /* Whether this wheel takes its forces from the host mixer. See t150d.h. */
 static int
 host_mixer(const struct t150_session *s)
@@ -443,6 +445,7 @@ control(struct t150_session *s, uint8_t slot, int play, uint8_t iterations)
 {
 	uint8_t pkt[PKT_MAX];
 	size_t n;
+	int r;
 
 	/*
 	 * On a wheel with a host mixer the play state is kept here, so a start
@@ -453,12 +456,19 @@ control(struct t150_session *s, uint8_t slot, int play, uint8_t iterations)
 	 */
 	if (host_mixer(s)) {
 		s->slots[slot].mix_on = play != 0;
-		return mix_pass(s);
+		r = mix_pass(s);
+	} else {
+		n = t150_enc_control(pkt, sizeof(pkt), slot, play, iterations);
+		r = emit(s, pkt, n);
 	}
 
-	n = t150_enc_control(pkt, sizeof(pkt), slot, play, iterations);
+	/* A writer's 0 is not yet the wheel's, see stops_unsure. */
+	if (play)
+		s->stops_unsure &= (uint16_t)~(1u << slot);
+	else if (r == 0 && s->be->drain != NULL)
+		s->stops_unsure |= (uint16_t)(1u << slot);
 
-	return emit(s, pkt, n);
+	return r;
 }
 
 /*
@@ -501,6 +511,37 @@ slot_stop(struct t150_session *s, uint8_t slot)
 	sl->start_said = 0;
 
 	return r;
+}
+
+/*
+ * A packet was refused after a writer had taken it, and it may have been any
+ * of the stops the wheel has not been seen to take, so all of them are owed
+ * again. A stop for a slot that is stopped already changes nothing.
+ *
+ * Without this a stop refused that late was lost: the slot counted as stopped,
+ * the watchdog and every safe state passed over it, and the wheel went on
+ * pulling after the game had gone, until something played in that slot again.
+ *
+ * Not a slot that plays, whose start has replaced the stop, nor one the
+ * watchdog parked, whose stop is known to have landed.
+ */
+static void
+owe_lost_stops(struct t150_session *s)
+{
+	size_t i;
+
+	for (i = 0; i < T150_SLOT_MAX; i++) {
+		struct t150_slot *sl = &s->slots[i];
+
+		if (!(s->stops_unsure & 1u << i) || sl->playing ||
+		    sl->restart_owed)
+			continue;
+		sl->used = 1;
+		sl->stop_owed = 1;
+	}
+	s->stops_unsure = 0;
+	s->stops_lost = 0;
+	s->next_stops_ms = s->clock_ms + T150_STOP_RETRY_MS;
 }
 
 /* Whether any slot is still waiting for a stop the wheel would not take. */
@@ -666,11 +707,23 @@ session_safe_state(struct t150_session *s, const char *why, int keep_intent)
 {
 	uint8_t stopped[T150_SLOT_MAX];
 	uint8_t held[T150_SLOT_MAX];
-	unsigned int lost0 = atomic_load(&s->be->lost);
+	unsigned int lost0;
 	size_t i;
 
 	if (s->verbose && why != NULL)
 		daemon_log("safe state: %s\n", why);
+
+	/*
+	 * A refusal no tick has seen yet counts now, whatever its pace: the
+	 * stops below are the ones that have to land, and a client can go
+	 * between the refusal and the next tick. On a host mixer it is also
+	 * what makes the pass below write anything, since the mixer believes
+	 * the refused stop was taken.
+	 */
+	session_notice_lost(s);
+	if (s->stops_lost)
+		owe_lost_stops(s);
+	lost0 = s->lost;
 
 	/*
 	 * Every stop goes out first and nothing is forgotten until they have
@@ -703,6 +756,8 @@ session_safe_state(struct t150_session *s, const char *why, int keep_intent)
 	    (s->be->drain(s->be->priv) != 0 ||
 	     atomic_load(&s->be->lost) != lost0))
 		memset(stopped, 0, sizeof(stopped));
+	else
+		s->stops_unsure = 0;	/* every one of them landed */
 
 	/*
 	 * Which is also where the watchdog's recovery stops. A slot is parked
@@ -1029,6 +1084,11 @@ t150_session_inherit_debts(struct t150_session *to,
 		to->slots[i].used = 1;
 		to->slots[i].stop_owed = 1;
 	}
+	/* And a stop the writer may still see refused, or has. */
+	to->stops_unsure |= from->stops_unsure;
+	if (from->stops_lost || from->lost != atomic_load(&from->be->lost))
+		to->stops_lost = 1;
+	to->next_stops_ms = from->next_stops_ms;
 
 	if ((from->settings_lost & LOST_SPRING) ||
 	    from->lost != atomic_load(&from->be->lost))
@@ -2358,6 +2418,36 @@ session_forget_wire(struct t150_session *s)
 }
 
 /*
+ * A packet the backend dropped. Nothing here can say which, so what this can
+ * do is stop believing the wheel holds what it was told, and owe the error to
+ * the next upload the way a synchronous refusal does.
+ */
+static void
+session_notice_lost(struct t150_session *s)
+{
+	if (s->lost == atomic_load(&s->be->lost))
+		return;
+
+	s->lost = atomic_load(&s->be->lost);
+	session_forget_wire(s);
+	/* A stop may have been it: see owe_lost_stops. */
+	s->stops_lost = s->stops_unsure != 0;
+	/* And the device settings, below the watchdog. */
+	s->settings_lost = LOST_SPRING | LOST_REST;
+	/*
+	 * And the starts, because the packet that went missing may have been
+	 * one: a play is answered 0 at queue time like any other, so the game
+	 * believes its effect is running and will never ask again. Re-teaching
+	 * the parameters alone would leave the wheel loaded and silent. A
+	 * start it is already playing costs one packet, which is what every
+	 * re-acquire and the emitter's own re-play both already spend.
+	 */
+	s->replay_starts = 1;
+	s->replay_why = ", a packet went missing";
+	s->io_err = 1;
+}
+
+/*
  * Put back what the game asked for, after the wheel has been away.
  *
  * The parameters are re-taught by the pass, because forgetting the wire
@@ -2631,29 +2721,9 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 		reacquired = 1;
 	}
 
-	/*
-	 * A packet the backend dropped. Nothing here can say which, so what
-	 * this can do is stop believing the wheel holds what it was told, and
-	 * owe the error to the next upload the way a synchronous refusal does.
-	 */
-	if (s->lost != atomic_load(&s->be->lost)) {
-		s->lost = atomic_load(&s->be->lost);
-		session_forget_wire(s);
-		/* And the device settings, below the watchdog. */
-		s->settings_lost = LOST_SPRING | LOST_REST;
-		/*
-		 * And the starts, because the packet that went missing may
-		 * have been one: a play is answered 0 at queue time like any
-		 * other, so the game believes its effect is running and will
-		 * never ask again. Re-teaching the parameters alone would
-		 * leave the wheel loaded and silent. A start it is already
-		 * playing costs one packet, which is what every re-acquire
-		 * and the emitter's own re-play both already spend.
-		 */
-		s->replay_starts = 1;
-		s->replay_why = ", a packet went missing";
-		s->io_err = 1;
-	}
+	session_notice_lost(s);
+	if (s->stops_lost && now_ms >= s->next_stops_ms)
+		owe_lost_stops(s);
 
 	/*
 	 * A lights packet the backend dropped, which is only that: what the
@@ -2899,6 +2969,9 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	    s->next_emit_ms > now_ms &&
 	    next > (unsigned int)(s->next_emit_ms - now_ms))
 		next = (unsigned int)(s->next_emit_ms - now_ms);
+	if (s->stops_lost && s->next_stops_ms > now_ms &&
+	    next > (unsigned int)(s->next_stops_ms - now_ms))
+		next = (unsigned int)(s->next_stops_ms - now_ms);
 	if (s->flashing && s->next_flash_ms > now_ms &&
 	    next > (unsigned int)(s->next_flash_ms - now_ms))
 		next = (unsigned int)(s->next_flash_ms - now_ms);

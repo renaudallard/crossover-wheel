@@ -397,6 +397,12 @@ t150_classic_is_leds(const uint8_t *buf, size_t len)
 #define T150_LEDS_RETRY_MS	1000u
 
 /*
+ * How far apart the stops a wheel may have refused are sent again, so a wheel
+ * that refuses every packet is not sent sixteen of them on every tick.
+ */
+#define T150_STOP_RETRY_MS	100u
+
+/*
  * With -f, how long the full strip stays on and then off while the revs are
  * at the redline: five flashes a second, a choice made here.
  */
@@ -577,6 +583,22 @@ struct t150_session {
 	int			 early_pass;	/* -E: may emit ahead of the floor */
 	uint8_t			 next_slot;	/* where the next pass resumes */
 	uint8_t			 io_err;	/* a write failed, owed to the next upload */
+	/*
+	 * Which slots were last stopped by a packet a writer has taken and the
+	 * wheel may still refuse, a bit each. A stop like that is answered 0
+	 * when it is queued, so a slot owes nothing for it, and the count that
+	 * says a packet was refused does not say which. Kept beside the slots
+	 * rather than in them, because the game may destroy the effect before
+	 * the wheel has answered. A start clears its slot's bit, and a safe
+	 * state whose stops all landed clears every one.
+	 *
+	 * stops_lost says a packet was refused since, so all of those stops
+	 * are owed again, though no sooner than next_stops_ms, against a wheel
+	 * that refuses everything.
+	 */
+	uint16_t		 stops_unsure;
+	uint8_t			 stops_lost;
+	uint64_t		 next_stops_ms;
 	uint8_t			 replay_starts;	/* re-start what the game had playing */
 	/*
 	 * Why that replay is owed, as the tail of the line it prints. Three

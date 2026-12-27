@@ -1359,6 +1359,117 @@ test_a_queued_write_the_wheel_refused_is_taught_again(void)
 	use_normal_backend();
 }
 
+/* A playing constant in slot 0, on a wheel that has taken all of it. */
+static void
+deferred_constant(void)
+{
+	uint8_t start[2] = { 0, 1 };
+	struct t150_effect ef;
+
+	use_normal_backend();
+	reset_session();
+	hello(0);
+	use_deferred_backend();
+	constant(&ef, 0, 10000);
+	upload_at(&ef, 0);
+	frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_OK, T150_ERR_NONE);
+	(void)tick(0);
+	deferred_run();
+	drain_log();
+}
+
+/*
+ * A stop the wheel refuses after the writer took it is sent again.
+ *
+ * It was answered 0 when it was queued, so the slot owed nothing: no tick, no
+ * watchdog and no safe state ever stopped it again, and the wheel pulled on
+ * after the game had gone. The same for an effect destroyed, whose slot the
+ * game sees as empty by then.
+ */
+static void
+test_a_stop_refused_late_is_sent_again(void)
+{
+	const uint8_t slot = 0;
+	uint8_t start[2] = { 0, 1 };
+	struct t150_session next;
+	struct t150_effect ef;
+	uint8_t op;
+
+	for (op = 0; op < 2; op++) {
+		deferred_constant();
+		frame(op ? T150_OP_EFFECT_DESTROY : T150_OP_EFFECT_STOP, &slot,
+		    1, 10, T150_OP_OK, T150_ERR_NONE);
+		deferred_refuse_at = 1;
+		deferred_run();
+		expect_log("the wheel took no stop", "");
+		(void)tick(20);
+		deferred_run();
+		if (!log_contains("write 4: 41 00 00 01\n"))
+			fail("a stop refused late is sent again");
+		if (sess.slots[0].stop_owed || sess.slots[0].used != !op)
+			fail("and the slot is as the game left it");
+
+		/* Refused again: again, though not on every tick. */
+		sess.lost = atomic_load(&be.lost) - 1;
+		(void)tick(30);
+		deferred_run();
+		if (log_contains("write 4: 41 00 00 01\n"))
+			fail("a stop is sent again on every tick");
+		if (tick(40) > 20 + T150_STOP_RETRY_MS - 40)
+			fail("the daemon sleeps past the next try");
+		(void)tick(20 + T150_STOP_RETRY_MS);
+		deferred_run();
+		if (!log_contains("write 4: 41 00 00 01\n"))
+			fail("a stop refused twice is not sent again");
+	}
+
+	/* An effect started since is not stopped by it. */
+	deferred_constant();
+	frame(T150_OP_EFFECT_STOP, &slot, 1, 10, T150_OP_OK, T150_ERR_NONE);
+	constant(&ef, 0, 5000);
+	upload_at(&ef, 10);
+	frame(T150_OP_EFFECT_START, start, 2, 10, T150_OP_OK, T150_ERR_NONE);
+	deferred_refuse_at = 1;
+	deferred_run();
+	(void)tick(20);
+	deferred_run();
+	if (log_contains("write 4: 41 00 00 01\n"))
+		fail("a lost stop is sent to an effect started since");
+
+	/* A client that leaves before any tick has seen the refusal. */
+	deferred_constant();
+	frame(T150_OP_EFFECT_STOP, &slot, 1, 10, T150_OP_OK, T150_ERR_NONE);
+	deferred_refuse_at = 1;
+	deferred_run();
+	t150_session_end(&sess, NULL);
+	if (!log_contains("write 4: 41 00 00 01\n"))
+		fail("the safe state passes over a stop refused late");
+
+	/* Nor is one the wheel took sent again for a later refusal. */
+	drain_log();
+	be.lost++;
+	(void)tick(500);
+	deferred_run();
+	if (log_contains("write 4: 41 00 00 01\n"))
+		fail("a stop known to have landed is sent again");
+
+	/* And one refused in the safe state itself, across a handover. */
+	deferred_constant();
+	frame(T150_OP_EFFECT_DESTROY, &slot, 1, 10, T150_OP_OK,
+	    T150_ERR_NONE);
+	deferred_refuse_at = 1;
+	t150_session_end(&sess, NULL);
+	t150_session_init(&next, &be, TOKEN);
+	t150_session_inherit_debts(&next, &sess);
+	sess = next;
+	(void)tick(600);
+	deferred_run();
+	if (!log_contains("write 4: 41 00 00 01\n"))
+		fail("the next session does not know of the refused stop");
+
+	use_normal_backend();
+}
+
 /*
  * A start puts a ramp back to its beginning, with or without the upload the
  * proxy sends ahead of it.
@@ -6089,6 +6200,7 @@ main(void)
 	test_an_idle_writer_emits_ahead_of_the_floor();
 	test_a_queued_stop_the_wheel_refused_keeps_the_slot();
 	test_a_queued_write_the_wheel_refused_is_taught_again();
+	test_a_stop_refused_late_is_sent_again();
 	test_a_refusal_during_the_safe_state_is_not_lost();
 	test_a_failed_pass_is_not_brought_forward();
 	test_the_floor_holds_unless_asked_otherwise();
