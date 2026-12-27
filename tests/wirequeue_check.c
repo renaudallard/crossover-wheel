@@ -382,6 +382,43 @@ test_a_whole_set_uploaded_twice_replaces_itself_in_place(void)
 }
 
 /*
+ * A slot loaded as a constant, a spring and a constant again before the
+ * writer reaches any of it. The blocks of the three are the same ones, so the
+ * last constant's have to stay behind the spring's.
+ */
+static void
+test_another_class_in_the_slot_is_not_passed(void)
+{
+	struct t150_wirequeue q;
+
+	t150_wq_init(&q);
+	FIRST(&q);
+	UPDATE(&q, 0x10);
+	COMMIT(&q, 0xe8);
+	PUSH(&q, 0x05, 0x1c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46,
+	    0x54);
+	PUSH(&q, 0x05, 0x0e, 0x00, 0x32, 0x32, 0x00, 0x00, 0x00, 0x00, 0x54,
+	    0x54);
+	PUSH(&q, 0x01, 0x00, 0x40, 0x40, 0xe8, 0x00, 0x00, 0x00, 0x00, 0x0e,
+	    0x00, 0x1c, 0x00, 0x00, 0x00);
+	FIRST(&q);
+	UPDATE(&q, 0x20);
+	COMMIT(&q, 0xe8);
+
+	check_int("three sets wait as three", (long)t150_wq_depth(&q), 9);
+	check_next("the constant's first", &q, "02 1c 00 00 00 00 00 00 00");
+	check_next("its update as it was", &q, "03 0e 00 10");
+	(void)next(&q);
+	check_next("the spring's first", &q,
+	    "05 1c 00 00 00 00 00 00 00 46 54");
+	check_next("its update", &q, "05 0e 00 32 32 00 00 00 00 54 54");
+	(void)next(&q);
+	check_next("the new constant's first", &q,
+	    "02 1c 00 00 00 00 00 00 00");
+	check_next("and its update", &q, "03 0e 00 20");
+}
+
+/*
  * Two effects modulating at once, which is what a game actually does: the
  * depth is set by how many effects there are, not by how fast they change.
  */
@@ -906,6 +943,7 @@ main(void)
 	test_levels_behind_a_stop_still_coalesce();
 	test_a_commit_does_not_overtake_its_own_first_and_update();
 	test_a_whole_set_uploaded_twice_replaces_itself_in_place();
+	test_another_class_in_the_slot_is_not_passed();
 	test_depth_is_bounded_by_the_effects_not_by_the_rate();
 	test_a_full_queue_keeps_what_it_accepted();
 	test_a_full_queue_refuses_rather_than_lying();

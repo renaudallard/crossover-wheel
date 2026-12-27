@@ -102,6 +102,13 @@ is_parameter(uint8_t op)
 	    op == T150_FF_COMMIT_F0;
 }
 
+/* A first or an update, which writes a parameter block, unlike a commit. */
+static int
+is_block(uint8_t op)
+{
+	return is_parameter(op) && op != T150_FF_COMMIT_F0;
+}
+
 /*
  * Whether a waiting packet carries parameters of the effect in this slot. The
  * commit names the slot, and a first and an update the slot's two parameter
@@ -127,16 +134,27 @@ parameter_of(const struct t150_wire *w, uint8_t slot)
  * than same_parameter's. A play and a stop for one slot are different
  * parameters and the same target, and so are an autocenter enable and its
  * disable.
+ *
+ * And so are a constant's first and a spring's for one slot: the class byte
+ * says how the block is laid out, the id behind it which block it is. Told
+ * apart by the class, a slot loaded as a constant, a spring and a constant
+ * again had the last constant merge into the one ahead of the spring, and the
+ * wheel was left with the spring's block under a constant's commit.
  */
 static int
 same_target(const struct t150_wire *a, const uint8_t *buf, size_t len)
 {
 	size_t n;
 
-	if (a->len == 0 || a->buf[0] != buf[0])
+	if (a->len == 0)
 		return 0;
 
 	n = target_len(buf[0]);
+	if (is_block(a->buf[0]) && is_block(buf[0]))
+		return n <= a->len && n <= len &&
+		    memcmp(a->buf + 1, buf + 1, n - 1) == 0;
+	if (a->buf[0] != buf[0])
+		return 0;
 
 	return n <= a->len && n <= len && memcmp(a->buf, buf, n) == 0;
 }
