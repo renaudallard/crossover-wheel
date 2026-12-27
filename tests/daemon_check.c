@@ -1662,6 +1662,56 @@ test_a_finished_ramp_stops_pinning_the_timeout(void)
 }
 
 /*
+ * A ramp with a start delay and two iterations: at its start until the delay
+ * is over, then a slide from start to end, and then the same slide again. It
+ * was walked as one slide from the moment of the start, so it had reached its
+ * end before the wheel played any of it.
+ */
+static void
+test_a_ramp_waits_for_its_delay_and_repeats(void)
+{
+	static const struct {
+		uint64_t	at;
+		int32_t		level;
+	} want[] = {
+		{ 100, 0 }, { 200, 0 }, { 300, 5000 }, { 380, 9000 },
+		{ 400, 0 }, { 500, 5000 }, { 580, 9000 }
+	};
+	const uint8_t start[2] = { 0, 2 };
+	uint8_t buf[T150_PROTO_EFFECT_LEN];
+	struct t150_effect ef;
+	size_t i;
+
+	reset_session();
+	hello(0);
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_RAMP;
+	ef.duration = 200000;
+	ef.start_delay = 200000;
+	ef.direction = 9000;
+	ef.gain = T150_DI_MAX;
+	ef.u.ramp.end = 10000;
+	frame(T150_OP_EFFECT_UPLOAD, buf, pack(buf, &ef), 0, T150_OP_OK,
+	    T150_ERR_NONE);
+	frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_OK, T150_ERR_NONE);
+	for (i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
+		frame(T150_OP_KEEPALIVE, NULL, 0, want[i].at, T150_OP_OK,
+		    T150_ERR_NONE);
+		(void)tick(want[i].at);
+		if (sess.slots[0].ef.u.constant.magnitude != want[i].level) {
+			fprintf(stderr, "FAIL a ramp at %llu ms: want %d, got "
+			    "%d\n", (unsigned long long)want[i].at,
+			    want[i].level,
+			    sess.slots[0].ef.u.constant.magnitude);
+			failures++;
+		}
+	}
+	(void)tick(600);
+	if (sess.slots[0].playing)
+		fail("a ramp plays on after its last iteration");
+}
+
+/*
  * An effect longer than the commit's sixteen bits of milliseconds plays for
  * as long as the game asked, and no longer. The wheel is told it is endless,
  * and the tick ends it.
@@ -6308,6 +6358,7 @@ main(void)
 	test_an_upload_does_not_rewind_a_running_ramp();
 	test_an_upload_after_the_end_does_not_rewind_a_ramp();
 	test_a_finished_ramp_stops_pinning_the_timeout();
+	test_a_ramp_waits_for_its_delay_and_repeats();
 	test_a_long_effect_plays_for_all_of_it();
 	test_the_end_of_an_effect_counts_delay_and_iterations();
 	test_an_inherited_stop_is_released_across_a_re_acquire();

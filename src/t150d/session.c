@@ -2288,9 +2288,17 @@ ramp_level(const struct t150_slot *sl, uint64_t now_ms)
 	if (total == 0)
 		return sl->ramp.end;
 
+	/*
+	 * Inside the window slot_expired describes: the slide begins when the
+	 * start delay is over, and every iteration is a slide of its own.
+	 */
 	elapsed = now_ms - sl->started_ms;
-	if (elapsed >= total)
+	if (elapsed < sl->ef.start_delay / 1000)
+		return sl->ramp.start;
+	elapsed -= sl->ef.start_delay / 1000;
+	if (elapsed / total >= (sl->iterations > 0 ? sl->iterations : 1))
 		return sl->ramp.end;
+	elapsed %= total;
 
 	span = (int64_t)sl->ramp.end - sl->ramp.start;
 
