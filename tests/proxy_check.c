@@ -982,6 +982,16 @@ test_a_new_daemon(void)
 	heard("a new daemon after the game came back gets both",
 	    "stop all, hello, upload 0, start 0 x1, upload 1, start 1 x3");
 
+	/* The same after two pauses, the first one's end having failed. */
+	command(dev, DISFFC_PAUSE);
+	d_stop();
+	command(dev, DISFFC_CONTINUE);
+	command(dev, DISFFC_PAUSE);
+	command(dev, DISFFC_CONTINUE);
+	d_again(a);
+	heard("a new daemon after two pauses gets both",
+	    "stop all, hello, upload 0, start 0 x1, upload 1, start 1 x3");
+
 	/* One that answers an error first gets the other all the same. */
 	d_refuse_slot = 1;
 	d_restart(a);

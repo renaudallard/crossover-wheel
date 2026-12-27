@@ -414,6 +414,7 @@ t150_effect_stop_all(int reset)
 void
 t150_effect_all_paused(void)
 {
+	LONG owed, quiet;
 	size_t i;
 
 	EnterCriticalSection(&order);
@@ -426,15 +427,15 @@ t150_effect_all_paused(void)
 			continue;
 		/*
 		 * A start that never reached the wheel is not the continue's
-		 * to put back: only what was really playing is. Before the
-		 * test below rather than after it, because a start the wheel
-		 * never heard is not playing and would otherwise keep its debt
-		 * across the pause and have the next upload start a force on a
-		 * wheel the game has just quietened.
+		 * to put back: only what was really playing is, or was being
+		 * started again for the game, which believes it on. The debt
+		 * goes in any case, or the next upload would start a force on
+		 * a wheel the game has just quietened.
 		 */
-		(void)InterlockedIncrement(&e->quiet_gen);
-		(void)InterlockedExchange(&e->start_owed, 0);
-		if (!still_playing(e))
+		quiet = InterlockedIncrement(&e->quiet_gen) - 1;
+		owed = InterlockedExchange(&e->start_owed, 0);
+		if (!still_playing(e) && (owed == 0 || owed - 1 != quiet ||
+		    e->owed_until != UINT64_MAX))
 			continue;
 		/*
 		 * Only from playing to paused, never the other way. Reading
