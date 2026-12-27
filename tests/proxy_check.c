@@ -571,6 +571,31 @@ test_the_actuators(void)
 	heard("all are released", "destroy 0, destroy 1, destroy 2");
 }
 
+/* DIES_SOLO stops every other force of the device first, and only those. */
+static void
+test_solo(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *a = constant(dev, 5000, INFINITE);
+	IDirectInputEffect *b = constant(dev, 6000, INFINITE);
+	IDirectInputEffect *c = constant(dev, 7000, INFINITE);
+
+	(void)IDirectInputEffect_Start(a, 1, 0);
+	(void)IDirectInputEffect_Start(b, 1, 0);
+	(void)IDirectInputEffect_Start(a, 1, DIES_SOLO);
+	(void)IDirectInputEffect_Start(a, 1, DIES_SOLO);
+	heard("a solo start stops what else plays",
+	    "upload 0, upload 1, upload 2, start 0 x1, start 1 x1, stop 1, "
+	    "start 0 x1, start 0 x1");
+	if (playing(b) || !playing(a))
+		fail("after a solo start the wrong force plays");
+	(void)IDirectInputEffect_Release(a);
+	(void)IDirectInputEffect_Release(b);
+	(void)IDirectInputEffect_Release(c);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("all are released", "destroy 0, destroy 1, destroy 2");
+}
+
 /*
  * A force whose length ran out is over for everything, not only for a game
  * that asks: neither a continue nor a new daemon plays it again.
@@ -653,6 +678,7 @@ main(void)
 	test_repeats();
 	test_a_pause();
 	test_the_actuators();
+	test_solo();
 	test_a_force_that_ended();
 	test_a_refused_start();
 

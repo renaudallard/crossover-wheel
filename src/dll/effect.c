@@ -1234,6 +1234,70 @@ eff_GetParameters(IDirectInputEffect *self, DIEFFECT *p, DWORD flags)
 	return DI_OK;
 }
 
+static HRESULT
+stop_effect(struct effect_obj *e)
+{
+	uint8_t slot = (uint8_t)e->slot;
+
+	/*
+	 * A start that never reached the wheel is dropped here, before the
+	 * call so that it holds whichever answer comes back. A game that stops
+	 * an effect the wheel never heard the start for has changed its mind,
+	 * and the next upload would otherwise carry it.
+	 */
+	(void)InterlockedIncrement(&e->quiet_gen);
+	(void)InterlockedExchange(&e->start_owed, 0);
+
+	if (t150_client_call(T150_OP_EFFECT_STOP, &slot, 1) != 0) {
+		/*
+		 * The slot may simply not be downloaded, which is what the
+		 * daemon says when a reset cleared it. DIERR_NOTDOWNLOADED
+		 * describes that; DIERR_INPUTLOST claims the device went
+		 * away and sends the game into a reacquire loop it cannot
+		 * win. Either way the effect is not running.
+		 *
+		 * And whatever upload() believes the daemon holds is no longer
+		 * safe to skip against, for the same reason a refused start is
+		 * not: this is the daemon saying it does not have the slot.
+		 */
+		e->playing = 0;
+		e->paused = 0;
+		e->sent_valid = 0;
+		return DIERR_NOTDOWNLOADED;
+	}
+	e->playing = 0;
+	/*
+	 * And it is not owed back by a continue. The pause records what was
+	 * running so DISFFC_CONTINUE can restore it, and a game is free to
+	 * stop an effect while paused - on a menu, which is exactly when a
+	 * game is paused. Leaving the record standing had the continue start
+	 * a force the player had just turned off.
+	 */
+	e->paused = 0;
+
+	return DI_OK;
+}
+
+/*
+ * What DIES_SOLO asks for: every other effect of the device stopped before
+ * this one starts. Only those with something to stop, since a game may start
+ * a force this way on every frame.
+ */
+static void
+stop_others(struct effect_obj *e)
+{
+	struct effect_obj *seen[T150_SLOT_MAX];
+	size_t n, i;
+
+	n = registry_snapshot(seen, e->dev);
+	for (i = 0; i < n; i++) {
+		if (seen[i] != e && (still_playing(seen[i]) ||
+		    seen[i]->paused || seen[i]->start_owed))
+			(void)stop_effect(seen[i]);
+		IDirectInputEffect_Release(&seen[i]->iface);
+	}
+}
+
 /*
  * What a failed call to the daemon means to the game.
  *
@@ -1321,6 +1385,9 @@ start_effect(struct effect_obj *e, DWORD iterations, DWORD flags)
 		    (unsigned long)iterations);
 	}
 
+	if (flags & DIES_SOLO)
+		stop_others(e);
+
 	/*
 	 * A refused start is the daemon saying it does not hold this slot, so
 	 * whatever upload() believes it has is wrong. send_start clears that,
@@ -1379,46 +1446,7 @@ eff_Start(IDirectInputEffect *self, DWORD iterations, DWORD flags)
 static HRESULT WINAPI
 eff_Stop(IDirectInputEffect *self)
 {
-	struct effect_obj *e = from_iface(self);
-	uint8_t slot = (uint8_t)e->slot;
-
-	/*
-	 * A start that never reached the wheel is dropped here, before the
-	 * call so that it holds whichever answer comes back. A game that stops
-	 * an effect the wheel never heard the start for has changed its mind,
-	 * and the next upload would otherwise carry it.
-	 */
-	(void)InterlockedIncrement(&e->quiet_gen);
-	(void)InterlockedExchange(&e->start_owed, 0);
-
-	if (t150_client_call(T150_OP_EFFECT_STOP, &slot, 1) != 0) {
-		/*
-		 * The slot may simply not be downloaded, which is what the
-		 * daemon says when a reset cleared it. DIERR_NOTDOWNLOADED
-		 * describes that; DIERR_INPUTLOST claims the device went
-		 * away and sends the game into a reacquire loop it cannot
-		 * win. Either way the effect is not running.
-		 *
-		 * And whatever upload() believes the daemon holds is no longer
-		 * safe to skip against, for the same reason a refused start is
-		 * not: this is the daemon saying it does not have the slot.
-		 */
-		e->playing = 0;
-		e->paused = 0;
-		e->sent_valid = 0;
-		return DIERR_NOTDOWNLOADED;
-	}
-	e->playing = 0;
-	/*
-	 * And it is not owed back by a continue. The pause records what was
-	 * running so DISFFC_CONTINUE can restore it, and a game is free to
-	 * stop an effect while paused - on a menu, which is exactly when a
-	 * game is paused. Leaving the record standing had the continue start
-	 * a force the player had just turned off.
-	 */
-	e->paused = 0;
-
-	return DI_OK;
+	return stop_effect(from_iface(self));
 }
 
 static HRESULT WINAPI
