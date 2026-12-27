@@ -444,6 +444,30 @@ set_bottle_env()
 	say "  (old file kept as .crossover-wheel.bak)"
 }
 
+# Keep a file nobody else has a copy of before it is replaced, and refuse when
+# another one was kept before it. The same one put back by hand is no other.
+keep_backup()
+{
+	if ! [ -f "$1.crossover-wheel.bak" ]; then
+		say "  keeping the old ${1##*/} as .crossover-wheel.bak"
+		if [ "$DRYRUN" -eq 1 ]; then
+			run cp "$1" "$1.crossover-wheel.bak"
+		elif stage "$1" "$1.crossover-wheel.bak"; then
+			mv "$1.crossover-wheel.bak.new" \
+			    "$1.crossover-wheel.bak"
+		else
+			die "could not keep $1, which is unchanged"
+		fi
+	elif cmp -s "$1" "$1.crossover-wheel.bak"; then
+		say "  the old ${1##*/} is already kept as .crossover-wheel.bak"
+	else
+		warn "${1##*/} is neither the proxy nor a Wine builtin, and a"
+		warn "backup of an earlier one already exists. Overwriting it"
+		warn "would lose a file nobody else has a copy of."
+		die "move $1 aside yourself first"
+	fi
+}
+
 install_proxy()
 {
 	step "the proxy into a bottle"
@@ -513,16 +537,7 @@ install_proxy()
 	# a copy of was gone.
 	if [ -f "$sys32/dinput8.dll" ] && ! is_our_proxy "$sys32/dinput8.dll" &&
 	    ! is_wine_builtin "$sys32/dinput8.dll"; then
-		if [ -f "$sys32/dinput8.dll.crossover-wheel.bak" ]; then
-			warn "dinput8.dll is neither the proxy nor a Wine"
-			warn "builtin, and a backup of an earlier one already"
-			warn "exists. Overwriting it would lose a file nobody"
-			warn "else has a copy of."
-			die "move $sys32/dinput8.dll aside yourself first"
-		fi
-		say "  keeping the old dinput8.dll as .crossover-wheel.bak"
-		run cp "$sys32/dinput8.dll" \
-		    "$sys32/dinput8.dll.crossover-wheel.bak"
+		keep_backup "$sys32/dinput8.dll"
 	fi
 
 	# Look at dinput8_orig.dll before overwriting it, because it is not
@@ -546,17 +561,11 @@ install_proxy()
 			say "  replacing it with the real one, which repairs it"
 		elif is_wine_builtin "$sys32/dinput8_orig.dll"; then
 			say "  dinput8_orig.dll was already a builtin, refreshing"
-		elif [ -f "$sys32/dinput8_orig.dll.crossover-wheel.bak" ]; then
-			warn "dinput8_orig.dll is not a Wine builtin and a"
-			warn "backup of an earlier one already exists."
-			die "move $sys32/dinput8_orig.dll aside yourself first"
 		else
-			say "  dinput8_orig.dll is something else, keeping"
-			say "  it as .crossover-wheel.bak. If another tool put"
-			say "  it there, it chain-loads through this name too"
-			say "  and the two cannot both use it."
-			run cp "$sys32/dinput8_orig.dll" \
-			    "$sys32/dinput8_orig.dll.crossover-wheel.bak"
+			keep_backup "$sys32/dinput8_orig.dll"
+			say "  If another tool put it there, it chain-loads"
+			say "  through this name too and the two cannot both"
+			say "  use it."
 		fi
 	fi
 

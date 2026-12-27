@@ -427,6 +427,38 @@ test_a_third_party_wrapper_is_never_lost()
 	    fail "the second wrapper was destroyed"
 }
 
+# Putting the backup back by hand is how a person undoes an install, and the
+# file is no other than the one that is kept already.
+test_a_backup_put_back_is_installed_over_again()
+{
+	sys32=$work/bottles/alpha/drive_c/windows/system32
+
+	build_tree alpha
+	for f in dinput8.dll dinput8_orig.dll; do
+		printf 'MZ somebody else wrote this %s\n' "$f" > "$sys32/$f"
+	done
+	run_install "" --no-binaries --no-app || fail "a wrapper was refused"
+	for f in dinput8.dll dinput8_orig.dll; do
+		cp "$sys32/$f.crossover-wheel.bak" "$sys32/$f"
+	done
+	run_install "" --no-binaries --no-app ||
+	    fail "an install over a backup put back was refused"
+	grep -aq T150_ENDPOINT "$sys32/dinput8.dll" ||
+	    fail "the proxy is not in place after it"
+	for f in dinput8.dll dinput8_orig.dll; do
+		grep -aq "somebody else wrote this $f" \
+		    "$sys32/$f.crossover-wheel.bak" ||
+		    fail "the backup of $f was lost"
+	done
+
+	# Another file under the second name is refused as under the first.
+	printf 'MZ a second wrapper\n' > "$sys32/dinput8_orig.dll"
+	run_install "" --no-binaries --no-app &&
+	    fail "a stale backup of dinput8_orig.dll let another be lost"
+	grep -aq 'a second wrapper' "$sys32/dinput8_orig.dll" ||
+	    fail "the second dinput8_orig.dll was destroyed"
+}
+
 # The proxy and the builtin copied beside it are both x86_64, so a 32-bit
 # bottle cannot use either. What says which it is, is the architecture of what
 # is already in system32.
@@ -632,6 +664,7 @@ test_the_hidapi_setting_is_matched_by_value
 test_the_mfi_setting_is_matched_by_value
 test_hidraw_is_turned_off_in_the_bottle
 test_a_third_party_wrapper_is_never_lost
+test_a_backup_put_back_is_installed_over_again
 test_a_32_bit_bottle_is_refused
 test_only_a_64_bit_builtin_is_taken
 test_a_copy_that_fails_changes_nothing
