@@ -770,17 +770,25 @@ session_safe_state(struct t150_session *s, const char *why, int keep_intent)
 	 */
 	if (s->be->drain != NULL &&
 	    (s->be->drain(s->be->priv) != 0 ||
-	     atomic_load(&s->be->lost) != lost0))
-		memset(stopped, 0, sizeof(stopped));
-	else
+	     atomic_load(&s->be->lost) != lost0)) {
+		/*
+		 * Only a stop not seen to land is in doubt. A slot the
+		 * watchdog parked before was stopped then, and nothing went
+		 * out for it now.
+		 */
+		for (i = 0; i < T150_SLOT_MAX; i++) {
+			if (s->stops_unsure & 1u << i)
+				stopped[i] = 0;
+		}
+	} else
 		s->stops_unsure = 0;	/* every one of them landed */
 
 	/*
 	 * Which is also where the watchdog's recovery stops. A slot is parked
-	 * below only when its stop landed, so once the drain has taken every
-	 * answer back nothing is parked: every slot goes to stop_owed instead
-	 * and a client that comes back gets nothing put back. That is the
-	 * safe direction, since a stop the wheel would not take has to win
+	 * below only when its stop landed, so once the drain has taken the
+	 * answers back nothing stopped here is parked: each goes to stop_owed
+	 * instead and a client that comes back does not get it put back. That
+	 * is the safe direction, since a stop the wheel would not take has to win
 	 * over a restart of the same effect, and it is the older machinery
 	 * doing what it always did. It is not covered by the recovery, and
 	 * crossover-wheeld(8) says so.

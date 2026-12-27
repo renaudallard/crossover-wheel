@@ -1211,6 +1211,25 @@ use_normal_backend(void)
 	deferred_refuse_at = 0;
 }
 
+/* A playing constant in slot 0, on a wheel that has taken all of it. */
+static void
+deferred_constant(void)
+{
+	uint8_t start[2] = { 0, 1 };
+	struct t150_effect ef;
+
+	use_normal_backend();
+	reset_session();
+	hello(0);
+	use_deferred_backend();
+	constant(&ef, 0, 10000);
+	upload_at(&ef, 0);
+	frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_OK, T150_ERR_NONE);
+	(void)tick(0);
+	deferred_run();
+	drain_log();
+}
+
 /*
  * The safe state may not forget a slot on a stop that was only queued.
  *
@@ -1333,6 +1352,39 @@ test_a_refusal_during_the_safe_state_is_not_lost(void)
 }
 
 /*
+ * A slot the watchdog has parked keeps its place when a later safe state sees
+ * some other packet refused. Its own stop landed long before. The log said it
+ * was put back when the game returned, and it was stopped instead.
+ */
+static void
+test_a_parked_slot_outlives_a_refusal_that_is_not_its_own(void)
+{
+	deferred_constant();
+	(void)tick(T150_WATCHDOG_MS);
+	deferred_run();
+	if (!sess.slots[0].restart_owed)
+		fail("the watchdog did not park the slot");
+
+	/* A wheel taken anew arms the watchdog again, and refuses its gain. */
+	be.epoch++;
+	deferred_refuse_at = 1;
+	(void)tick(700);
+	deferred_run();
+	if (!sess.slots[0].restart_owed || sess.slots[0].stop_owed)
+		fail("a refused gain cost a parked slot its place");
+	drain_log();
+
+	frame(T150_OP_KEEPALIVE, NULL, 0, 2000, T150_OP_OK, T150_ERR_NONE);
+	(void)tick(2000);
+	(void)tick(2000 + T150_EMIT_MS);
+	deferred_run();
+	if (!sess.slots[0].playing || !log_contains("write 4: 41 00 41 01"))
+		fail("the parked force did not come back with the game");
+
+	use_normal_backend();
+}
+
+/*
  * A queued write the wheel refused is re-taught rather than believed.
  *
  * The refusal carries no identity, so it is charged to whichever packet is
@@ -1402,25 +1454,6 @@ stops_left(void)
 			return 1;
 
 	return 0;
-}
-
-/* A playing constant in slot 0, on a wheel that has taken all of it. */
-static void
-deferred_constant(void)
-{
-	uint8_t start[2] = { 0, 1 };
-	struct t150_effect ef;
-
-	use_normal_backend();
-	reset_session();
-	hello(0);
-	use_deferred_backend();
-	constant(&ef, 0, 10000);
-	upload_at(&ef, 0);
-	frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_OK, T150_ERR_NONE);
-	(void)tick(0);
-	deferred_run();
-	drain_log();
 }
 
 /*
@@ -6682,6 +6715,7 @@ main(void)
 	test_only_the_packet_that_moved_is_sent();
 	test_an_idle_writer_emits_ahead_of_the_floor();
 	test_a_queued_stop_the_wheel_refused_keeps_the_slot();
+	test_a_parked_slot_outlives_a_refusal_that_is_not_its_own();
 	test_a_queued_write_the_wheel_refused_is_taught_again();
 	test_a_stop_refused_late_is_sent_again();
 	test_a_refusal_during_the_safe_state_is_not_lost();

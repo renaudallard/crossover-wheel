@@ -802,10 +802,11 @@ It applies to a stop the wheel took. With
 .Fl w
 the safe state waits for the writer to deliver its stops, and if that wait
 fails, or a packet was refused meanwhile, it can no longer say which stops
-landed: every slot then owes its stop, none is kept for the recovery, and a
-client that comes back gets nothing put back. That is the older behaviour and
-the safe direction, since a stop the wheel would not take has to win over a
-restart of the same effect.
+landed: every slot stopped just then owes its stop, none of those is kept for
+the recovery, and a client that comes back does not get them put back. That is
+the older behaviour and the safe direction, since a stop the wheel would not
+take has to win over a restart of the same effect. One the watchdog had
+stopped before, whose stop did land, is still put back.
 .Pp
 A centring spring the game had set comes back at that first frame too, and
 that one whether or not the stops landed, since a spring starts no force the
