@@ -504,9 +504,25 @@ playing(IDirectInputEffect *e)
 	return (st & DIEGES_PLAYING) != 0;
 }
 
+/* Whether a new daemon has said hello and was given an effect after it. */
+static int
+d_taught(void)
+{
+	const char *hello;
+	int r;
+
+	EnterCriticalSection(&d_lock);
+	r = (hello = strstr(d_heard, "hello")) != NULL &&
+	    strstr(hello, "upload") != NULL;
+	LeaveCriticalSection(&d_lock);
+
+	return r;
+}
+
 /*
  * A daemon started again under the game, which goes on setting this force
- * until the proxy has found the new one.
+ * until the proxy has found the new one. Not until that is answered DI_OK: for
+ * a moment it is without the daemon being asked.
  */
 static void
 d_restart(IDirectInputEffect *e)
@@ -518,7 +534,7 @@ d_restart(IDirectInputEffect *e)
 		fail("the stand-in daemon did not start again");
 		return;
 	}
-	while (IDirectInputEffect_Download(e) != DI_OK &&
+	while ((void)IDirectInputEffect_Download(e), !d_taught() &&
 	    GetTickCount64() < until)
 		Sleep(20);
 }
