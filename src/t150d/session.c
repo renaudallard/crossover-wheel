@@ -2302,7 +2302,7 @@ ramp_level(const struct t150_slot *sl, uint64_t now_ms)
 	if (elapsed < sl->ef.start_delay / 1000)
 		return sl->ramp.start;
 	elapsed -= sl->ef.start_delay / 1000;
-	if (elapsed / total >= (sl->iterations > 0 ? sl->iterations : 1))
+	if (slot_expired(sl, now_ms))
 		return sl->ramp.end;
 	elapsed %= total;
 
@@ -2324,11 +2324,6 @@ ramp_level(const struct t150_slot *sl, uint64_t now_ms)
 static int
 slot_expired(const struct t150_slot *sl, uint64_t now_ms)
 {
-	uint64_t total;
-
-	if (sl->ef.duration == T150_DURATION_INFINITE || sl->ef.duration == 0)
-		return 0;
-
 	/*
 	 * Everything the wheel was told, not the duration alone.
 	 *
@@ -2341,15 +2336,35 @@ slot_expired(const struct t150_slot *sl, uint64_t now_ms)
 	 * on this answer. A game asking for a three second delay had its
 	 * effect stopped two seconds before the wheel would have begun it, and
 	 * one asking for three iterations had two of them cut off.
-	 *
-	 * The iteration count is read the way t150_enc_control writes it: zero
-	 * means one pass.
 	 */
-	total = (uint64_t)(sl->ef.start_delay / 1000) +
-	    (uint64_t)(sl->iterations > 0 ? sl->iterations : 1) *
-	    (uint64_t)(sl->ef.duration / 1000);
+	return now_ms - sl->started_ms >=
+	    t150_effect_span_ms(&sl->ef, sl->iterations);
+}
 
-	return now_ms - sl->started_ms >= total;
+/*
+ * Whether the T150 is about to run out of passes of an effect that repeats
+ * until it is stopped. Its play packet counts T150_FF_LOOP_MAX of them and
+ * has no value for endless, so such an effect fell silent after those.
+ *
+ * Asked for in time for a client whose only frames are its keepalives, but not
+ * before half of the passes are through, or an effect of a millisecond or two
+ * would be played again on every tick.
+ */
+static int
+passes_run_out(const struct t150_session *s, const struct t150_slot *sl,
+    uint64_t now_ms)
+{
+	uint64_t el = now_ms - sl->started_ms;
+	uint64_t delay = sl->ef.start_delay / 1000;
+	uint64_t all = (uint64_t)T150_FF_LOOP_MAX * (sl->ef.duration / 1000);
+
+	/* None to run out of: a duration of 0, or one that is over at once. */
+	if (host_mixer(s) || sl->iterations != T150_ITERATIONS_INFINITE ||
+	    sl->ef.duration == T150_DURATION_INFINITE || all == 0)
+		return 0;
+
+	return el >= delay + all / 2 && el + T150_REPEAT_EARLY_MS >=
+	    delay + all;
 }
 
 /* Forget what the wheel was believed to hold, and mean to teach it again. */
@@ -2916,7 +2931,12 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	for (i = 0; i < T150_SLOT_MAX; i++) {
 		struct t150_slot *sl = &s->slots[i];
 
-		if (!sl->used || !sl->playing || !slot_expired(sl, now_ms))
+		if (!sl->used || !sl->playing)
+			continue;
+		if (passes_run_out(s, sl, now_ms) &&
+		    control(s, (uint8_t)i, 1, sl->iterations) == 0)
+			sl->started_ms = now_ms;
+		if (!slot_expired(sl, now_ms))
 			continue;
 		if (s->verbose)
 			daemon_log("slot %u %s reached the end of "

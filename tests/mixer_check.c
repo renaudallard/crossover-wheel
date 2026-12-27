@@ -310,6 +310,17 @@ test_window(void)
 	if (constant_byte(&m, &fx, 1, T150_DI_MAX, 300) != STOPPED)
 		fail("an expired effect was not released");
 
+	/* Repeated until it is stopped: no last pass, and no end to wait for. */
+	fx.iterations = T150_ITERATIONS_INFINITE;
+	if (!t150_mix_running(&fx, 100000000))
+		fail("an effect repeated for ever ended");
+	if (t150_mix_next(&fx, 100000000) != UINT64_MAX)
+		fail("an effect repeated for ever has an end to wait for");
+	/* A pass too short to see is over however often it is repeated. */
+	ef.duration = 999;
+	if (t150_mix_running(&fx, 200))
+		fail("a pass of no length ran");
+
 	/* A duration of 0 never ends, as the session has it. */
 	ef.start_delay = 0;
 	ef.duration = 0;

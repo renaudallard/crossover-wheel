@@ -424,6 +424,29 @@ test_a_force(void)
 	(void)IDirectInputDevice8_Release(dev);
 }
 
+/* A force with a length of its own ends, unless it is to repeat for ever. */
+static void
+test_repeats(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *e = constant(dev, 5000, 1000);
+
+	(void)IDirectInputEffect_Start(e, 3, 0);
+	Sleep(50);
+	if (playing(e))
+		fail("three passes of a millisecond are still playing");
+	(void)IDirectInputEffect_Start(e, 300, 0);
+	(void)IDirectInputEffect_Start(e, INFINITE, 0);
+	Sleep(400);
+	if (!playing(e))
+		fail("a force repeated for ever has ended");
+	heard("only a repeat for ever says so",
+	    "upload 0, start 0 x3, start 0 x254, start 0 x255");
+	(void)IDirectInputEffect_Release(e);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("and it is released", "destroy 0");
+}
+
 /* A pause stops what plays, and a continue starts that and nothing else. */
 static void
 test_a_pause(void)
@@ -491,6 +514,7 @@ main(void)
 	heard("the proxy says hello", "hello");
 
 	test_a_force();
+	test_repeats();
 	test_a_pause();
 	test_a_refused_start();
 

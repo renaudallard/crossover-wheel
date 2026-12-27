@@ -1743,6 +1743,47 @@ test_a_start_refused_in_its_upload_is_replayed(void)
 }
 
 /*
+ * An effect repeated until it is stopped goes on past the 254 passes a T150's
+ * play packet can ask for: it is played again before they run out, and once,
+ * not on every tick.
+ */
+static void
+test_an_endless_repeat_does_not_run_out(void)
+{
+	const uint8_t start[2] = { 0, T150_ITERATIONS_INFINITE };
+	const uint8_t slot = 0;
+	struct t150_effect ef;
+	unsigned int plays = 0;
+	uint64_t now, last = 0;
+
+	reset_session();
+	hello(0);
+	constant(&ef, 0, 10000);
+	ef.duration = 20000;		/* 254 passes are 5080 ms */
+	upload_at(&ef, 0);
+	frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_OK, T150_ERR_NONE);
+	if (!log_contains("write 4: 41 00 41 fe\n"))
+		fail("an endless repeat asks for every pass it can");
+	for (now = 150; now < 60000; now += 150) {
+		frame(T150_OP_KEEPALIVE, NULL, 0, now, T150_OP_OK,
+		    T150_ERR_NONE);
+		(void)tick(now);
+		if (log_contains("write 4: 41 00 41 fe\n")) {
+			if (now - last > 5080)
+				fail("the wheel ran out of passes");
+			last = now;
+			plays++;
+		}
+	}
+	if (plays < 11 || plays > 13)
+		fail("an endless repeat is played again too often, or not");
+	if (!sess.slots[0].playing)
+		fail("an endless repeat ended");
+	frame(T150_OP_EFFECT_STOP, &slot, 1, now, T150_OP_OK, T150_ERR_NONE);
+	expect_log("and the game's stop ends it", "write 4: 41 00 00 01\n");
+}
+
+/*
  * An effect longer than the commit's sixteen bits of milliseconds plays for
  * as long as the game asked, and no longer. The wheel is told it is endless,
  * and the tick ends it.
@@ -6391,6 +6432,7 @@ main(void)
 	test_a_finished_ramp_stops_pinning_the_timeout();
 	test_a_ramp_waits_for_its_delay_and_repeats();
 	test_a_start_refused_in_its_upload_is_replayed();
+	test_an_endless_repeat_does_not_run_out();
 	test_a_long_effect_plays_for_all_of_it();
 	test_the_end_of_an_effect_counts_delay_and_iterations();
 	test_an_inherited_stop_is_released_across_a_re_acquire();

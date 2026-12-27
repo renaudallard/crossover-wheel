@@ -378,6 +378,9 @@ table has no ninth entry, so it is not a waveform at all.
 // times: repeat count when playing, 0x01 when stopping
 ```
 
+`times` is 254 at most and has no value for endless, so the daemon plays an
+effect that repeats until it is stopped again before its passes run out.
+
 There is no erase packet. The driver's `t150_ff_erase()` sends nothing and
 just frees the slot, having observed that the Windows driver does the same.
 

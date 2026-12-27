@@ -87,26 +87,23 @@ when(const struct t150_mix_effect *fx, uint64_t now_ms, uint64_t *t,
     uint64_t *len)
 {
 	const struct t150_effect *ef = fx->ef;
-	uint64_t delay, dur, el, n;
+	uint64_t delay, el;
 
 	delay = ef->start_delay / 1000;
-	if (now_ms < fx->started_ms || now_ms - fx->started_ms < delay)
+	if (now_ms < fx->started_ms)
 		return 0;
-	el = now_ms - fx->started_ms - delay;
+	el = now_ms - fx->started_ms;
+	if (el < delay || el >= t150_effect_span_ms(ef, fx->iterations))
+		return 0;
 
-	if (ef->duration == 0 || ef->duration == T150_DURATION_INFINITE) {
-		*t = el;
-		*len = 0;
-		return 1;
+	*t = el - delay;
+	*len = 0;
+	if (ef->duration != 0 && ef->duration != T150_DURATION_INFINITE) {
+		/* At least 1, or the effect was over above. */
+		*len = ef->duration / 1000;
+		*t %= *len;
 	}
 
-	dur = ef->duration / 1000;
-	n = fx->iterations > 0 ? fx->iterations : 1;
-	if (dur == 0 || el >= n * dur)
-		return 0;
-
-	*t = el % dur;
-	*len = dur;
 	return 1;
 }
 
@@ -173,8 +170,9 @@ t150_mix_next(const struct t150_mix_effect *fx, uint64_t now_ms)
 		return UINT64_MAX;
 
 	base = now_ms - t;
-	end = start + (uint64_t)(fx->iterations > 0 ? fx->iterations : 1) *
-	    len;
+	end = t150_effect_span_ms(ef, fx->iterations);
+	if (end != UINT64_MAX)
+		end += fx->started_ms;
 	if (fade > 0) {
 		from = len > fade ? len - fade : 0;
 		if (t >= from)

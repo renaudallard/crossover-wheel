@@ -27,6 +27,13 @@
 #define T150_DURATION_INFINITE	UINT32_MAX
 
 /*
+ * The iteration count of an effect that repeats until it is stopped, which is
+ * what DirectInput's INFINITE asks Start for. A finite count is one less at
+ * most, and 0 plays once.
+ */
+#define T150_ITERATIONS_INFINITE	255u
+
+/*
  * Full scale for the DirectInput units above. Magnitudes and coefficients
  * run from -T150_DI_MAX to +T150_DI_MAX, saturations and gains from 0 to it.
  * Directions are 0 to T150_DI_DIR_MAX exclusive.
@@ -126,5 +133,25 @@ struct t150_effect {
 		struct t150_condition	condition;
 	} u;
 };
+
+/*
+ * How many milliseconds after its start an effect is over: its start delay
+ * and then every pass of its duration. UINT64_MAX for one that never ends by
+ * itself, which a duration of 0 is as well. In one place because the daemon,
+ * its mixer and the proxy each have to agree on it.
+ */
+static inline uint64_t
+t150_effect_span_ms(const struct t150_effect *ef, uint8_t iterations)
+{
+	uint64_t passes = iterations > 0 ? iterations : 1;
+
+	if (ef->duration == 0 || ef->duration == T150_DURATION_INFINITE)
+		return UINT64_MAX;
+	/* Passes of no length are over at once, however many there are. */
+	if (iterations == T150_ITERATIONS_INFINITE && ef->duration >= 1000)
+		return UINT64_MAX;
+
+	return ef->start_delay / 1000 + passes * (ef->duration / 1000);
+}
 
 #endif /* T150_EFFECT_H */

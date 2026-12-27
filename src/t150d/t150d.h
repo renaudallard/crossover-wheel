@@ -397,6 +397,12 @@ t150_classic_is_leds(const uint8_t *buf, size_t len)
 #define T150_LEDS_RETRY_MS	1000u
 
 /*
+ * How long before a T150 has played all the passes one play packet asks for
+ * an endless effect is played again. Longer than the proxy's keepalive.
+ */
+#define T150_REPEAT_EARLY_MS	200u
+
+/*
  * How far apart the stops a wheel may have refused are sent again, so a wheel
  * that refuses every packet is not sent sixteen of them on every tick.
  */

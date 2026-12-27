@@ -1201,7 +1201,9 @@ start_effect(struct effect_obj *e, DWORD iterations, DWORD flags)
 	 * after it, which against a daemon refusing starts is two identical
 	 * frames for every frame the game draws.
 	 */
-	e->iterations = iterations >= 255 ? 255 : (uint8_t)iterations;
+	e->iterations = iterations == INFINITE ? T150_ITERATIONS_INFINITE :
+	    iterations >= T150_ITERATIONS_INFINITE ?
+	    T150_ITERATIONS_INFINITE - 1 : (uint8_t)iterations;
 	(void)InterlockedExchange(&e->start_owed, 0);
 	/*
 	 * After that clear and not before it, because this call is the game
@@ -1358,15 +1360,9 @@ eff_GetEffectStatus(IDirectInputEffect *self, DWORD *out)
 	 * exists to serve, "if it is not playing, start it", would then have
 	 * restarted it from the top on the very next frame.
 	 */
-	if (e->playing && e->ef.duration != T150_DURATION_INFINITE &&
-	    e->ef.duration != 0) {
-		ULONGLONG span = (ULONGLONG)(e->ef.start_delay / 1000) +
-		    (ULONGLONG)(e->iterations > 0 ? e->iterations : 1) *
-		    (e->ef.duration / 1000);
-
-		if (GetTickCount64() - e->started_ms >= span)
-			e->playing = 0;
-	}
+	if (e->playing && GetTickCount64() - e->started_ms >=
+	    t150_effect_span_ms(&e->ef, e->iterations))
+		e->playing = 0;
 
 	*out = e->playing ? DIEGES_PLAYING : 0;
 

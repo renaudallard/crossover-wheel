@@ -47,7 +47,7 @@
  *   HELLO           32   the token, as ASCII hex
  *   BYE              0
  *   EFFECT_UPLOAD   59   see the effect layout below
- *   EFFECT_START     2   slot, iterations
+ *   EFFECT_START     2   slot, iterations (T150_ITERATIONS_INFINITE)
  *   EFFECT_STOP      1   slot
  *   EFFECT_DESTROY   1   slot
  *   SET_GAIN         4   uint32
