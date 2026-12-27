@@ -450,12 +450,35 @@ send_start(struct effect_obj *e)
 	return 0;
 }
 
+static int	upload(struct effect_obj *e);
+
+/*
+ * A start the game is not behind, for an effect that a pause or the actuators
+ * held back.
+ *
+ * The effects were left downloaded, which is the whole difference between a
+ * pause and a reset, so a start is all this takes. A refusal means the daemon
+ * does not hold the slot after all, one started again meanwhile for example,
+ * so the effect goes to it whole. Nothing else would say this start again,
+ * because the game sent one command and has no reason to send another, so one
+ * that is refused even then is left for the next upload to carry.
+ */
+static void
+start_again(struct effect_obj *e)
+{
+	LONG quiet = e->quiet_gen;
+
+	if (send_start(e) == 0)
+		return;
+	owe_start(e, quiet);
+	(void)upload(e);
+}
+
 void
 t150_effect_all_continued(void)
 {
 	struct effect_obj *seen[T150_SLOT_MAX];
 	size_t n, i;
-	LONG quiet;
 
 	/*
 	 * Cleared whether or not anything was paused, for the reason the pause
@@ -473,20 +496,7 @@ t150_effect_all_continued(void)
 			continue;
 		}
 		e->paused = 0;
-
-		/*
-		 * The effects were left downloaded, which is the whole
-		 * difference between a pause and a reset, so a start is all
-		 * this takes. A refusal means the daemon does not hold the
-		 * slot after all, and clearing sent_valid is what lets the
-		 * game's own Download go rather than being skipped. Nothing
-		 * else would say this start again, because the game sent one
-		 * continue and has no reason to send another, so it is left
-		 * for the next upload to carry.
-		 */
-		quiet = e->quiet_gen;
-		if (send_start(e) != 0)
-			owe_start(e, quiet);
+		start_again(e);
 
 		IDirectInputEffect_Release(&e->iface);
 	}
@@ -502,7 +512,6 @@ t150_effect_actuators(int on)
 {
 	struct effect_obj *seen[T150_SLOT_MAX];
 	size_t n, i;
-	LONG quiet;
 	int were_off;
 
 	EnterCriticalSection(&registry);
@@ -514,9 +523,8 @@ t150_effect_actuators(int on)
 
 	n = registry_snapshot(seen, NULL);
 	for (i = 0; i < n; i++) {
-		quiet = seen[i]->quiet_gen;
-		if (still_playing(seen[i]) && send_start(seen[i]) != 0)
-			owe_start(seen[i], quiet);
+		if (still_playing(seen[i]))
+			start_again(seen[i]);
 		IDirectInputEffect_Release(&seen[i]->iface);
 	}
 }
@@ -852,14 +860,42 @@ t150_effect_convert(struct t150_effect *ef, const DIEFFECT *p, DWORD flags)
 }
 
 /*
+ * What else was playing, on a daemon that has never heard of it.
+ *
+ * A game that holds a spring and changes only its steering force touches one
+ * of the two, and the other stayed silent for as long as nothing asked for it
+ * by name. Claimed with an exchange, so each new daemon is told once and the
+ * uploads in here do not come back to this.
+ */
+static void
+put_back_others(const struct effect_obj *e, unsigned int gen)
+{
+	static volatile LONG told_gen;
+	struct effect_obj *seen[T150_SLOT_MAX];
+	size_t n, i;
+
+	if ((unsigned int)InterlockedExchange(&told_gen, (LONG)gen) == gen)
+		return;
+
+	n = registry_snapshot(seen, NULL);
+	for (i = 0; i < n; i++) {
+		if (seen[i] != e && seen[i]->gen != gen &&
+		    (still_playing(seen[i]) || seen[i]->start_owed))
+			(void)upload(seen[i]);
+		IDirectInputEffect_Release(&seen[i]->iface);
+	}
+}
+
+/*
  * Send the effect, and put it back together if the daemon changed underneath.
  *
  * A restarted crossover-wheeld is a new daemon with an empty slot table, and
  * the game has no idea: from its side nothing failed, so it never re-creates or
  * re-starts anything. The proxy is the only thing that knows both what the game
  * asked for and that the connection is new, so it says it again on the first
- * call after a reconnect. A game that keeps updating a force, which is
- * every game, gets its force feedback back within a frame.
+ * call after a reconnect, and with it every other effect that was playing. A
+ * game that keeps updating a force, which is every game, gets its force
+ * feedback back within a frame.
  *
  * The start goes with it, because a slot the daemon has never heard of is not
  * playing however sure the game is that it is.
@@ -1036,6 +1072,8 @@ upload(struct effect_obj *e)
 	    GetTickCount64() - e->owed_ms < OWED_MS &&
 	    send_start(e) != 0)
 		(void)InterlockedExchange(&e->start_owed, owed);
+
+	put_back_others(e, gen);
 
 	return 0;
 }

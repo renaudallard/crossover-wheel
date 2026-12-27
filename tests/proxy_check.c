@@ -137,14 +137,17 @@ d_serve(SOCKET s)
 
 		EnterCriticalSection(&d_lock);
 		d_note(hdr.op, buf);
-		refuse = d_refuse != 0 && hdr.op == d_refuse;
+		refuse = d_refuse != 0 && hdr.op == d_refuse ?
+		    T150_ERR_DEVICE_IO :
+		    hdr.op == T150_OP_EFFECT_START && !d_known[buf[0]] ?
+		    T150_ERR_BAD_SLOT : 0;
 		LeaveCriticalSection(&d_lock);
 
 		hdr.op = refuse ? T150_OP_ERROR : T150_OP_OK;
 		hdr.length = refuse ? 2 : 0;
 		n = t150_proto_pack_hdr(buf, sizeof(buf), &hdr);
 		if (refuse) {
-			buf[n++] = T150_ERR_DEVICE_IO;
+			buf[n++] = (uint8_t)refuse;
 			buf[n++] = 0;
 		}
 		if (send(s, (const char *)buf, (int)n, 0) != (int)n)
@@ -571,6 +574,42 @@ test_the_actuators(void)
 	heard("all are released", "destroy 0, destroy 1, destroy 2");
 }
 
+/*
+ * A new daemon under a game gets every force that was playing, not only the
+ * one the game goes on setting, and one that a pause held back as well.
+ */
+static void
+test_a_new_daemon(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *a = constant(dev, 5000, INFINITE);
+	IDirectInputEffect *b = constant(dev, 6000, INFINITE);
+	IDirectInputEffect *c = constant(dev, 7000, INFINITE);
+
+	(void)IDirectInputEffect_Start(a, 1, 0);
+	(void)IDirectInputEffect_Start(b, 3, 0);
+	heard("three forces, two started",
+	    "upload 0, upload 1, upload 2, start 0 x1, start 1 x3");
+	d_restart(a);
+	heard("a new daemon gets both",
+	    "hello, upload 0, start 0 x1, upload 1, start 1 x3");
+	set_level(a, 5500, 0);
+	heard("and gets them once", "upload 0");
+
+	command(dev, DISFFC_PAUSE);
+	d_restart(c);
+	heard("a new daemon during a pause", "stop all, hello, upload 2");
+	command(dev, DISFFC_CONTINUE);
+	heard("what was paused goes to it whole",
+	    "start 0 x1, upload 0, start 0 x1, "
+	    "start 1 x3, upload 1, start 1 x3");
+	(void)IDirectInputEffect_Release(a);
+	(void)IDirectInputEffect_Release(b);
+	(void)IDirectInputEffect_Release(c);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("all are released", "destroy 0, destroy 1, destroy 2");
+}
+
 /* DIES_SOLO stops every other force of the device first, and only those. */
 static void
 test_solo(void)
@@ -678,6 +717,7 @@ main(void)
 	test_repeats();
 	test_a_pause();
 	test_the_actuators();
+	test_a_new_daemon();
 	test_solo();
 	test_a_force_that_ended();
 	test_a_refused_start();
