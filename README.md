@@ -762,7 +762,7 @@ follow from that. It drives a scripted sequence of real effects through the
 proxy and checks the daemon's own packet log against what the sequence asked
 for, which is the only place the bytes that reach a wheel are checked by
 anything. And it runs the proxy once with nothing telling it where the daemon
-is, so the search through `Z:\Users` that every real bottle depends on is
+is, so the search through `Z:\Users` that a bottle falls back on is
 exercised rather than assumed: that path has failed in the field, and its
 symptom is a game that runs perfectly while nobody anywhere has force
 feedback.
@@ -1313,11 +1313,12 @@ wine wrapper deletes it from the environment and honours only `--dll`.
 **The proxy's environment.** `T150_DEBUG=1` makes it say what it is doing
 on stderr, and `T150_ENDPOINT` points it at the daemon's endpoint file.
 Unset, the proxy finds the file itself: it tries
-`Z:\Users\<USERNAME>\Library\Application Support\t150ffb\endpoint` and then
-every home under `Z:\Users`, because a CrossOver bottle's Windows user is
+`Library\Application Support\t150ffb\endpoint` in the home folder Wine says
+it runs in, then in `Z:\Users\<USERNAME>` and then in every home under
+`Z:\Users`, because a CrossOver bottle's Windows user is
 named `crossover` whoever owns the Mac, which is exactly how test 17's
 proxy missed a running daemon (A36). A proxy from release 0.1.3 or older
-only makes the first guess, so with one of those, set `T150_ENDPOINT`
+only tries `Z:\Users\<USERNAME>`, so with one of those, set `T150_ENDPOINT`
 explicitly.
 
 Stderr goes nowhere when Steam relaunches the game, which test 16 showed is

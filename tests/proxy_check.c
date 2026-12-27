@@ -962,6 +962,53 @@ test_a_refused_start(void)
 	heard("and it is released", "destroy 0");
 }
 
+/* The endpoint is looked for in the home of whoever runs Wine. */
+static void
+test_the_home_folder(void)
+{
+	static const char *const below[] = { "", "\\Library",
+	    "\\Library\\Application Support",
+	    "\\Library\\Application Support\\t150ffb" };
+	static const char *const files[] = { "endpoint", "brake" };
+	char home[MAX_PATH], path[2 * MAX_PATH], was[MAX_PATH], got[16] = "";
+	DWORD n = GetEnvironmentVariableA("WINEHOMEDIR", was, sizeof(was));
+	size_t i;
+	FILE *fp;
+
+	(void)snprintf(home, sizeof(home), "\\??\\%s-home", d_endpoint);
+	for (i = 0; i < sizeof(below) / sizeof(below[0]); i++) {
+		(void)snprintf(path, sizeof(path), "%s%s", home + 4, below[i]);
+		(void)CreateDirectoryA(path, NULL);
+	}
+	for (i = 0; i < 2; i++) {
+		(void)snprintf(path, sizeof(path), "%s%s\\%s", home + 4,
+		    below[3], files[i]);
+		if ((fp = fopen(path, "w")) != NULL) {
+			(void)fputs("73\n", fp);
+			(void)fclose(fp);
+		}
+	}
+
+	(void)SetEnvironmentVariableA("T150_ENDPOINT", NULL);
+	(void)SetEnvironmentVariableA("WINEHOMEDIR", home);
+	if (t150_client_setting("brake", got, sizeof(got)) != 0 ||
+	    strcmp(got, "73") != 0)
+		fail("the folder in the home Wine names was not found");
+	(void)SetEnvironmentVariableA("WINEHOMEDIR", n > 0 &&
+	    n < sizeof(was) ? was : NULL);
+	(void)SetEnvironmentVariableA("T150_ENDPOINT", d_endpoint);
+
+	for (i = 0; i < 2; i++) {
+		(void)snprintf(path, sizeof(path), "%s%s\\%s", home + 4,
+		    below[3], files[i]);
+		(void)DeleteFileA(path);
+	}
+	for (i = sizeof(below) / sizeof(below[0]); i-- > 0; ) {
+		(void)snprintf(path, sizeof(path), "%s%s", home + 4, below[i]);
+		(void)RemoveDirectoryA(path);
+	}
+}
+
 int
 main(void)
 {
@@ -997,6 +1044,7 @@ main(void)
 	test_solo();
 	test_a_force_that_ended();
 	test_a_refused_start();
+	test_the_home_folder();
 	test_a_hung_daemon();
 
 	d_stop();

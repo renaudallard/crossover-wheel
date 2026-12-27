@@ -105,13 +105,13 @@ t150_log(const char *fmt, ...)
 #define CALL_FAILED	(-1)
 #define CALL_REFUSED	1
 
-/* Fill out with the endpoint under one macOS home; 0 only if it exists. */
+/* Fill out with the endpoint in one home folder; 0 only if it exists. */
 static int
-endpoint_under(const char *name, char *out, size_t outlen)
+endpoint_in(const char *home, char *out, size_t outlen)
 {
 	if ((size_t)snprintf(out, outlen,
-	    "Z:\\Users\\%s\\Library\\Application Support\\t150ffb\\endpoint",
-	    name) >= outlen)
+	    "%s\\Library\\Application Support\\t150ffb\\endpoint", home) >=
+	    outlen)
 		return -1;
 	if (GetFileAttributesA(out) == INVALID_FILE_ATTRIBUTES)
 		return -1;
@@ -119,12 +119,25 @@ endpoint_under(const char *name, char *out, size_t outlen)
 	return 0;
 }
 
+/* The same for the home of somebody by that name on the Mac. */
+static int
+endpoint_under(const char *name, char *out, size_t outlen)
+{
+	char home[MAX_PATH];
+
+	if ((size_t)snprintf(home, sizeof(home), "Z:\\Users\\%s", name) >=
+	    sizeof(home))
+		return -1;
+
+	return endpoint_in(home, out, outlen);
+}
+
 static int
 endpoint_path(char *out, size_t outlen)
 {
 	WIN32_FIND_DATAA fd;
 	HANDLE h;
-	char user[256];
+	char user[256], home[MAX_PATH];
 	DWORD n;
 	int found = -1;
 
@@ -139,12 +152,27 @@ endpoint_path(char *out, size_t outlen)
 		return 0;
 
 	/*
+	 * Wine says whose home it runs in, and that is where the daemon of the
+	 * same person puts it. It is written as the kernel has paths,
+	 * \??\Z:\Users\name, which the rest of Windows takes with \\?\.
+	 */
+	n = GetEnvironmentVariableA("WINEHOMEDIR", home, (DWORD)sizeof(home));
+	if (n > 0 && n < sizeof(home) && strncmp(home, "\\??\\", 4) == 0) {
+		home[1] = '\\';
+		if (endpoint_in(home, out, outlen) == 0)
+			return 0;
+	}
+
+	/*
+	 * The rest is for a Wine that does not say.
+	 *
 	 * The USERNAME guess only holds outside CrossOver: a bottle's Windows
 	 * user is named "crossover" whoever owns the Mac, which test 17's log
 	 * proved by watching the proxy look in Z:\Users\crossover. So the
 	 * guess is checked against the filesystem, and when it misses, every
 	 * home under Z:\Users is tried, because the one running the daemon
-	 * has the endpoint file and the others have nothing.
+	 * has the endpoint file and the others have nothing. Shared is no
+	 * home, and anybody can put a file there.
 	 *
 	 * Bounded the same way as the read above, and for the same reason: a
 	 * variable that did not fit returns the size it needed and leaves the
@@ -161,7 +189,8 @@ endpoint_path(char *out, size_t outlen)
 		if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
 			continue;
 		if (strcmp(fd.cFileName, ".") == 0 ||
-		    strcmp(fd.cFileName, "..") == 0)
+		    strcmp(fd.cFileName, "..") == 0 ||
+		    strcmp(fd.cFileName, "Shared") == 0)
 			continue;
 		if (endpoint_under(fd.cFileName, out, outlen) == 0) {
 			found = 0;
