@@ -423,6 +423,11 @@ test_ramp_and_envelope(void)
 		fail("a ramp a quarter along is not at -5000");
 	if (t150_mix_level(&fx, 500) != 0)
 		fail("a ramp half along is not at zero");
+	/* And one played three times begins again with each. */
+	fx.iterations = 3;
+	if (t150_mix_level(&fx, 1250) != -5000)
+		fail("the second pass of a ramp is not a slide of its own");
+	fx.iterations = 0;
 	if (t150_mix_level(&fx, 1000) != 0)
 		fail("a finished ramp still pushed");
 
@@ -927,6 +932,13 @@ test_spring_sides(void)
 		0x21, 0x0b, 0x00, 0x7f, 0xf0, 0xe0, 0xff
 	};
 	/*
+	 * And the positive side off, whose edge goes to the other end, 2047:
+	 * 0xff and all three bits, 0xe0. The negative edge is at 1023.
+	 */
+	static const uint8_t other_sided[] = {
+		0x21, 0x0b, 0x7f, 0xff, 0x0f, 0xee, 0xff
+	};
+	/*
 	 * A deadband of 1000 either side of a centre of 2000: edges at 1000
 	 * and 3000, positions 11000 * 2047 / 20000 = 1125 and 13000 * 2047 /
 	 * 20000 = 1330. 1125 is 0x8c << 3 | 5, 1330 is 0xa6 << 3 | 2. A
@@ -942,6 +954,15 @@ test_spring_sides(void)
 		fail("a one sided spring was not sent");
 	else
 		expect_pkt("one sided spring", &out[0], one_sided);
+
+	fresh(&m);
+	sp.u.condition.neg_coeff = 10000;
+	sp.u.condition.pos_coeff = 500;
+	if (t150_mix_pass(&m, &fx, 1, T150_DI_MAX, 0, out, 1) != 1)
+		fail("a spring on its other side was not sent");
+	else
+		expect_pkt("other sided spring", &out[0], other_sided);
+	sp.u.condition.pos_coeff = 10000;
 
 	/*
 	 * One saturation on the wire for two in DirectInput, so the larger:
