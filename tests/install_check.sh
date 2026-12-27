@@ -567,6 +567,38 @@ test_a_link_in_the_bottle_is_replaced_not_followed()
 	[ -L "$s32/dinput8.dll" ] && fail "the link is still there"
 }
 
+# DllPath holds a list of folders and may name CX_ROOT, and what it leads to is
+# what goes beside the proxy. A bottle where it leads nowhere is told so.
+test_every_folder_of_dllpath_is_looked_in()
+{
+	sys32=$work/bottles/alpha/drive_c/windows/system32
+	mine=$work/cx/my-wine/x86_64-windows/dinput8.dll
+
+	for p in '${CX_ROOT}/my-wine' '${HOME}/none:${CX_ROOT}/my-wine:/none' \
+	    '~/none::${CX_ROOT}/my-wine/x86_64-windows' "$work/cx/my-wine"; do
+		build_tree alpha
+		mkdir -p "${mine%/*}"
+		make_builtin "$mine"
+		echo 'another build of it' >> "$mine"
+		printf '"DllPath" = "%s"\n' "$p" \
+		    >> "$work/bottles/alpha/cxbottle.conf"
+		run_install "" --no-binaries --no-app ||
+		    fail "DllPath $p stopped the install"
+		cmp -s "$mine" "$sys32/dinput8_orig.dll" ||
+		    fail "the builtin DllPath $p leads to was not taken"
+	done
+
+	build_tree alpha
+	echo '"DllPath" = "${LOST}/wine"' >> "$work/bottles/alpha/cxbottle.conf"
+	run_install "" --no-binaries --no-app ||
+	    fail "a DllPath that leads nowhere stopped the install"
+	grep -qF 'DllPath, ${LOST}/wine,' "$work/out" ||
+	    fail "a DllPath that leads nowhere was ignored without a word"
+	cmp -s "$work/cx/lib/wine/x86_64-windows/dinput8.dll" \
+	    "$sys32/dinput8_orig.dll" ||
+	    fail "CrossOver's own builtin was not taken in its place"
+}
+
 # CrossOver's settings can move the bottles, and the old folder may still be
 # there with a bottle of the same name. Both halves of an install go to the one
 # CrossOver uses.
@@ -738,6 +770,7 @@ test_a_third_party_wrapper_is_never_lost
 test_a_backup_put_back_is_installed_over_again
 test_a_32_bit_bottle_is_refused
 test_only_a_64_bit_builtin_is_taken
+test_every_folder_of_dllpath_is_looked_in
 test_a_bottles_folder_that_was_moved_is_found
 test_a_wine_that_fails_is_said
 test_a_copy_that_fails_changes_nothing

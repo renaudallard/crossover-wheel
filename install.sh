@@ -334,21 +334,45 @@ is_64bit_builtin()
 }
 
 # CrossOver can move its builtins with DllPath in cxbottle.conf, so look
-# rather than assume.
+# rather than assume. It holds a list of folders, which may name ${CX_ROOT} and
+# ${HOME}, and Wine looks for its 64-bit DLLs both in x86_64-windows under each
+# and in the folder itself.
 find_builtin()
 {
-	conf=$1/cxbottle.conf
-	dllpath=$(sed -n 's/^"*DllPath"* *= *"*\([^"]*\)"*.*/\1/p' "$conf" \
-	    2>/dev/null | head -1)
+	list=$(sed -n 's/^"*DllPath"* *= *"*\([^"]*\)"*.*/\1/p' \
+	    "$1/cxbottle.conf" 2>/dev/null | head -1)
+	asked=$list
 
-	for c in "$dllpath/dinput8.dll" \
-	    "$CX_ROOT/lib/wine/x86_64-windows/dinput8.dll"; do
-		[ -n "$c" ] || continue
-		if [ -f "$c" ] && is_64bit_builtin "$c"; then
-			printf '%s\n' "$c"
-			return 0
-		fi
+	while [ -n "$list" ]; do
+		d=${list%%:*}
+		case $list in
+		*:*)	list=${list#*:} ;;
+		*)	list= ;;
+		esac
+		case $d in
+		'')		continue ;;
+		'${CX_ROOT}'*)	d=$CX_ROOT${d#'${CX_ROOT}'} ;;
+		'${HOME}'*)	d=$HOME${d#'${HOME}'} ;;
+		"~"/*)		d=$HOME/${d#*/} ;;
+		esac
+		for c in "$d/x86_64-windows/dinput8.dll" "$d/dinput8.dll"; do
+			if [ -f "$c" ] && is_64bit_builtin "$c"; then
+				printf '%s\n' "$c"
+				return 0
+			fi
+		done
 	done
+	if [ -n "$asked" ]; then
+		warn "this bottle's DllPath, $asked,"
+		warn "leads to no 64-bit builtin dinput8.dll,"
+		warn "taking the one of CrossOver itself"
+	fi
+
+	c=$CX_ROOT/lib/wine/x86_64-windows/dinput8.dll
+	if [ -f "$c" ] && is_64bit_builtin "$c"; then
+		printf '%s\n' "$c"
+		return 0
+	fi
 
 	found=$(find "$CX_ROOT" -name dinput8.dll 2>/dev/null | while read -r f; do
 		is_64bit_builtin "$f" && { printf '%s\n' "$f"; break; }
