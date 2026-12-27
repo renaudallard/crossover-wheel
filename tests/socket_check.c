@@ -727,6 +727,94 @@ test_a_stop_still_owed(int displaced)
 }
 
 /*
+ * One client taking the wheel from another that has a force on it. The options
+ * hold for both, a wrong token takes nothing, and the one with the right token
+ * finds the force stopped and its own gain on the wheel, not the 0 the first
+ * had asked for.
+ */
+static void
+test_a_handover(void)
+{
+	static const char *const options[] = {
+		"write 2: 43 40\n",		/* half strength */
+		"write 4: 40 11 ff 7f\n",	/* 540 degrees */
+		"write 4: 40 03 19 00\n"	/* the spring, 25 of 100 */
+	};
+	struct timespec nap = { 0, 100 * 1000 * 1000 };
+	uint8_t buf[T150_PROTO_EFFECT_LEN];
+	struct t150_effect ef;
+	struct own d;
+	char token[T150_TOKEN_LEN + 1];
+	unsigned short port;
+	uint64_t until;
+	size_t i, mark;
+	int fd, bad, next;
+
+	own_paths(&d, "h");
+	settings_are(&d, "-s 5000\n-r 540\n-a 2500\n");
+	if (own_start(&d) != 0)
+		return;
+	if ((fd = own_client(&d)) == -1) {
+		own_stop(&d);
+		return;
+	}
+	for (i = 0; i < 2; i++)
+		if (wait_for(d.out, options[i]) != 0)
+			fail("an option did not reach the wheel");
+
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_CONSTANT;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.gain = T150_DI_MAX;
+	ef.u.constant.magnitude = 10000;
+	(void)send_frame(fd, T150_OP_EFFECT_UPLOAD, buf,
+	    t150_proto_pack_effect(buf, sizeof(buf), &ef));
+	expect_ok(fd, "a daemon with options refused an upload");
+	buf[0] = 0;
+	buf[1] = 1;
+	(void)send_frame(fd, T150_OP_EFFECT_START, buf, 2);
+	expect_ok(fd, "a daemon with options refused a start");
+	put_u32(buf, 0);
+	(void)send_frame(fd, T150_OP_SET_GAIN, buf, 4);
+	expect_ok(fd, "a daemon with options refused a gain");
+	if (wait_for(d.out, "write 2: 43 00\n") != 0)
+		fail("the first client's gain did not reach the wheel");
+
+	/* There, and not using the wheel for long enough to give way. */
+	until = now_ms() + T150_IN_USE_MS + 200;
+	while (now_ms() < until) {
+		(void)nanosleep(&nap, NULL);
+		(void)send_frame(fd, T150_OP_KEEPALIVE, NULL, 0);
+		expect_ok(fd, "a daemon with options went away");
+	}
+
+	if (read_endpoint(d.path, &port, token, sizeof(token)) == 0 &&
+	    (bad = connect_to(port)) != -1) {
+		token[0] = token[0] == '0' ? '1' : '0';
+		(void)send_frame(bad, T150_OP_HELLO, (const uint8_t *)token,
+		    T150_TOKEN_LEN);
+		expect_err(bad, T150_ERR_BAD_TOKEN, "a wrong token was taken");
+		(void)nanosleep(&nap, NULL);
+		(void)send_frame(fd, T150_OP_KEEPALIVE, NULL, 0);
+		expect_ok(fd, "a wrong token took the wheel");
+		(void)close(bad);
+	}
+
+	drain(d.out);
+	mark = loghave;
+	if ((next = own_client(&d)) != -1) {
+		if (wait_for_after(d.out, "write 4: 41 00 00 01\n", mark) != 0)
+			fail("the force of a displaced client was left on");
+		for (i = 0; i < sizeof(options) / sizeof(options[0]); i++)
+			if (wait_for_after(d.out, options[i], mark) != 0)
+				fail("a newcomer did not get its own settings");
+		(void)close(next);
+	}
+	(void)close(fd);
+	own_stop(&d);
+}
+
+/*
  * A settings file that cannot be read is said to be that, at the start and at
  * a reload, and the daemon goes on without it. The one here is a folder, since
  * a file nobody may read is read all the same by root.
@@ -819,6 +907,7 @@ main(void)
 	test_a_silent_second_client();
 	test_a_stop_still_owed(0);
 	test_a_stop_still_owed(1);
+	test_a_handover();
 	/*
 	 * The version gate, before anything else takes the client slot.
 	 *
