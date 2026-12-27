@@ -25,7 +25,8 @@ work=$root/tmp/update_check.$$
 script=$root/dist/update.sh
 failures=0
 
-trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT INT TERM
+trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
 
 fail()
 {
