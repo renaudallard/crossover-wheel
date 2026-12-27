@@ -21,6 +21,8 @@ set -u
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 work=$root/tmp/install_check.$$
 failures=0
+# What a test sets for one run. Taken from outside, it would be a real folder.
+unset ROOT
 
 trap 'rm -rf "$work"' EXIT INT TERM
 
