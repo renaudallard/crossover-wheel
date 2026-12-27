@@ -172,7 +172,7 @@ up for a minute earns the allowance back.
 
 | icon | meaning |
 | --- | --- |
-| thin hub | the daemon is stopped, or the wheel is not one it can drive yet: unplugged, still starting up, in the PS4 position, or found and not to be opened |
+| thin hub | the daemon is stopped, or the wheel is not one it can drive yet: unplugged, still starting up, another model, in the PS4 position, or found and not to be opened |
 | filled hub | the daemon is running and a wheel it can drive is connected |
 | full hub | a program in a bottle has connected to the daemon, usually the game |
 
@@ -202,6 +202,10 @@ That costs you one last remap, on the first launch after this version,
 because what the game has saved is the old kind. And it is only the mapping:
 a game that was already running when the wheel left the bus still has to be
 restarted, because it is bound to a device that has gone.
+
+A T300RS, a TMX or another wheel of the family comes up at that same shared
+identity and stays there, since only a T150 is switched. The menu calls it *a
+Thrustmaster wheel this cannot drive*.
 
 **The menu names the PS4 position too**, as *wheel in the PS4 position: set its
 switch to PS3 and replug*. That state is a wheel plugged in, findable at

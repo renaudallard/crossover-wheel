@@ -102,8 +102,8 @@
 /*
  * Which of the wheel's identities is on the bus.
  *
- * Four answers rather than the two booleans this used to keep, because those
- * two could not say the fourth. A wheel whose selector is in the PS4 position
+ * More answers than the two booleans this used to keep, because those two
+ * could not say the PS4 one. A wheel whose selector is in the PS4 position
  * is plugged in and rigid and is at neither id this drives, so both booleans
  * read false and the menu reported that no wheel was found, which is the one
  * sentence that stops somebody looking at the switch on the base.
@@ -113,6 +113,7 @@
 typedef enum {
 	WHEEL_NONE = 0,	/* nothing of ours on the bus */
 	WHEEL_PS4,	/* plugged in, selector in the wrong position */
+	WHEEL_OTHER,	/* at the boot id, and no T150 */
 	WHEEL_BOOT,	/* switched, not back at its own id yet */
 	WHEEL_READY	/* at a firmware id the daemon drives */
 } wheel_state;
@@ -213,6 +214,8 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
  * through cannotOpen, since a daemon that died has not said that it stopped.
  */
 @property (assign) BOOL wheelRefused;
+/* What is at the T-series boot id is another model: see leaveBootMode. */
+@property (assign) BOOL otherModel;
 /*
  * Whether the daemon that just ended was meant to end. Everything that stops
  * it on purpose clears this first, so the termination handler can tell a stop
@@ -820,6 +823,9 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	case WHEEL_BOOT:
 		text = @"wheel starting up, not ready for a game";
 		break;
+	case WHEEL_OTHER:
+		text = @"a Thrustmaster wheel this cannot drive";
+		break;
 	case WHEEL_PS4:
 		text = @"wheel in the PS4 position: "
 		    @"set its switch to PS3 and replug";
@@ -931,14 +937,29 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
  * the window. It is cheap: with the wheel in firmware mode there is nothing
  * at the boot id and this is one registry lookup. It refuses to switch a
  * T-series wheel that is not a T150, because the value means something else
- * entirely to a T300RS or a TMX.
+ * entirely to a T300RS or a TMX. Such a wheel stays at the boot id for good, so
+ * it is not one that is starting up.
  */
 - (void)leaveBootMode
 {
 	uint8_t model = 0;
 
-	(void)t150_boot_switch(T150_VID, T150_PID_BOOT, T150_SWITCH_VALUE,
-	    &model);
+	/*
+	 * What is there says which model it is, or that it is not there. A
+	 * look it did not answer changes nothing.
+	 */
+	switch (t150_boot_switch(T150_VID, T150_PID_BOOT, T150_SWITCH_VALUE,
+	    &model)) {
+	case T150_BOOT_OTHER_MODEL:
+		self.otherModel = YES;
+		break;
+	case T150_BOOT_SENT:
+	case T150_BOOT_ABSENT:
+		self.otherModel = NO;
+		break;
+	default:
+		break;
+	}
 }
 
 /*
@@ -1009,7 +1030,8 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
  *
  * In the order the daemon takes them, known_wheels, and it stops at the first
  * hit: a T150 ready or starting up, then a G923 the same, then a G29 ready,
- * and the PS4 position last, since nothing drives a wheel there. So a T150 in
+ * then another model at the T150's boot id, and the PS4 position last, since
+ * nothing drives a wheel at either. So a T150 in
  * the PS4 position beside a G923 that works says the G923 is connected, and a
  * T150 starting up beside one says starting up, because the daemon waits for
  * the T150 and takes it. Ahead of all of them is the wheel the daemon has
@@ -1031,6 +1053,9 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 
 	if ([self firstWheel:&ready] != NULL)
 		return ready ? WHEEL_READY : WHEEL_BOOT;
+	if (self.otherModel &&
+	    [self wheelAt:T150_VID product:T150_PID_BOOT])
+		return WHEEL_OTHER;
 	if ([self wheelAt:T150_VID product:T150_PID_PS4])
 		return WHEEL_PS4;
 
@@ -1064,7 +1089,9 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 				*ready = YES;
 			return w;
 		}
+		/* Nor does another model at that id stand in for a T150. */
 		if (w->boot_pid != 0 &&
+		    !(self.otherModel && w->boot_pid == T150_PID_BOOT) &&
 		    [self wheelAt:w->vid product:w->boot_pid]) {
 			if (ready != NULL)
 				*ready = NO;
