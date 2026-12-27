@@ -409,7 +409,13 @@ t150_device_unuse(struct t150_device *d)
 /* What d->held says, and it changes under this: see proxy.h. */
 #define HELD	1
 #define TAKEN	2
-static SRWLOCK held_lock = SRWLOCK_INIT;
+/*
+ * Not an SRWLOCK, although it needs no more: held while the daemon is asked,
+ * and a process that ends kills its threads wherever they are. What a DLL does
+ * on the way out would wait for ever for one of those, where a critical section
+ * lets it through.
+ */
+static CRITICAL_SECTION held_lock;
 
 /*
  * Whether this object is the one the forces depend on. The reset an Unacquire
@@ -432,7 +438,7 @@ drives(const struct t150_device *d)
 static void
 let_go(struct t150_device *d, int was_acquired, int ends_forces)
 {
-	AcquireSRWLockExclusive(&held_lock);
+	EnterCriticalSection(&held_lock);
 	if ((d->held || was_acquired) && ends_forces) {
 		(void)t150_client_call(T150_OP_RESET, NULL, 0);
 		t150_effect_all_stopped();
@@ -441,7 +447,7 @@ let_go(struct t150_device *d, int was_acquired, int ends_forces)
 	if (d->held == TAKEN)
 		t150_effect_actuators(T150_OFF_TAKEN, 1);
 	d->held = 0;
-	ReleaseSRWLockExclusive(&held_lock);
+	LeaveCriticalSection(&held_lock);
 }
 
 /*
@@ -472,7 +478,7 @@ after_read(struct t150_device *d, HRESULT hr)
 	if ((!gone && FAILED(hr)) || d->held != from)
 		return hr;
 
-	AcquireSRWLockExclusive(&held_lock);
+	EnterCriticalSection(&held_lock);
 	if (d->held == from) {
 		d->held = gone ? TAKEN : HELD;
 		if (!gone) {
@@ -484,7 +490,7 @@ after_read(struct t150_device *d, HRESULT hr)
 			(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
 		}
 	}
-	ReleaseSRWLockExclusive(&held_lock);
+	LeaveCriticalSection(&held_lock);
 
 	return hr;
 }
@@ -721,6 +727,7 @@ void
 t150_device_init_lock(void)
 {
 	InitializeCriticalSection(&props);
+	InitializeCriticalSection(&held_lock);
 }
 
 /*
@@ -854,11 +861,11 @@ dev_Acquire(IDirectInputDevice8W *self)
 		return hr;
 
 	/* Whichever flavour of the device it was taken from. */
-	AcquireSRWLockExclusive(&held_lock);
+	EnterCriticalSection(&held_lock);
 	d->held = HELD;
 	if (drives(d))
 		t150_effect_actuators(T150_OFF_TAKEN, 1);
-	ReleaseSRWLockExclusive(&held_lock);
+	LeaveCriticalSection(&held_lock);
 
 	return hr;
 }

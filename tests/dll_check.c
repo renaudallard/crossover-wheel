@@ -26,6 +26,11 @@
 
 #include "proxy.h"
 
+/* What DllMain calls, and has no header to say so. */
+void	t150_client_init_lock(void);
+void	t150_device_init_lock(void);
+void	t150_effect_init_lock(void);
+
 static int failures;
 
 static void
@@ -1857,6 +1862,10 @@ test_setting_beside_the_endpoint(void)
 int
 main(int argc, char *argv[])
 {
+	t150_client_init_lock();
+	t150_device_init_lock();
+	t150_effect_init_lock();
+
 	test_direction();
 	test_direction_round_trip();
 	test_a_dx5_effect_is_not_read_past_its_end();
