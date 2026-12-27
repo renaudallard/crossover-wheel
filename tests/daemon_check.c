@@ -2794,6 +2794,7 @@ test_the_pass_is_capped_and_resumes(void)
 static void
 test_a_burst_that_fails_part_way_is_finished_later(void)
 {
+	uint8_t buf[T150_PROTO_EFFECT_LEN];
 	struct t150_effect ef;
 
 	reset_session();
@@ -2819,6 +2820,28 @@ test_a_burst_that_fails_part_way_is_finished_later(void)
 	 */
 	expect_log("a burst that failed part way is finished on the next pass",
 	    "write 9: 02 1c 00 00 00 00 00 00 00\n"
+	    "write 4: 03 0e 00 40\n"
+	    "write 15: 01 00 00 40 ff ff 00 00 00 0e 00 1c 00 00 00\n");
+
+	/*
+	 * A new envelope moves the first packet only, so the commit refused
+	 * here has the bytes of the one the wheel took above. It is owed all
+	 * the same. 200 ms of attack from 10000: 00c8 and 7f.
+	 */
+	ef.envelope.present = 1;
+	ef.envelope.attack_time = 200000;
+	ef.envelope.attack_level = 10000;
+	/* Which is also the upload that hears about the first refusal. */
+	frame(T150_OP_EFFECT_UPLOAD, buf, pack(buf, &ef), 20, T150_OP_ERROR,
+	    T150_ERR_DEVICE_IO);
+	fail_write_number(3);
+	(void)tick(20);
+	fail_write_number(0);
+	drain_log();
+	frame(T150_OP_KEEPALIVE, NULL, 0, 30, T150_OP_OK, T150_ERR_NONE);
+	(void)tick(30);
+	expect_log("a refused commit with the bytes of the last is sent again",
+	    "write 9: 02 1c 00 c8 00 7f 00 00 00\n"
 	    "write 4: 03 0e 00 40\n"
 	    "write 15: 01 00 00 40 ff ff 00 00 00 0e 00 1c 00 00 00\n");
 }

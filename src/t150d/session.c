@@ -427,10 +427,16 @@ flush_slot(struct t150_session *s, struct t150_slot *sl)
 	}
 
 	/*
-	 * Recorded per packet and only once its write has succeeded, so a
-	 * failure part way through leaves the slot believing exactly what
-	 * reached the wheel and the next pass sends the rest.
+	 * Recorded per packet and only once its write has succeeded, and a
+	 * whole set is forgotten before it goes, so a failure part way through
+	 * leaves the slot believing exactly what reached the wheel and the
+	 * next pass sends the set again. A packet refused with the bytes it
+	 * had before otherwise compared as one the wheel holds: a new
+	 * envelope moves only the first of the three, and its commit was
+	 * never sent.
 	 */
+	if (first == 0)
+		memset(sl->sent, 0, sizeof(sl->sent));
 	for (i = first; i <= last; i++) {
 		if (emit(s, pkt[i].buf, pkt[i].len) != 0)
 			return -1;
