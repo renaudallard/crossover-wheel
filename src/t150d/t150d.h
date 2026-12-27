@@ -445,6 +445,13 @@ struct t150_slot {
 	 * which is the force the watchdog had just taken off the wheel.
 	 */
 	uint8_t			restart_owed;
+	/*
+	 * The game has this playing and the wheel has to be told so again,
+	 * once it holds the parameters. By slot, because a game that updates
+	 * many effects always has some slot waiting for a pass, and starts
+	 * that waited for the last of them went out late or never.
+	 */
+	uint8_t			replay;
 	uint8_t			source_kind;	/* what the game asked for */
 	uint8_t			iterations;
 	uint8_t			dirty;		/* desired state is not on the wheel */
@@ -605,9 +612,8 @@ struct t150_session {
 	uint16_t		 stops_unsure;
 	uint8_t			 stops_lost;
 	uint64_t		 next_stops_ms;
-	uint8_t			 replay_starts;	/* re-start what the game had playing */
 	/*
-	 * Why that replay is owed, as the tail of the line it prints. Three
+	 * Why a slot's replay is owed, as the tail of the line it prints. Three
 	 * different things ask for one and the log said "the wheel had been
 	 * away" for all of them, which is true of exactly one: a dropped
 	 * packet leaves the wheel where it was, and a client coming back after

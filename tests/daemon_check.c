@@ -2857,6 +2857,96 @@ test_the_replay_waits_for_the_parameters(void)
 	    "write 4: 41 00 41 01\n");
 }
 
+static void
+sine(struct t150_effect *ef, uint8_t slot, int32_t magnitude)
+{
+	memset(ef, 0, sizeof(*ef));
+	ef->kind = T150_EFFECT_SINE;
+	ef->slot = slot;
+	ef->duration = T150_DURATION_INFINITE;
+	ef->gain = T150_DI_MAX;
+	ef->u.periodic.magnitude = magnitude;
+	ef->u.periodic.period = 50000;
+}
+
+/*
+ * A game that updates more effects than one pass takes gets its starts back
+ * as well. They used to wait until no slot had anything left to send, which
+ * under such a game is never. Vibrations, because a constant whose level moves
+ * is played again anyway.
+ */
+static void
+test_the_replay_does_not_wait_for_a_busy_game(void)
+{
+	struct t150_effect ef;
+	char play[24];
+	int32_t level = 1000;
+	uint64_t now;
+	uint8_t slot;
+
+	reset_session();
+	hello(0);
+	for (slot = 0; slot < 2 * T150_EMIT_SLOTS; slot++) {
+		uint8_t start[2] = { slot, 1 };
+
+		sine(&ef, slot, level);
+		upload_at(&ef, 0);
+		frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_OK,
+		    T150_ERR_NONE);
+	}
+	(void)tick(0);
+	(void)tick(T150_EMIT_MS);
+	drain_log();
+
+	/* Every slot is owed to the wheel again before each pass. */
+	be.epoch++;
+	for (now = 10; now < 10 + 4 * T150_EMIT_MS; now += T150_EMIT_MS) {
+		level += 500;
+		for (slot = 0; slot < 2 * T150_EMIT_SLOTS; slot++) {
+			sine(&ef, slot, level);
+			upload_at(&ef, now);
+		}
+		(void)tick(now);
+	}
+	(void)fflush(logfp);
+	for (slot = 0; slot < 2 * T150_EMIT_SLOTS; slot++) {
+		(void)snprintf(play, sizeof(play), "write 4: 41 %02x 41 01\n",
+		    slot);
+		if (strstr(logbuf + consumed, play) == NULL)
+			fail("a busy game did not get its starts back");
+	}
+	drain_log();
+
+	/* Once each: with nothing new to send, nothing is played again. */
+	(void)tick(now);
+	(void)tick(now + T150_EMIT_MS);
+	drain_log();
+	now += 2 * T150_EMIT_MS;
+	(void)tick(now);
+	expect_log("a start the wheel took is not sent again", "");
+
+	/* A stop settles what is owed, so nothing plays it again. */
+	be.epoch++;
+	(void)tick(now);
+	frame(T150_OP_EFFECT_STOP, (const uint8_t *)"\0", 1, now,
+	    T150_OP_OK, T150_ERR_NONE);
+	drain_log();
+	(void)tick(now + T150_EMIT_MS);
+	if (log_contains("write 4: 41 00 41"))
+		fail("a stopped effect was started again by the replay");
+
+	/* And so does a start the game makes itself, first. */
+	be.epoch++;
+	now += T150_WATCHDOG_MS;
+	(void)tick(now);
+	frame(T150_OP_EFFECT_START, (const uint8_t *)"\2\1", 2, now,
+	    T150_OP_OK, T150_ERR_NONE);
+	drain_log();
+	(void)tick(now + T150_EMIT_MS);
+	if (log_contains("write 4: 41 02 41"))
+		fail("a start the game made was made again by the replay");
+}
+
 /*
  * The write happens after the frame that caused it has been answered, so a
  * device error has nowhere to go but the next upload. It is reported there
@@ -6008,7 +6098,7 @@ test_g923_refused_rev_lights(void)
 	t += T150_LEDS_RETRY_MS + 10;
 	(void)t150_session_tick(&gsess, t);
 	expect_log("a lights packet the writer refused touches no force", "");
-	if (gsess.io_err || gsess.replay_starts)
+	if (gsess.io_err || gsess.settings_lost)
 		fail("a refused lights packet was taken for a lost force");
 	constant(&ef, 0, 5000);
 	g_upload(&ef, t + 1);
@@ -6534,6 +6624,7 @@ main(void)
 	test_the_pass_is_capped_and_resumes();
 	test_a_burst_that_fails_part_way_is_finished_later();
 	test_the_replay_waits_for_the_parameters();
+	test_the_replay_does_not_wait_for_a_busy_game();
 	test_device_error_is_reported_on_the_next_upload();
 	test_backend_epoch_reuploads_everything();
 	test_a_re_acquire_restores_the_clients_gain();

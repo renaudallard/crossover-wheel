@@ -506,6 +506,7 @@ slot_stop(struct t150_session *s, uint8_t slot)
 		r = control(s, slot, 0, 0);
 
 	sl->playing = 0;
+	sl->replay = 0;
 	/*
 	 * Nothing says a parameter packet is inert on a stopped slot, no wheel
 	 * has ever been given one, and a pass that fired just after a stop
@@ -1055,12 +1056,12 @@ session_unpark(struct t150_session *s, uint64_t now_ms)
 		 * not have.
 		 */
 		sl->dirty = 1;
+		sl->replay = 1;
 		n++;
 	}
 	if (n == 0)
 		return;
 
-	s->replay_starts = 1;
 	s->replay_why = ", the game was still there";
 	if (s->verbose)
 		daemon_log("the game is still here, putting back "
@@ -1314,7 +1315,7 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	struct t150_wire sent[3];
 	uint64_t started_ms;
 	uint8_t want, was_playing, was_ramp, was_owed, was_said, iterations;
-	uint8_t mix_on;
+	uint8_t mix_on, replay;
 
 	if (len < T150_PROTO_EFFECT_LEN ||
 	    t150_proto_unpack_effect(payload, len, &ef) != 0) {
@@ -1408,6 +1409,8 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	 * not whether the wheel renders it.
 	 */
 	mix_on = sl->mix_on;
+	/* And a start the wheel is still owed, which only playing it pays. */
+	replay = sl->replay;
 
 	memset(sl, 0, sizeof(*sl));
 	sl->playing = was_playing;
@@ -1417,6 +1420,7 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	sl->iterations = iterations;
 	memcpy(sl->sent, sent, sizeof(sl->sent));
 	sl->mix_on = mix_on;
+	sl->replay = replay;
 	sl->source_kind = want;
 	if (want == T150_EFFECT_RAMP) {
 		struct t150_effect raw;
@@ -1756,6 +1760,7 @@ do_start(struct t150_session *s, const uint8_t *payload, size_t len,
 	 * goes down before the write, for the reason given above it. Only what
 	 * the log claims has moved.
 	 */
+	sl->replay = 0;
 	start_taken(s, payload[0], "");
 
 	reply_ok(rep);
@@ -2464,6 +2469,22 @@ session_forget_wire(struct t150_session *s)
 }
 
 /*
+ * Every effect the game has playing is owed its start again, and why. A start
+ * the wheel is already playing costs one packet.
+ */
+static void
+owe_replay(struct t150_session *s, const char *why)
+{
+	size_t i;
+
+	for (i = 0; i < T150_SLOT_MAX; i++) {
+		if (s->slots[i].used && s->slots[i].playing)
+			s->slots[i].replay = 1;
+	}
+	s->replay_why = why;
+}
+
+/*
  * A packet the backend dropped. Nothing here can say which, so what this can
  * do is stop believing the wheel holds what it was told, and owe the error to
  * the next upload the way a synchronous refusal does.
@@ -2488,8 +2509,7 @@ session_notice_lost(struct t150_session *s)
 	 * start it is already playing costs one packet, which is what every
 	 * re-acquire and the emitter's own re-play both already spend.
 	 */
-	s->replay_starts = 1;
-	s->replay_why = ", a packet went missing";
+	owe_replay(s, ", a packet went missing");
 	s->io_err = 1;
 }
 
@@ -2507,19 +2527,25 @@ session_notice_lost(struct t150_session *s)
  * that comes back and force feedback that is gone until the game restarts.
  *
  * The order matters. The parameters have to be on the wheel before it is
- * told to play them, so this runs after the emission pass rather than with
- * the invalidation above.
+ * told to play them, so this runs right after the emission pass rather than
+ * with the invalidation above, and takes the slots that pass left clean. A
+ * slot whose emission failed stays dirty and is skipped, so a wheel that is
+ * still going away is not told to play anything.
+ *
+ * What is owed is only cleared once the wheel has taken the start. It carries
+ * the one piece of knowledge nothing else holds, that the game believes an
+ * effect is running which the wheel no longer has, and clearing it before the
+ * write threw that away on the first refusal.
  */
-static int
+static void
 session_replay_starts(struct t150_session *s)
 {
 	size_t i;
-	int failed = 0;
 
 	for (i = 0; i < T150_SLOT_MAX; i++) {
 		struct t150_slot *sl = &s->slots[i];
 
-		if (!sl->used || !sl->playing || sl->dirty)
+		if (!sl->used || !sl->replay || sl->dirty)
 			continue;
 		/*
 		 * Said after the write, like do_start's own line and for the
@@ -2527,20 +2553,18 @@ session_replay_starts(struct t150_session *s)
 		 * answer away, so a replay the wheel refused was reported as
 		 * a force that had come back. It is also the one line here
 		 * whose repeat rate is set by the tick rather than by the
-		 * game, because the flag that brings us here is cleared only
-		 * once a whole pass has succeeded, so it goes through the
-		 * same latch as the rest.
+		 * game, because what brings us here is cleared only once the
+		 * wheel has taken the start, so it goes through the same
+		 * latch as the rest.
 		 */
 		if (control(s, (uint8_t)i, 1, sl->iterations) != 0) {
 			start_refused(s, (uint8_t)i, "the write failed");
-			failed = 1;
 			continue;
 		}
+		sl->replay = 0;
 		start_taken(s, (uint8_t)i,
 		    s->replay_why != NULL ? s->replay_why : "");
 	}
-
-	return failed;
 }
 
 /*
@@ -2755,8 +2779,7 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 		s->epoch = s->be->epoch;
 		s->wheel = s->be->wheel;
 		session_forget_wheel(s);
-		s->replay_starts = 1;
-		s->replay_why = ", the wheel had been away";
+		owe_replay(s, ", the wheel had been away");
 		/*
 		 * A wheel that has been away has forgotten its gain and its
 		 * rotation range as well as its effects, and only a session
@@ -2977,21 +3000,7 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	    (now_ms >= s->next_emit_ms || emit_now(s)))
 		session_emit(s, now_ms);
 
-	/*
-	 * Once the parameters are actually on the wheel, and not before.
-	 * A slot whose emission failed stays dirty and is skipped, so a
-	 * wheel that is still going away is not told to play anything.
-	 */
-	/*
-	 * The flag is only cleared once the wheel has taken the starts. It
-	 * carries the one piece of knowledge nothing else holds - that the
-	 * game believes effects are running which the wheel no longer has -
-	 * and clearing it before the write threw that away on the first
-	 * refusal. do_start records the same intent before its own write, for
-	 * the same reason and citing the same hardware session.
-	 */
-	if (s->replay_starts && !slots_dirty(s) && !session_replay_starts(s))
-		s->replay_starts = 0;
+	session_replay_starts(s);
 
 	/*
 	 * A host mixer passes again when what it last rendered goes stale, or
