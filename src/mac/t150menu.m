@@ -177,6 +177,11 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
  */
 @property (assign) BOOL logSaysReloads;
 /*
+ * And whether the last to start found the endpoint taken, which a login daemon
+ * does for as long as one started by hand is there.
+ */
+@property (assign) BOOL logSaysTaken;
+/*
  * An update is being downloaded or put in place, from "Update now" until it
  * quits this application or fails. No other update dialog is shown meanwhile,
  * and no install into a bottle starts: see showUpdate for the other way round.
@@ -327,6 +332,16 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	(void)close(fd);
 
 	return held;
+}
+
+/*
+ * Whether the daemon that is there is one this application had no part in,
+ * which is any but its own child and the login item's.
+ */
+- (BOOL)daemonForeign
+{
+	return [self daemonElsewhere] &&
+	    (![self loginEnabled] || self.logSaysTaken);
 }
 
 /*
@@ -805,7 +820,7 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	 * own child is, and its log says whether a program is on it. One
 	 * started by hand says neither.
 	 */
-	if (elsewhere && ![self loginEnabled])
+	if ([self daemonForeign])
 		self.statusLine.title = [NSString stringWithFormat:
 		    @"%@ · daemon running, started elsewhere", text];
 	else if (running && self.clientConnected)
@@ -1890,8 +1905,11 @@ static const struct {
 	 * contains the words and left a game counted as connected that never
 	 * was, holding back a restart a setting owed.
 	 */
-	if ([line containsString:@"listening on 127.0.0.1"])
+	if ([line containsString:@"listening on 127.0.0.1"]) {
 		self.logSaysReloads = NO;
+		self.logSaysTaken = NO;
+	} else if ([line containsString:@"another crossover-wheeld already"])
+		self.logSaysTaken = YES;
 	else if (([line containsString:@"settings from "] &&
 	    [line containsString:@"read again on SIGUSR1"]) ||
 	    [line containsString:@"settings read again from"])
@@ -2810,7 +2828,7 @@ static const struct {
 	 * the strength and the rev lights wait. Without it they waited for the
 	 * next time anything restarted the daemon, which could be days.
 	 */
-	if (self.clientConnected && !(elsewhere && ![self loginEnabled])) {
+	if (self.clientConnected && ![self daemonForeign]) {
 		if (!self.restartOwed)
 			self.owedLoginArgs = was;
 		self.restartOwed = YES;
@@ -2858,7 +2876,7 @@ static const struct {
 	 * where the person put it until the next replug.
 	 */
 	if (elsewhere) {
-		if (![self loginEnabled]) {
+		if ([self daemonForeign]) {
 			[self say:@"a daemon started outside this application "
 			    "has the wheel, so it keeps the settings it was "
 			    "started with until it is restarted\n"];
