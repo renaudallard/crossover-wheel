@@ -818,6 +818,71 @@ test_a_new_daemon(void)
 	heard("all are released", "destroy 0, destroy 1, destroy 2");
 }
 
+/*
+ * A daemon that hangs with its queue full neither takes a connect nor refuses
+ * it, and the game's thread is what waits for that.
+ */
+static void
+test_a_hung_daemon(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+	struct timeval tv = { 0, 100000 };
+	struct sockaddr_in sa;
+	int len = sizeof(sa), r;
+	SOCKET lfd, s[32];
+	ULONGLONG t;
+	u_long on = 1;
+	size_t n = 0;
+	fd_set w;
+	FILE *fp;
+
+	heard("one force", "upload 0");
+	d_stop();
+	memset(&sa, 0, sizeof(sa));
+	sa.sin_family = AF_INET;
+	sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	if ((lfd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) ==
+	    INVALID_SOCKET ||
+	    bind(lfd, (struct sockaddr *)&sa, sizeof(sa)) != 0 ||
+	    listen(lfd, 1) != 0 ||
+	    getsockname(lfd, (struct sockaddr *)&sa, &len) != 0 ||
+	    (fp = fopen(d_endpoint, "w")) == NULL) {
+		fail("a daemon that hangs could not be made");
+		return;
+	}
+	(void)fprintf(fp, "%u\n%s\n", ntohs(sa.sin_port), TOKEN);
+	(void)fclose(fp);
+	do {
+		if ((s[n] = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) ==
+		    INVALID_SOCKET)
+			break;
+		(void)ioctlsocket(s[n], FIONBIO, &on);
+		(void)connect(s[n], (struct sockaddr *)&sa, sizeof(sa));
+		FD_ZERO(&w);
+		FD_SET(s[n], &w);
+		r = select(0, NULL, &w, NULL, &tv);
+	} while (++n < sizeof(s) / sizeof(s[0]) && r == 1);
+
+	Sleep(1100);
+	t = GetTickCount64();
+	if (IDirectInputEffect_Download(e) == DI_OK)
+		fail("an effect went to a daemon that hangs");
+	t = GetTickCount64() - t;
+	if (t > 600) {
+		fail("a daemon that hangs holds the game");
+		fprintf(stderr, "  for %u ms\n", (unsigned int)t);
+	}
+
+	while (n > 0)
+		(void)closesocket(s[--n]);
+	(void)closesocket(lfd);
+	if (d_start() != 0)
+		fail("the stand-in daemon did not start again");
+	(void)IDirectInputEffect_Release(e);
+	(void)IDirectInputDevice8_Release(dev);
+}
+
 /* DIES_SOLO stops every other force of the device first, and only those. */
 static void
 test_solo(void)
@@ -932,6 +997,7 @@ main(void)
 	test_solo();
 	test_a_force_that_ended();
 	test_a_refused_start();
+	test_a_hung_daemon();
 
 	d_stop();
 	(void)DeleteFileA(d_endpoint);

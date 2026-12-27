@@ -115,7 +115,8 @@ receives on the thread the game is waiting on, and winsock waits forever by
 default, so the first of the five seams above would have come back through the
 socket: a daemon that stopped reading without closing would park the frame
 indefinitely. The socket carries a send and receive timeout of half the
-watchdog, and a timeout drops the connection rather than retrying on it,
+watchdog, the connect waits no longer than that either, and a timeout drops the
+connection rather than retrying on it,
 because a late reply would arrive against the following call. The reconnect is
 rate limited, so the worst a stalled daemon costs is force feedback rather
 than the game.

@@ -39,6 +39,8 @@ static unsigned int generation;
 /* Not before this tick, so a failing reconnect cannot become a spin. */
 static ULONGLONG next_connect_ms;
 #define RECONNECT_MS	1000
+/* How long a game's thread waits for the daemon, to connect or to answer. */
+#define PATIENCE_MS	(T150_WATCHDOG_MS / 2)
 
 static int	connect_locked(void);
 
@@ -399,6 +401,45 @@ keepalive_main(LPVOID arg)
 }
 
 /*
+ * A connection to that port, or INVALID_SOCKET.
+ *
+ * Bounded like the calls that follow, because the caller is the game's own
+ * thread. A daemon that hangs with its queue full does not refuse a connect:
+ * the kernel keeps trying for it, and the game froze for as long.
+ */
+static SOCKET
+reach(unsigned short port)
+{
+	struct timeval tv = { 0, PATIENCE_MS * 1000 };
+	struct sockaddr_in sa;
+	u_long on = 1, off = 0;
+	fd_set done, failed;
+	SOCKET s;
+
+	if ((s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) == INVALID_SOCKET)
+		return INVALID_SOCKET;
+
+	memset(&sa, 0, sizeof(sa));
+	sa.sin_family = AF_INET;
+	sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	sa.sin_port = htons(port);
+
+	FD_ZERO(&done);
+	FD_ZERO(&failed);
+	FD_SET(s, &done);
+	FD_SET(s, &failed);
+	if (ioctlsocket(s, FIONBIO, &on) == 0 &&
+	    (connect(s, (struct sockaddr *)&sa, sizeof(sa)) == 0 ||
+	    (WSAGetLastError() == WSAEWOULDBLOCK &&
+	    select(0, NULL, &done, &failed, &tv) == 1 &&
+	    FD_ISSET(s, &done))) && ioctlsocket(s, FIONBIO, &off) == 0)
+		return s;
+	(void)closesocket(s);
+
+	return INVALID_SOCKET;
+}
+
+/*
  * Connect, say hello, and start the keepalive. Called the first time a game
  * asks about a device rather than from DllMain, where creating a thread is
  * not allowed.
@@ -408,7 +449,6 @@ static int
 connect_locked(void)
 {
 	char token[T150_TOKEN_LEN + 1];
-	struct sockaddr_in sa;
 	unsigned short port;
 	WSADATA wsa;
 	DWORD tv;
@@ -431,15 +471,7 @@ connect_locked(void)
 
 	if (read_endpoint(&port, token, sizeof(token)) != 0)
 		goto out;
-	if ((sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) == INVALID_SOCKET)
-		goto out;
-
-	memset(&sa, 0, sizeof(sa));
-	sa.sin_family = AF_INET;
-	sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	sa.sin_port = htons(port);
-
-	if (connect(sock, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
+	if ((sock = reach(port)) == INVALID_SOCKET) {
 		t150_log("cannot reach the daemon on port %u\n", port);
 		goto out;
 	}
@@ -474,7 +506,7 @@ connect_locked(void)
 	(void)setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char *)&one,
 	    sizeof(one));
 
-	tv = T150_WATCHDOG_MS / 2;
+	tv = PATIENCE_MS;
 	(void)setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv,
 	    sizeof(tv));
 	(void)setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv,
@@ -556,11 +588,9 @@ static int
 t150_client_probe(void)
 {
 	char token[T150_TOKEN_LEN + 1];
-	struct sockaddr_in sa;
 	unsigned short port;
 	WSADATA wsa;
 	SOCKET s;
-	int ok;
 
 	if (!started) {
 		if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
@@ -569,18 +599,11 @@ t150_client_probe(void)
 	}
 	if (read_endpoint(&port, token, sizeof(token)) != 0)
 		return -1;
-	if ((s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) == INVALID_SOCKET)
+	if ((s = reach(port)) == INVALID_SOCKET)
 		return -1;
-
-	memset(&sa, 0, sizeof(sa));
-	sa.sin_family = AF_INET;
-	sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	sa.sin_port = htons(port);
-
-	ok = connect(s, (struct sockaddr *)&sa, sizeof(sa)) == 0;
 	(void)closesocket(s);
 
-	return ok ? 0 : -1;
+	return 0;
 }
 
 int
