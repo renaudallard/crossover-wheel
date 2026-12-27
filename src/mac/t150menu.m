@@ -2469,10 +2469,13 @@ static const struct {
 	 * in System Settings under Login Items or with launchctl itself, and
 	 * it outlives the plist. bootstrap honours that record and says
 	 * nothing, so without this a person who had once turned the item off
-	 * could tick this row for ever and never get a daemon.
+	 * could tick this row for ever and never get a daemon. The menu's
+	 * own item the same, which nothing here would notice until the next
+	 * login came up without it.
 	 */
-	(void)[self run:@"/bin/launchctl" args:@[ @"enable",
-	    [self agentTarget:AGENT_LABEL] ]];
+	for (NSString *label in @[ AGENT_LABEL, MENU_LABEL ])
+		(void)[self run:@"/bin/launchctl" args:@[ @"enable",
+		    [self agentTarget:label] ]];
 
 	if ([self loadLoginAgent]) {
 		/*

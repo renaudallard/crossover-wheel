@@ -137,6 +137,9 @@ jobs, because they run two different programs: the daemon's carries
 because an application you quit has to stay quit. The daemon starts the
 moment you tick the row; the menu bar item is already running, so it starts
 itself from the next login rather than opening a second copy beside this one.
+macOS remembers a job that was switched off, and ticking the row tells it that
+both are wanted again. If one is still off in System Settings, under Login
+Items, switch it on there.
 
 **A login item from before the daemon was renamed moves by itself.** The
 daemon was `t150d` until it drove more than the T150, and a login item written
