@@ -448,6 +448,15 @@ control(struct t150_session *s, uint8_t slot, int play, uint8_t iterations)
 	int r;
 
 	/*
+	 * Whether or not the pass below writes anything: a host mixer has
+	 * nothing to say yet for an effect with a start delay, and the force
+	 * would then come on with the watchdog off, on a game that had hung
+	 * in the meantime.
+	 */
+	if (play)
+		s->armed = 1;
+
+	/*
 	 * On a wheel with a host mixer the play state is kept here, so a start
 	 * or a stop is this flag and a pass that puts the result on the wheel.
 	 * The answer is the pass's, which is what lets every rule about a

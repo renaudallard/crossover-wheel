@@ -5311,6 +5311,50 @@ test_g29_is_told_by_its_release(void)
 		fail("the G29's switch is not two unnumbered commands");
 }
 
+/*
+ * A start with a delay writes nothing to a G923 until the delay is over, and
+ * the watchdog has to be on by then: with the game hung in between, the force
+ * came on over a wheel nobody was driving. Asked after a safe state, which is
+ * what turns the watchdog off, for a start of the game's own and for one put
+ * back because the game was still there.
+ */
+static void
+test_g923_delayed_start_arms_the_watchdog(void)
+{
+	struct t150_effect ef;
+	uint64_t t0, now;
+	int again;
+
+	for (again = 0; again < 2; again++) {
+		g_reset();
+		g_hello(0);
+		constant(&ef, 0, 5000);
+		ef.start_delay = 2000000;
+		t0 = 10;
+		if (again) {
+			g_upload(&ef, t0);
+			g_start(0, t0);
+			(void)t150_session_tick(&gsess, t0 + T150_WATCHDOG_MS);
+			if (!gsess.slots[0].restart_owed)
+				fail("a delayed effect was not parked");
+			t0 += T150_WATCHDOG_MS + 100;
+			g_frame(T150_OP_KEEPALIVE, NULL, 0, t0, T150_OP_OK,
+			    T150_ERR_NONE);
+		} else {
+			t150_session_panic(&gsess, NULL);
+			g_upload(&ef, t0);
+			g_start(0, t0);
+		}
+		drain_log();
+
+		/* And from here on, silence. */
+		for (now = t0; now < t0 + 4000; now += 50)
+			(void)t150_session_tick(&gsess, now);
+		if (log_contains("write 7: 11 "))
+			fail("a delayed force came on with nobody driving");
+	}
+}
+
 static void
 test_g923_failed_pass(void)
 {
@@ -6267,6 +6311,7 @@ main(void)
 	test_a_swapped_wheel();
 	test_g923_is_given_the_nearest_range_it_takes();
 	test_t150_is_given_the_nearest_range_it_takes();
+	test_g923_delayed_start_arms_the_watchdog();
 	test_g923_failed_pass();
 	test_g923_rev_lights();
 	test_revs_are_not_use();
