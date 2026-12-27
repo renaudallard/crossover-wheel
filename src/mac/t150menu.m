@@ -2741,7 +2741,7 @@ static const struct {
 {
 	BOOL mine = self.daemon != nil && self.daemon.isRunning;
 	BOOL elsewhere = !mine && [self daemonElsewhere];
-	BOOL reloads, written;
+	BOOL reloads, written, kept = NO;
 	NSArray *was = nil;
 
 	written = [self writeSettings];
@@ -2763,7 +2763,7 @@ static const struct {
 	if ([self loginEnabled]) {
 		was = [[NSDictionary dictionaryWithContentsOfFile:
 		    [self agentPath]] objectForKey:@"ProgramArguments"];
-		(void)[self writeLoginAgent];
+		kept = ![self writeLoginAgent];
 	}
 
 	/* Nothing is running, so the plist above was the whole job. */
@@ -2880,6 +2880,13 @@ static const struct {
 			[self say:@"a daemon started outside this application "
 			    "has the wheel, so it keeps the settings it was "
 			    "started with until it is restarted\n"];
+			return;
+		}
+		/* Loaded again, it would run on what the item says still. */
+		if (kept) {
+			[self say:@"the login item could not be changed from "
+			    "this copy of the application, so the login "
+			    "daemon keeps the settings it has\n"];
 			return;
 		}
 		[self bootOutRenamedAgent];
