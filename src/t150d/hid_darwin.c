@@ -144,6 +144,9 @@ struct hid_be {
 	/* And why the wheel could not be opened, which is tried every scan. */
 	IOReturn	 open_failed;
 
+	/* The wheel took the acquire and not the open of its input. */
+	int		 input_owed;
+
 	/*
 	 * The writer, when -w asked for one. Everything about the device is
 	 * then owned by that thread and touched by nothing else: this file
@@ -931,11 +934,15 @@ acquire(struct hid_be *h)
 
 	nseq = h->wheel->input != NULL ?
 	    h->wheel->input(seq, T150_SEQ_MAX, 1) : 0;
+	h->input_owed = 0;
 	for (i = 0; i < nseq; i++) {
 		if (i > 0)
 			nap_ms(h->gap_ms);
-		if ((r = acq_write(h, &aw, seq[i].buf, seq[i].len)) !=
-		    kIOReturnSuccess && h->verbose)
+		if ((r = acq_write(h, &aw, seq[i].buf, seq[i].len)) ==
+		    kIOReturnSuccess)
+			continue;
+		h->input_owed = 1;
+		if (h->verbose)
 			daemon_log("could not open the wheel's "
 			    "input: 0x%08x\n", (unsigned int)r);
 	}
@@ -972,6 +979,29 @@ acquire(struct hid_be *h)
 		    aw.failed, aw.sent, (unsigned int)aw.first);
 
 	return 0;
+}
+
+/*
+ * The input a wheel would not have opened when it was taken, with every look
+ * at whether it is still there. Nothing else says it before the next hello, and
+ * until then the pedals read the wrong way and no force is felt.
+ */
+static void
+open_owed_input(struct hid_be *h)
+{
+	struct t150_wire seq[T150_SEQ_MAX];
+	size_t i, nseq;
+
+	if (!h->input_owed)
+		return;
+
+	nseq = h->wheel->input(seq, T150_SEQ_MAX, 1);
+	for (i = 0; i < nseq; i++)
+		if (raw_write(h, seq[i].buf, seq[i].len) != kIOReturnSuccess)
+			return;
+	h->input_owed = 0;
+	if (h->verbose)
+		daemon_log("the wheel's input is open now\n");
 }
 
 /*
@@ -1071,6 +1101,7 @@ writer_main(void *arg)
 			svc = t150_usb_find(h->wheel->vid, h->wheel->pid);
 			if (svc != IO_OBJECT_NULL) {
 				IOObjectRelease(svc);
+				open_owed_input(h);
 			} else {
 				drop_device(h);
 				if (h->verbose)
@@ -1470,6 +1501,7 @@ hid_tick(void *priv, uint64_t now_ms)
 	svc = t150_usb_find(h->wheel->vid, h->wheel->pid);
 	if (svc != IO_OBJECT_NULL) {
 		IOObjectRelease(svc);
+		open_owed_input(h);
 		return;
 	}
 
