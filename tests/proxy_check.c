@@ -48,7 +48,8 @@ static uint8_t d_known[T150_SLOT_MAX];	/* and whether anything is in there */
 static SOCKET d_client = INVALID_SOCKET;
 static SOCKET d_listen = INVALID_SOCKET;
 static HANDLE d_thread;
-static char d_endpoint[MAX_PATH];
+/* Room is left for the endings the tests add to it. */
+static char d_endpoint[MAX_PATH - 16];
 
 static void
 d_say(const char *fmt, ...)
