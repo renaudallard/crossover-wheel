@@ -511,6 +511,52 @@ test_only_a_64_bit_builtin_is_taken()
 	    fail "the builtin installed is not the 64-bit one"
 }
 
+# What -d names has to be the proxy, and what it hands over to must not be.
+test_the_two_dlls_cannot_be_mistaken()
+{
+	build_tree alpha
+	wine=$work/cx/lib/wine/x86_64-windows/dinput8.dll
+	was=$(tree_sums)
+
+	run_install "" --no-binaries --no-app -d "$wine" &&
+	    fail "a DLL that is not the proxy was installed as the proxy"
+	grep -q "does not look like the t150 proxy" "$work/out" ||
+	    fail "it did not say that the DLL is not the proxy"
+
+	make_pe "$work/both.dll" '\144\206' \
+	    'This is a Wine builtin DLL, with T150_ENDPOINT.'
+	cp "$wine" "$work/was.dll"
+	cp "$work/both.dll" "$wine"
+	run_install "" --no-binaries --no-app &&
+	    fail "the proxy was installed to hand over to itself"
+	cp "$work/was.dll" "$wine"
+	rm "$work/both.dll" "$work/was.dll"
+
+	[ "$(tree_sums)" = "$was" ] || fail "a refused DLL changed something"
+}
+
+# A rewrite of the bottle's own configuration that stops half way leaves the one
+# that was there.
+test_a_configuration_is_rewritten_whole_or_not()
+{
+	build_tree alpha
+	conf=$work/bottles/alpha/cxbottle.conf
+	cp "$conf" "$work/was.conf"
+	{
+		printf '#!/bin/sh\n[ "$1" = -v ] || exec %s "$@"\n' \
+		    "$(command -v awk)"
+		printf 'echo "[Bot"\nexit 1\n'
+	} > "$work/bin/awk"
+	chmod 755 "$work/bin/awk"
+
+	run_install "" --no-binaries --no-app &&
+	    fail "a configuration that was not rewritten was not reported"
+	cmp -s "$conf" "$work/was.conf" ||
+	    fail "a rewrite that stopped half way changed the configuration"
+	[ -e "$conf.crossover-wheel.new" ] &&
+	    fail "half a configuration was left beside it"
+}
+
 # A cp that fails half way through one file, as on a full disk, and is the real
 # one for every other.
 make_failing_cp()
@@ -800,6 +846,8 @@ test_only_a_64_bit_builtin_is_taken
 test_every_folder_of_dllpath_is_looked_in
 test_a_bottles_folder_that_was_moved_is_found
 test_a_wine_that_fails_is_said
+test_the_two_dlls_cannot_be_mistaken
+test_a_configuration_is_rewritten_whole_or_not
 test_a_copy_that_fails_changes_nothing
 test_a_link_in_the_bottle_is_replaced_not_followed
 test_a_bottle_without_syswow64_is_still_installed_into
