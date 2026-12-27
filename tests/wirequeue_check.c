@@ -883,6 +883,22 @@ test_classic_settings_never_merge(void)
 	PUSH(&q, 0xf8, 0x81, 0x28, 0x00, 0, 0, 0);
 	check_int("two ranges both wait", (long)t150_wq_depth(&q), 2);
 
+	/*
+	 * Nor by the T150's rule, for which the first byte says what a packet
+	 * is: the spring off, set, on and off again ends with it off.
+	 */
+	classic(&q);
+	PUSH(&q, 0xf5, 0, 0, 0, 0, 0, 0);
+	PUSH(&q, 0xfe, 0x0d, 0x07, 0x07, 0x80, 0, 0);
+	PUSH(&q, 0xf4, 0, 0, 0, 0, 0, 0);
+	PUSH(&q, 0xf5, 0, 0, 0, 0, 0, 0);
+	check_int("four settings of the spring all wait",
+	    (long)t150_wq_depth(&q), 4);
+	check_next("the spring off", &q, "f5 00 00 00 00 00 00");
+	check_next("its strength", &q, "fe 0d 07 07 80 00 00");
+	check_next("on", &q, "f4 00 00 00 00 00 00");
+	check_next("and off again", &q, "f5 00 00 00 00 00 00");
+
 	/* And the mode survives a clear, as the backend relies on. */
 	t150_wq_clear(&q);
 	PUSH(&q, 0x1c, 0x00, 0xa0, 0, 0, 0, 0);
