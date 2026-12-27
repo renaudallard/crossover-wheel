@@ -20,7 +20,6 @@ set -eu
 
 SELF=${0##*/}
 PREFIX=${PREFIX:-$HOME/.local}
-CX_ROOT=${CX_ROOT:-/Applications/CrossOver.app/Contents/SharedSupport/CrossOver}
 BOTTLE=""
 DLL=""
 DRYRUN=0
@@ -56,6 +55,22 @@ is how this is tested on a machine that is not a Mac.
 EOF
 	exit 2
 }
+
+# CrossOver itself, which runs from any folder: the usual one, the person's own,
+# or wherever macOS knows it to be. The application runs this script and has no
+# way to be told a path.
+if [ -z "${CX_ROOT:-}" ]; then
+	cx=/Applications/CrossOver.app
+	[ -d "$cx" ] || cx=$HOME/Applications/CrossOver.app
+	[ -d "$cx" ] || cx=$(mdfind \
+	    'kMDItemCFBundleIdentifier == "com.codeweavers.CrossOver"' \
+	    2>/dev/null | while IFS= read -r p; do
+		[ -d "$p/Contents/SharedSupport/CrossOver" ] || continue
+		printf '%s\n' "$p"
+		break
+	done)
+	CX_ROOT=${cx:-/Applications/CrossOver.app}/Contents/SharedSupport/CrossOver
+fi
 
 # Where CrossOver keeps its bottles. Its settings can move them, since version
 # 24, and BottleDir is the preference CodeWeavers gives for that.

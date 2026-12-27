@@ -1267,7 +1267,9 @@ the one further down that takes the second value out again.
 
 From a release, the proxy is inside the application, at
 `crossover-wheel.app/Contents/Resources/t150-dinput8.dll`, in place of
-`build/bin/t150-dinput8.dll`. A bottle can move the builtin
+`build/bin/t150-dinput8.dll`. `install.sh` and the application also find a
+CrossOver kept in `~/Applications`, or wherever Spotlight knows of one; by
+hand, `CX_ROOT` is inside that one. A bottle can move the builtin
 directory with `DllPath` in its `cxbottle.conf`, and
 `find "$CX_ROOT" -name dinput8.dll` says where it went. One in `i386-windows`
 is for 32-bit programs, and the proxy cannot load it.

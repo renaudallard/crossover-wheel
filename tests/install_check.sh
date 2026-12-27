@@ -22,7 +22,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 work=$root/tmp/install_check.$$
 failures=0
 # What a test sets for one run. Taken from outside, it would be a real folder.
-unset ROOT
+unset ROOT CX
 
 trap 'rm -rf "$work"' EXIT INT TERM
 
@@ -162,7 +162,7 @@ run_install()
 	# HOME too, so nothing here can reach the real one: install_app writes
 	# into $HOME/Applications.
 	printf '%s\n' "$reply" | PATH=$work/bin:$PATH HOME=$work/home \
-	    PREFIX=$work/prefix CX_ROOT=$work/cx \
+	    PREFIX=$work/prefix CX_ROOT=${CX-$work/cx} \
 	    BOTTLE_ROOT=${ROOT-$work/bottles} \
 	    sh "$work/stage/install.sh" -d "$work/src/t150-dinput8.dll" "$@" \
 	    > "$work/out" 2>&1
@@ -808,6 +808,42 @@ test_a_bottles_folder_that_was_moved_is_found()
 	unset ROOT
 }
 
+# CrossOver need not be in /Applications. A machine that has one there is no
+# place to test the rest of the search.
+test_a_crossover_kept_elsewhere_is_found()
+{
+	[ -e /Applications/CrossOver.app ] && return
+	CX=
+
+	# Never the system's own, which would find a real one and run it.
+	build_tree alpha
+	printf '#!/bin/sh\n' > "$work/bin/mdfind"
+	chmod 755 "$work/bin/mdfind"
+	run_install "" --no-binaries --no-app &&
+	    fail "an install without a CrossOver was reported as done"
+	grep -q 'CrossOver not found at /Applications' "$work/out" ||
+	    fail "a missing CrossOver was not said to be"
+
+	app=$work/home/Applications/CrossOver.app
+	mkdir -p "$app/Contents/SharedSupport"
+	mv "$work/cx" "$app/Contents/SharedSupport/CrossOver"
+	run_install "" --no-binaries --no-app ||
+	    fail "a CrossOver in ~/Applications was not found"
+
+	mkdir "$work/a disk"
+	mv "$app" "$work/a disk/CrossOver 26.app"
+	mkdir "$work/broken.app"
+	printf '#!/bin/sh\ncase $1 in *%s*) printf "%%s\\n" "%s" "%s" "%s" ;; esac\n' \
+	    com.codeweavers.CrossOver "$work/broken.app" \
+	    "$work/a disk/CrossOver 26.app" "$work/a disk/CrossOver 26.app" \
+	    > "$work/bin/mdfind"
+	rm -f "$work/bottles/alpha/drive_c/windows/system32/dinput8.dll"
+	run_install "" --no-binaries --no-app ||
+	    fail "a CrossOver macOS knows of was not found"
+	installed_in alpha || fail "nothing was installed from it"
+	unset CX
+}
+
 # A wine that fails, or is not there, stops the install with words of its own
 # and the command to do it by hand.
 test_a_wine_that_fails_is_said()
@@ -1002,6 +1038,7 @@ test_a_32_bit_bottle_is_refused
 test_only_a_64_bit_builtin_is_taken
 test_every_folder_of_dllpath_is_looked_in
 test_a_bottles_folder_that_was_moved_is_found
+test_a_crossover_kept_elsewhere_is_found
 test_a_wine_that_fails_is_said
 test_the_command_to_run_by_hand_works
 test_the_two_dlls_cannot_be_mistaken
