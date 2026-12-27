@@ -24,7 +24,8 @@ failures=0
 # What a test sets for one run. Taken from outside, it would be a real folder.
 unset ROOT CX
 
-trap 'rm -rf "$work"' EXIT INT TERM
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
 
 fail()
 {
@@ -931,6 +932,37 @@ test_the_application_is_installed_when_it_is_there()
 	[ -d "$app" ] && fail "--no-app installed it anyway"
 	run_install "" --no-binaries || fail "the proxy alone was not installed"
 	[ -d "$app" ] && fail "--no-binaries installed it anyway"
+
+	# A newer one takes the place of the old, and is not put inside it nor
+	# inside a copy that was cut short.
+	run_install "" --no-bottle || fail "the application was not installed"
+	mkdir -p "$app.new/Contents"
+	echo newer > "$work/stage/build/bin/crossover-wheel.app/Contents/\
+MacOS/t150menu"
+	run_install "" --no-bottle ||
+	    fail "the application was not installed again"
+	grep -q newer "$app/Contents/MacOS/t150menu" ||
+	    fail "installing again kept the old application"
+	[ "$(ls "$app")" = Contents ] ||
+	    fail "something was left inside the application"
+	[ -e "$app.new" ] && fail "a copy was left beside the application"
+}
+
+# What the application runs is the script in its own Resources, with the proxy
+# beside it, no build folder and no -d.
+test_the_applications_own_copy_finds_its_proxy()
+{
+	build_tree alpha
+	mkdir "$work/Resources"
+	mv "$work/stage/install.sh" "$work/src/t150-dinput8.dll" \
+	    "$work/Resources/"
+	if ! PATH=$work/bin:$PATH HOME=$work/home CX_ROOT=$work/cx \
+	    BOTTLE_ROOT=$work/bottles sh "$work/Resources/install.sh" \
+	    -b alpha --no-binaries --no-app > "$work/out" 2>&1; then
+		fail "the application could not install its proxy"
+		sed 's/^/    /' "$work/out" >&2
+	fi
+	installed_in alpha || fail "the application installed nothing"
 }
 
 # The daemon was t150d and crossover-wheelctl was t150ctl before they were
@@ -1049,6 +1081,7 @@ test_a_configuration_that_cannot_be_copied_stays
 test_a_link_in_the_bottle_is_replaced_not_followed
 test_a_bottle_without_syswow64_is_still_installed_into
 test_the_application_is_installed_when_it_is_there
+test_the_applications_own_copy_finds_its_proxy
 test_the_old_names_are_replaced
 test_a_program_is_replaced_and_not_written_over
 test_dry_run_changes_nothing
