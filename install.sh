@@ -121,6 +121,14 @@ is_wine_builtin()
 	head -c 128 "$1" 2>/dev/null | LC_ALL=C grep -a -q 'Wine builtin DLL'
 }
 
+# A file Wine put there itself: a builtin, or the placeholder it keeps in
+# system32 for one. Every CrossOver has them, so none is worth keeping.
+is_wines_own()
+{
+	head -c 128 "$1" 2>/dev/null |
+	    LC_ALL=C grep -a -E -q 'Wine (builtin|placeholder) DLL'
+}
+
 # The machine a PE was built for, as four hex digits, or nothing when the file
 # cannot be read as one. The DOS header carries the offset of the PE signature
 # at byte 60, and the machine word is the first field after that signature.
@@ -499,10 +507,12 @@ set_bottle_env()
 }
 
 # Keep a file nobody else has a copy of before it is replaced, and refuse when
-# another one was kept before it. The same one put back by hand is no other.
+# another one was kept before it. The same one put back by hand is no other, and
+# nor is one of Wine's, which earlier versions of this kept.
 keep_backup()
 {
-	if ! [ -f "$1.crossover-wheel.bak" ]; then
+	if ! [ -f "$1.crossover-wheel.bak" ] ||
+	    is_wines_own "$1.crossover-wheel.bak"; then
 		say "  keeping the old ${1##*/} as .crossover-wheel.bak"
 		if [ "$DRYRUN" -eq 1 ]; then
 			run cp "$1" "$1.crossover-wheel.bak"
@@ -515,7 +525,7 @@ keep_backup()
 	elif cmp -s "$1" "$1.crossover-wheel.bak"; then
 		say "  the old ${1##*/} is already kept as .crossover-wheel.bak"
 	else
-		warn "${1##*/} is neither the proxy nor a Wine builtin, and a"
+		warn "${1##*/} is neither the proxy nor one of Wine's, and a"
 		warn "backup of an earlier one already exists. Overwriting it"
 		warn "would lose a file nobody else has a copy of."
 		die "move $1 aside yourself first"
@@ -617,14 +627,15 @@ install_proxy()
 	    die "that is the proxy, not CrossOver's builtin. Refusing."
 
 	# The same rule the dinput8_orig.dll branch below applies, and for the
-	# same reason. A dinput8.dll that is neither the proxy nor a Wine
-	# builtin is another wrapper somebody installed, and it is about to be
-	# overwritten. Skipping the backup because one already existed meant
-	# the second run destroyed it: the .bak held whatever was there the
-	# first time, normally Wine's placeholder, and the file nobody else has
-	# a copy of was gone.
+	# same reason. A dinput8.dll that is neither the proxy nor Wine's own is
+	# another wrapper somebody installed, and it is about to be overwritten.
+	# Skipping the backup because one already existed meant the second run
+	# destroyed it: the .bak held whatever was there the first time,
+	# normally Wine's placeholder, and the file nobody else has a copy of
+	# was gone. Wine's placeholder is not kept at all, or the one of the
+	# next CrossOver would look like a second file to lose.
 	if [ -f "$sys32/dinput8.dll" ] && ! is_our_proxy "$sys32/dinput8.dll" &&
-	    ! is_wine_builtin "$sys32/dinput8.dll"; then
+	    ! is_wines_own "$sys32/dinput8.dll"; then
 		keep_backup "$sys32/dinput8.dll"
 	fi
 
@@ -632,7 +643,7 @@ install_proxy()
 	# necessarily ours. Three things it can be, and only one of them is
 	# safe to replace without saying anything:
 	#
-	#   a Wine builtin   ours, or the same file from an older CrossOver.
+	#   Wine's own       ours, or the same file from an older CrossOver.
 	#                    Replacing it is the documented thing to do after a
 	#                    CrossOver upgrade, since it stays at the version it
 	#                    was copied from.
@@ -647,8 +658,8 @@ install_proxy()
 		if is_our_proxy "$sys32/dinput8_orig.dll"; then
 			say "  dinput8_orig.dll was the proxy, not the builtin:"
 			say "  replacing it with the real one, which repairs it"
-		elif is_wine_builtin "$sys32/dinput8_orig.dll"; then
-			say "  dinput8_orig.dll was already a builtin, refreshing"
+		elif is_wines_own "$sys32/dinput8_orig.dll"; then
+			say "  dinput8_orig.dll was already Wine's, refreshing"
 		else
 			keep_backup "$sys32/dinput8_orig.dll"
 			say "  If another tool put it there, it chain-loads"

@@ -470,6 +470,41 @@ test_a_third_party_wrapper_is_never_lost()
 	    fail "the second wrapper was destroyed"
 }
 
+# What a bottle has in system32 before the first install is Wine's placeholder,
+# and an update of CrossOver may put a different one back. Neither is anybody's
+# work, so neither is kept nor stands in the way.
+test_wines_placeholder_is_not_taken_for_a_wrapper()
+{
+	build_tree alpha
+	sys32=$work/bottles/alpha/drive_c/windows/system32
+	for n in one two; do
+		make_pe "$sys32/dinput8.dll" '\144\206' 'Wine placeholder DLL'
+		echo "$n" >> "$sys32/dinput8.dll"
+		cp "$sys32/dinput8.dll" "$sys32/dinput8_orig.dll"
+		if ! run_install "" --no-binaries --no-app; then
+			fail "Wine's placeholder, number $n, was refused"
+			sed 's/^/    /' "$work/out" >&2
+		fi
+	done
+	for f in "$sys32"/*.crossover-wheel.bak; do
+		[ -e "$f" ] && fail "a placeholder was kept as ${f##*/}"
+	done
+	installed_in alpha || fail "nothing replaced Wine's placeholder"
+	cmp -s "$sys32/dinput8_orig.dll" \
+	    "$work/cx/lib/wine/x86_64-windows/dinput8.dll" ||
+	    fail "a placeholder was left as the builtin"
+
+	# One kept by a version that did gives way to a wrapper, which is.
+	make_pe "$sys32/dinput8.dll.crossover-wheel.bak" '\144\206' \
+	    'Wine placeholder DLL'
+	echo 'MZ a wrapper of its own' > "$sys32/dinput8.dll"
+	run_install "" --no-binaries --no-app ||
+	    fail "a placeholder kept earlier stood in the way of an install"
+	grep -aq 'a wrapper of its own' \
+	    "$sys32/dinput8.dll.crossover-wheel.bak" ||
+	    fail "a wrapper was not kept in place of a placeholder"
+}
+
 # Putting the backup back by hand is how a person undoes an install, and the
 # file is no other than the one that is kept already.
 test_a_backup_put_back_is_installed_over_again()
@@ -912,6 +947,7 @@ test_the_hidapi_setting_is_matched_by_value
 test_the_mfi_setting_is_matched_by_value
 test_hidraw_is_turned_off_in_the_bottle
 test_a_third_party_wrapper_is_never_lost
+test_wines_placeholder_is_not_taken_for_a_wrapper
 test_a_backup_put_back_is_installed_over_again
 test_a_32_bit_bottle_is_refused
 test_only_a_64_bit_builtin_is_taken
