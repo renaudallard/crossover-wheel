@@ -507,6 +507,10 @@ owe_start_again(struct effect_obj *e, LONG quiet)
  * caller that has it from the game records it before anything can fail and the
  * other two are saying a start again on the game's behalf.
  *
+ * One that is taken leaves nothing owed, whoever asked: a game may start an
+ * effect again during a pause, and the continue then played it a second time,
+ * also when it had already ended.
+ *
  * Every caller holds the order lock.
  */
 static int
@@ -522,6 +526,7 @@ send_start(struct effect_obj *e)
 	if (ff_off) {
 		e->started_ms = GetTickCount64();
 		e->playing = 1;
+		e->paused = 0;
 		return 0;
 	}
 
@@ -544,6 +549,8 @@ send_start(struct effect_obj *e)
 	 */
 	e->started_ms = GetTickCount64();
 	e->playing = 1;
+	e->paused = 0;
+	(void)InterlockedExchange(&e->start_owed, 0);
 
 	return 0;
 }

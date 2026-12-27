@@ -636,6 +636,21 @@ test_a_pause(void)
 		fail("a device that plays after a pause says it is paused");
 	command(dev, DISFFC_CONTINUE);
 	heard("and the continue still brings back the other", "start 1 x1");
+
+	/* One the game starts again itself is not the continue's any more. */
+	command(dev, DISFFC_PAUSE);
+	(void)IDirectInputEffect_Start(b, 3, 0);
+	command(dev, DISFFC_CONTINUE);
+	heard("one started again during a pause is not started twice",
+	    "stop all, start 1 x3, start 0 x1");
+	command(dev, DISFFC_PAUSE);
+	refuse(T150_OP_EFFECT_START);
+	(void)IDirectInputEffect_Start(b, 3, 0);
+	refuse(0);
+	command(dev, DISFFC_CONTINUE);
+	set_level(b, 6500, 0);
+	heard("nor is one refused then, once the continue has started it",
+	    "stop all, start 1 x3, start 0 x1, start 1 x3, upload 1");
 	(void)IDirectInputEffect_Release(a);
 	(void)IDirectInputEffect_Release(b);
 	(void)IDirectInputDevice8_Release(dev);
