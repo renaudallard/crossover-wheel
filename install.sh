@@ -676,7 +676,7 @@ install_proxy()
 		rm -f "$sys32/dinput8_orig.dll.new" "$sys32/dinput8.dll.new"
 		warn "could not copy both files into"
 		warn "  $sys32"
-		die "the two that were there are unchanged"
+		die "nothing in the bottle was changed"
 	fi
 	say "  dinput8_orig.dll  <- CrossOver's builtin"
 	say "  dinput8.dll       <- the proxy"

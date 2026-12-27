@@ -563,7 +563,8 @@ make_failing_cp()
 {
 	{
 		printf '#!/bin/sh\ncase $1 in\n'
-		printf '*/%s) head -c 5 "$1" > "$2"; exit 1 ;;\nesac\n' "$1"
+		printf '*/%s) head -c 5 "$1" > "$2"; exit %s ;;\nesac\n' \
+		    "$1" "${2-1}"
 		printf 'exec %s "$@"\n' "$(command -v cp)"
 	} > "$work/failing_cp"
 	mv "$work/failing_cp" "$work/bin/cp"
@@ -571,7 +572,8 @@ make_failing_cp()
 }
 
 # A copy that stops half way leaves the bottle as it was: the proxy and the
-# builtin of the install before, and nothing beside them.
+# builtin of the install before, and nothing beside them. Whether cp says so or
+# not.
 test_a_copy_that_fails_changes_nothing()
 {
 	build_tree alpha
@@ -580,11 +582,12 @@ test_a_copy_that_fails_changes_nothing()
 	cp "$s32/dinput8.dll" "$work/was.dll"
 	cp "$s32/dinput8_orig.dll" "$work/was_orig.dll"
 
-	for bad in dinput8.dll t150-dinput8.dll; do
-		make_failing_cp "$bad"
+	for bad in "dinput8.dll 1" "t150-dinput8.dll 1" "dinput8.dll 0" \
+	    "t150-dinput8.dll 0"; do
+		make_failing_cp "${bad% *}" "${bad#* }"
 		run_install "" --no-binaries --no-app &&
 		    fail "a copy of $bad that failed was reported as installed"
-		grep -q "are unchanged" "$work/out" ||
+		grep -q "nothing in the bottle was changed" "$work/out" ||
 		    fail "a failed copy of $bad did not say what it left"
 		cmp -s "$s32/dinput8.dll" "$work/was.dll" &&
 		    cmp -s "$s32/dinput8_orig.dll" "$work/was_orig.dll" ||
