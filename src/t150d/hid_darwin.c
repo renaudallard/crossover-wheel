@@ -1082,6 +1082,41 @@ queue_done(struct hid_be *h)
 }
 
 /*
+ * The last thing said to the wheel, on the way out.
+ *
+ * One let go of because a write failed as if it had left the bus may still be
+ * there, and holding the force whose stop that write was. Taking it once more
+ * stops every slot, and its input is closed again after that, which is how the
+ * session leaves it. Nothing for one that has really gone.
+ */
+static void
+leave_wheel(struct hid_be *h)
+{
+	struct t150_wire seq[T150_SEQ_MAX];
+	io_service_t svc;
+	size_t i, n;
+
+	if (h->dev != NULL)
+		return;
+	if ((svc = t150_usb_find(h->wheel->vid, h->wheel->pid)) ==
+	    IO_OBJECT_NULL)
+		return;
+	IOObjectRelease(svc);
+	if (h->verbose)
+		daemon_log("the wheel is still there, taking it once more to "
+		    "stop it\n");
+	if (acquire(h) != 0)
+		return;
+
+	n = h->wheel->input != NULL ?
+	    h->wheel->input(seq, T150_SEQ_MAX, 0) : 0;
+	for (i = 0; i < n; i++) {
+		(void)raw_write(h, seq[i].buf, seq[i].len);
+		nap_ms(h->gap_ms);
+	}
+}
+
+/*
  * The writer. It owns the device: it acquires it, drops it, scans for it and
  * is the only thing that writes to it. The poll thread appends and signals
  * and never blocks, which is the whole point: a game waiting for the daemon's
@@ -1189,6 +1224,13 @@ writer_main(void *arg)
 					    "failed: 0x%08x\n",
 					    (unsigned int)r);
 				h->write_failed_said = 1;
+				/*
+				 * Not counted as refused. Taking the wheel
+				 * again stops every slot, so a stop among
+				 * these is as good as made, and the watchdog
+				 * can still give a game that was only quiet
+				 * its forces back.
+				 */
 				if (means_removed(r)) {
 					drop_device(h);
 					h->next_scan_ms = mono_ms() + RESCAN_MS;
@@ -1235,6 +1277,7 @@ writer_main(void *arg)
 			queue_done(h);
 		}
 	}
+	leave_wheel(h);
 
 	return NULL;
 }
@@ -1601,6 +1644,8 @@ hid_close(void *priv)
 			    h->q.merged, h->q.dropped);
 		(void)pthread_cond_destroy(&h->cv);
 		(void)pthread_mutex_destroy(&h->mtx);
+	} else if (!h->writer) {
+		leave_wheel(h);
 	}
 
 	drop_device(h);
