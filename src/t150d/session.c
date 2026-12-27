@@ -1525,9 +1525,9 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	 * news is not also the frame that gets thrown away.
 	 *
 	 * It is reported here and on nothing else on purpose. The proxy
-	 * drops its socket on any error reply to a keepalive, and nothing
-	 * reconnects, so one unplugged wheel would cost the game its force
-	 * feedback for the life of the process.
+	 * drops its socket on any error reply to a keepalive, and comes back
+	 * as a new client that has to load every effect again, which helps
+	 * nobody whose wheel is unplugged.
 	 */
 	if (s->io_err) {
 		s->io_err = 0;

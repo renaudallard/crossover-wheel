@@ -172,7 +172,8 @@ writer, `-n` and the fake backend included, nothing answers the question at
 all.
 
 **`-E` is off, so in every shipped configuration the floor applies to every
-pass.** The application launches the daemon as `-v -w`. The early pass was the
+pass.** The application launches the daemon as `-v -w -c` with its settings
+file. The early pass was the
 default from 0.2.2 to 0.2.5 and went back to off in 0.2.6: force feedback
 began stopping mid session in the release that introduced it, with the wheel
 found back at its boot identity, and nothing has been measured that connects

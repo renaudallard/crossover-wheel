@@ -573,7 +573,8 @@ and is not.
 An
 .Dv EFFECT_UPLOAD
 records what the slot should hold and is answered at once. A pass then puts
-it on the wheel, and a pass runs at most once every 4 milliseconds. A game
+it on the wheel, and a pass runs at most once every 4 milliseconds, or every 2
+on a G923 or a G29 while its mixer has something changing. A game
 that updates a force faster than that has the superseded values dropped
 rather than queued, because the wheel holds one value per slot and an
 intermediate value was replaced before it could be felt. A game that
@@ -630,8 +631,8 @@ Because the write happens after the frame that caused it has been answered, a
 device error is reported on the next
 .Dv EFFECT_UPLOAD
 and on nothing else. It is not reported on a keepalive: the proxy drops its
-connection on any error reply and nothing reconnects, so one absent wheel
-would cost a game its force feedback for the life of the process.
+connection when one is refused, and comes back as a new client that has to
+load every effect again, which helps nobody whose wheel is absent.
 .Pp
 Re-acquiring the wheel scrubs every slot, so the backend says when that has
 happened and the next pass teaches the wheel every effect again, and then

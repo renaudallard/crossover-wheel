@@ -370,9 +370,9 @@ t150_client_call(uint8_t op, const void *payload, size_t len)
 	/*
 	 * Only a transport failure costs the connection. The daemon answers
 	 * an error rather than hanging up precisely so a game can carry on,
-	 * and dropping the socket here threw that away: nothing reconnects,
-	 * so one refused effect used to disable force feedback for the rest
-	 * of the process.
+	 * and dropping the socket here threw that away: the daemon stops
+	 * every effect of a client that goes, so one refused effect cost the
+	 * game all of them.
 	 */
 	if (r == CALL_FAILED)
 		drop_locked();
