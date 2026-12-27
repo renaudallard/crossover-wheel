@@ -123,7 +123,8 @@ struct t150_device {
 	LONG			 refs;
 	int			 wide;		/* the game asked for the A or W interface */
 	/*
-	 * Whether the game holds this object acquired, and whether it said the
+	 * Whether the game holds this object acquired (HELD, or TAKEN once
+	 * that was found to have been taken from it), and whether it said the
 	 * object only reads. A game may have several for one wheel and only
 	 * the one that drives the forces ends them by letting go.
 	 */
@@ -194,8 +195,13 @@ void	t150_effect_all_stopped(void);
 void	t150_effect_all_paused(void);
 void	t150_effect_all_continued(void);
 
-/* The game turned the actuators on or off, which holds back every start. */
-void	t150_effect_actuators(int on);
+/*
+ * Nothing is to move the wheel, or no longer for this reason: the game turned
+ * the actuators off, or the wheel was taken from it. Holds back every start.
+ */
+#define T150_OFF_GAME	1
+#define T150_OFF_TAKEN	2
+void	t150_effect_actuators(int why, int on);
 
 /*
  * Mark every effect this process holds as no longer downloaded, which a

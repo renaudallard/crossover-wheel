@@ -406,25 +406,87 @@ t150_device_unuse(struct t150_device *d)
 		free(d);
 }
 
+/* What d->held says, and it changes under this: see proxy.h. */
+#define HELD	1
+#define TAKEN	2
+static SRWLOCK held_lock = SRWLOCK_INIT;
+
 /*
- * What letting go of the wheel means for its forces. DirectInput's contract is
- * that unacquiring stops force feedback. The daemon's watchdog would get there
- * eventually, but only after half a second of the wheel still pulling.
- *
- * Only what was acquired, and for more than reading, which is the builtin's
- * own rule: the reset reaches every effect of the process, and a game that
- * lets go of a second object it had made to look at the wheel lost the forces
- * of the first. One that has effects does more than read whatever it said.
+ * Whether this object is the one the forces depend on. The reset an Unacquire
+ * sends reaches every effect of the process, and a game that let go of a
+ * second object it had made to look at the wheel lost the forces of the first.
+ * So only one acquired for more than reading, which is the builtin's own rule.
+ * One that has effects does more than read whatever it said.
+ */
+static int
+drives(const struct t150_device *d)
+{
+	return !d->reads_only || d->uses > 1;
+}
+
+/*
+ * The game lets go of the wheel. DirectInput's contract is that unacquiring
+ * stops force feedback. The daemon's watchdog would get there eventually, but
+ * only after half a second of the wheel still pulling.
  */
 static void
-let_go(struct t150_device *d, int held)
+let_go(struct t150_device *d, int was_acquired, int ends_forces)
 {
-	if (!held || (d->reads_only && d->uses == 1))
-		return;
+	AcquireSRWLockExclusive(&held_lock);
+	if ((d->held || was_acquired) && ends_forces) {
+		(void)t150_client_call(T150_OP_RESET, NULL, 0);
+		t150_effect_all_stopped();
+		t150_effect_all_unloaded();
+	}
+	if (d->held == TAKEN)
+		t150_effect_actuators(T150_OFF_TAKEN, 1);
+	d->held = 0;
+	ReleaseSRWLockExclusive(&held_lock);
+}
 
-	(void)t150_client_call(T150_OP_RESET, NULL, 0);
-	t150_effect_all_stopped();
-	t150_effect_all_unloaded();
+/*
+ * What a read says of who has the wheel.
+ *
+ * The builtin takes a foreground device from the game when its window loses
+ * the foreground, and DirectInput stops the forces then. Nothing tells the
+ * proxy: a read that answers so is the first it hears of it.
+ *
+ * The forces are held back rather than ended. On Windows the game would have
+ * every effect call refused until it acquires the wheel again, and learn from
+ * that to start its effects again. Here they are answered as ever, so a game
+ * that is waiting for the refusal would never do it, and what plays by the
+ * time it has the wheel back is started for it.
+ *
+ * Not for a wheel that was unplugged, which is INPUTLOST: the daemon puts the
+ * forces back by itself once it returns, and has none to stop until then.
+ *
+ * A read that works puts things right as an Acquire does, for the one that was
+ * answered before another thread's Acquire and is looked at after it.
+ */
+static HRESULT
+after_read(struct t150_device *d, HRESULT hr)
+{
+	int gone = hr == DIERR_NOTACQUIRED || hr == DIERR_INPUTLOST;
+	LONG from = gone ? HELD : TAKEN;
+
+	if ((!gone && FAILED(hr)) || d->held != from)
+		return hr;
+
+	AcquireSRWLockExclusive(&held_lock);
+	if (d->held == from) {
+		d->held = gone ? TAKEN : HELD;
+		if (!gone) {
+			t150_effect_actuators(T150_OFF_TAKEN, 1);
+		} else if (hr == DIERR_NOTACQUIRED && drives(d)) {
+			t150_log("the wheel was taken from the game, no force "
+			    "until it is back\n");
+			t150_effect_actuators(T150_OFF_TAKEN, 0);
+			(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
+		}
+	}
+	ReleaseSRWLockExclusive(&held_lock);
+
+	return hr;
 }
 
 static ULONG WINAPI
@@ -434,11 +496,9 @@ dev_Release(IDirectInputDevice8W *self)
 	LONG r = InterlockedDecrement(&d->refs);
 
 	if (r == 0) {
-		LONG held = InterlockedExchange(&d->held, 0);
-
 		/* Not while the other flavour of it is there: it goes on. */
-		if (IDirectInputDevice8_Release(d->inner) == 0 && d->uses > 1)
-			let_go(d, held);
+		let_go(d, 0, IDirectInputDevice8_Release(d->inner) == 0 &&
+		    d->uses > 1);
 		t150_device_unuse(d);
 	}
 
@@ -790,8 +850,15 @@ dev_Acquire(IDirectInputDevice8W *self)
 	struct t150_device *d = from_iface(self);
 	HRESULT hr;
 
-	if (SUCCEEDED(hr = IDirectInputDevice8_Acquire(d->inner)))
-		(void)InterlockedExchange(&d->held, 1);
+	if (FAILED(hr = IDirectInputDevice8_Acquire(d->inner)))
+		return hr;
+
+	/* Whichever flavour of the device it was taken from. */
+	AcquireSRWLockExclusive(&held_lock);
+	d->held = HELD;
+	if (drives(d))
+		t150_effect_actuators(T150_OFF_TAKEN, 1);
+	ReleaseSRWLockExclusive(&held_lock);
 
 	return hr;
 }
@@ -800,14 +867,13 @@ static HRESULT WINAPI
 dev_Unacquire(IDirectInputDevice8W *self)
 {
 	struct t150_device *d = from_iface(self);
-	LONG held = InterlockedExchange(&d->held, 0);
 	HRESULT hr = IDirectInputDevice8_Unacquire(d->inner);
 
 	/*
 	 * The builtin is asked too, because the other flavour of the same
 	 * device may be what acquired it.
 	 */
-	let_go(d, held || hr == DI_OK);
+	let_go(d, hr == DI_OK, drives(d));
 
 	return hr;
 }
@@ -986,7 +1052,8 @@ dev_GetDeviceState(IDirectInputDevice8W *self, DWORD len, LPVOID data)
 	struct t150_device *d = from_iface(self);
 	HRESULT hr;
 
-	hr = IDirectInputDevice8_GetDeviceState(d->inner, len, data);
+	hr = after_read(d,
+	    IDirectInputDevice8_GetDeviceState(d->inner, len, data));
 	if (hr == DI_OK && pedals_apply(d, len)) {
 		LONG *brake = (LONG *)((char *)data + d->brake_ofs);
 		LONG *gas = (LONG *)((char *)data + d->gas_ofs);
@@ -1019,8 +1086,8 @@ dev_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
 	HRESULT hr;
 	DWORD i;
 
-	hr = IDirectInputDevice8_GetDeviceData(d->inner, len, data, inout,
-	    flags);
+	hr = after_read(d, IDirectInputDevice8_GetDeviceData(d->inner, len,
+	    data, inout, flags));
 	if (hr != DI_OK && hr != DI_BUFFEROVERFLOW)
 		return hr;
 
@@ -1463,7 +1530,7 @@ dev_SendForceFeedbackCommand(IDirectInputDevice8W *self, DWORD flags)
 	 * t150_effect_actuators.
 	 */
 	if (flags & DISFFC_SETACTUATORSOFF) {
-		t150_effect_actuators(0);
+		t150_effect_actuators(T150_OFF_GAME, 0);
 		if (!(flags & DISFFC_PAUSE))
 			(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
 	}
@@ -1493,7 +1560,7 @@ dev_SendForceFeedbackCommand(IDirectInputDevice8W *self, DWORD flags)
 	 * start each and nothing more.
 	 */
 	if (flags & DISFFC_SETACTUATORSON)
-		t150_effect_actuators(1);
+		t150_effect_actuators(T150_OFF_GAME, 1);
 	if (flags & DISFFC_CONTINUE)
 		t150_effect_all_continued();
 
@@ -1535,7 +1602,8 @@ dev_Escape(IDirectInputDevice8W *self, LPDIEFFESCAPE esc)
 static HRESULT WINAPI
 dev_Poll(IDirectInputDevice8W *self)
 {
-	return IDirectInputDevice8_Poll(INNER(self));
+	return after_read(from_iface(self),
+	    IDirectInputDevice8_Poll(INNER(self)));
 }
 
 static HRESULT WINAPI

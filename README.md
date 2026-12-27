@@ -934,6 +934,14 @@ the wheel. What still plays when the game turns them on again is started then.
 A start during a pause does play, and the device then no longer says it is
 paused, so a game that never sends the continue keeps its forces.
 
+**A game that loses the wheel with its window gets a still wheel.** One that
+asked for the wheel only while it is in front has it taken away when another
+window comes forward, and DirectInput ends the forces with it. Nothing told the
+proxy, and the last force stayed on. It now finds out from the game's next read
+of the wheel, holds every force back until the game has the wheel again, and
+starts what is playing by then. Whether switching away from a game on a Mac
+gets as far as this has not been seen.
+
 **A client taking the wheel sets its device gain to full.** The wheel keeps a
 gain of its own, nothing here ever set it, and so every force was scaled by
 whatever the wheel powered up with or whatever the last process left behind.

@@ -247,6 +247,7 @@ struct inner {
 	IDirectInputDevice8W	 iface;
 	LONG			 refs;
 	int			 acquired;
+	HRESULT			 lost;	/* what a read answers without it */
 };
 
 static ULONG WINAPI
@@ -315,10 +316,31 @@ static HRESULT WINAPI
 inner_GetDeviceState(IDirectInputDevice8W *self, DWORD len, LPVOID data)
 {
 	if (!((struct inner *)self)->acquired)
-		return DIERR_NOTACQUIRED;
+		return ((struct inner *)self)->lost;
 	memset(data, 0, len);
 
 	return DI_OK;
+}
+
+static HRESULT WINAPI
+inner_GetDeviceData(IDirectInputDevice8W *self, DWORD len,
+    LPDIDEVICEOBJECTDATA data, LPDWORD inout, DWORD flags)
+{
+	(void)len;
+	(void)data;
+	(void)flags;
+	if (!((struct inner *)self)->acquired)
+		return ((struct inner *)self)->lost;
+	*inout = 0;
+
+	return DI_OK;
+}
+
+static HRESULT WINAPI
+inner_Poll(IDirectInputDevice8W *self)
+{
+	return ((struct inner *)self)->acquired ? DI_NOEFFECT :
+	    ((struct inner *)self)->lost;
 }
 
 static IDirectInputDevice8WVtbl inner_vtbl = {
@@ -328,10 +350,12 @@ static IDirectInputDevice8WVtbl inner_vtbl = {
 	.Unacquire = inner_Unacquire,
 	.SetCooperativeLevel = inner_SetCooperativeLevel,
 	.GetProperty = inner_GetProperty,
-	.GetDeviceState = inner_GetDeviceState
+	.GetDeviceState = inner_GetDeviceState,
+	.GetDeviceData = inner_GetDeviceData,
+	.Poll = inner_Poll
 };
-static struct inner inner = { { &inner_vtbl }, 0, 0 };
-static struct inner inner_other = { { &inner_vtbl }, 0, 0 };
+static struct inner inner = { { &inner_vtbl }, 0, 0, 0 };
+static struct inner inner_other = { { &inner_vtbl }, 0, 0, 0 };
 
 /* The game. */
 
@@ -345,6 +369,7 @@ create(struct inner *in)
 
 	in->refs = 1;
 	in->acquired = 0;
+	in->lost = DIERR_NOTACQUIRED;
 	if (t150_device_wrap(&in->iface, 1, &t150_product, &out) != DI_OK) {
 		fail("the stand-in wheel was not wrapped");
 		exit(1);
@@ -592,6 +617,89 @@ test_unacquire(void)
 	heard("and it is released", "destroy 0");
 }
 
+/* The builtin takes the wheel from the game, and the game finds out. */
+static void
+taken(IDirectInputDevice8W *dev, int how)
+{
+	DWORD n = 0;
+	DIJOYSTATE2 js;
+
+	inner.acquired = 0;
+	if ((how == 0 ? IDirectInputDevice8_GetDeviceState(dev, sizeof(js),
+	    &js) : how == 1 ? IDirectInputDevice8_Poll(dev) :
+	    IDirectInputDevice8_GetDeviceData(dev, sizeof(DIDEVICEOBJECTDATA),
+	    NULL, &n, 0)) != inner.lost)
+		fail("a read of a wheel that was taken was not refused");
+	(void)IDirectInputDevice8_Poll(dev);
+}
+
+/*
+ * A game that lost the foreground lost the wheel with it, and nothing moves
+ * until it has it back. Then what it plays by that time does. One that was
+ * unplugged is the daemon's to put back.
+ */
+static void
+test_a_wheel_taken(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *a = constant(dev, 5000, INFINITE);
+	IDirectInputEffect *b = constant(dev, 6000, INFINITE);
+	int how;
+
+	(void)IDirectInputEffect_Start(a, 1, 0);
+	heard("two forces, one started", "upload 0, upload 1, start 0 x1");
+	for (how = 0; how < 3; how++) {
+		taken(dev, how);
+		(void)set_level(a, 5001 + how, 0);
+		(void)IDirectInputEffect_Start(b, 2, 0);
+		heard("a wheel that was taken is still",
+		    "stop all, upload 0");
+		(void)IDirectInputDevice8_Acquire(dev);
+		(void)IDirectInputDevice8_Acquire(dev);
+		heard("and moves again once the game has it",
+		    "start 0 x1, start 1 x2");
+	}
+
+	/* A read that works says as much as an Acquire does. */
+	taken(dev, 1);
+	inner.acquired = 1;
+	(void)IDirectInputDevice8_Poll(dev);
+	heard("a wheel that can be read is back",
+	    "stop all, start 0 x1, start 1 x2");
+
+	inner.lost = DIERR_INPUTLOST;
+	taken(dev, 0);
+	(void)IDirectInputDevice8_Acquire(dev);
+	heard("a wheel unplugged is left to the daemon", "");
+	inner.lost = DIERR_NOTACQUIRED;
+
+	/* Its own Unacquire still ends the forces, and holds nothing back. */
+	taken(dev, 0);
+	(void)IDirectInputDevice8_Unacquire(dev);
+	(void)IDirectInputDevice8_Acquire(dev);
+	heard("a wheel taken and then let go of", "stop all, reset");
+	(void)IDirectInputEffect_Start(a, 1, 0);
+	heard("plays what is started next", "upload 0, start 0 x1");
+
+	/* Nor does one that is released while it is away, effects or not. */
+	taken(dev, 0);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("a wheel taken and then released", "stop all, reset");
+	(void)IDirectInputEffect_Release(a);
+	(void)IDirectInputEffect_Release(b);
+	dev = wheel();
+	taken(dev, 0);
+	(void)IDirectInputDevice8_Release(dev);
+	dev = create(&inner);
+	a = constant(dev, 7000, INFINITE);
+	(void)IDirectInputEffect_Start(a, 1, 0);
+	heard("leaves the next one its forces",
+	    "destroy 0, destroy 1, stop all, upload 0, start 0 x1");
+	(void)IDirectInputEffect_Release(a);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("and it is released", "destroy 0");
+}
+
 /*
  * A device released before its effects lets go of the wheel then, and the
  * effects can still be released afterwards. Releasing it in a loop is what
@@ -817,6 +925,7 @@ main(void)
 	test_repeats();
 	test_a_pause();
 	test_unacquire();
+	test_a_wheel_taken();
 	test_a_device_released_first();
 	test_the_actuators();
 	test_a_new_daemon();

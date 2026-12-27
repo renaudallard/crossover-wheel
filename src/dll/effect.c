@@ -177,8 +177,12 @@ static volatile LONG ff_paused;
  * object, and send_start is where it holds a force back. Written under the
  * registry lock, so a start on another thread is either held back and found by
  * the walk that turns them on, or goes out itself.
+ *
+ * The same for a wheel that was taken from the game, which is not told and
+ * goes on starting effects. Hence a bit for each, T150_OFF_GAME and
+ * T150_OFF_TAKEN: the actuators are on when neither stands.
  */
-static LONG ff_off;
+static int ff_off;
 
 /* From DllMain, and with no teardown: see t150_client_init_lock. */
 void	t150_effect_init_lock(void);
@@ -508,17 +512,17 @@ t150_effect_all_continued(void)
  * would be heard after all.
  */
 void
-t150_effect_actuators(int on)
+t150_effect_actuators(int why, int on)
 {
 	struct effect_obj *seen[T150_SLOT_MAX];
 	size_t n, i;
-	int were_off;
+	int were_off, off;
 
 	EnterCriticalSection(&registry);
 	were_off = ff_off;
-	ff_off = !on;
+	off = ff_off = on ? ff_off & ~why : ff_off | why;
 	LeaveCriticalSection(&registry);
-	if (!on || !were_off)
+	if (off || !were_off)
 		return;
 
 	n = registry_snapshot(seen, NULL);
@@ -595,7 +599,7 @@ t150_effect_all_unloaded(void)
 
 	/* It puts the actuators back on as well, and has nothing to start. */
 	EnterCriticalSection(&registry);
-	ff_off = 0;
+	ff_off &= ~T150_OFF_GAME;
 	LeaveCriticalSection(&registry);
 }
 
