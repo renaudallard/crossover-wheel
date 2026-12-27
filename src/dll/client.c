@@ -105,6 +105,9 @@ t150_log(const char *fmt, ...)
 #define CALL_FAILED	(-1)
 #define CALL_REFUSED	1
 
+/* What the daemon refused last with. Lock held. */
+static uint8_t refused_with;
+
 /* Fill out with the endpoint in one home folder; 0 only if it exists. */
 static int
 endpoint_in(const char *home, char *out, size_t outlen)
@@ -318,8 +321,9 @@ call_locked(uint8_t op, const void *payload, size_t len)
 	}
 
 	if (hdr.op != T150_OP_OK) {
+		refused_with = hdr.length >= 2 ? buf[0] : T150_ERR_NONE;
 		t150_log("daemon refused op %u with error %u\n", op,
-		    hdr.length >= 2 ? buf[0] : 0);
+		    refused_with);
 		return CALL_REFUSED;
 	}
 
@@ -481,7 +485,7 @@ connect_locked(void)
 	unsigned short port;
 	WSADATA wsa;
 	DWORD tv;
-	int one, ok = 0;
+	int one, r, ok = 0;
 
 	if (online)
 		return 0;
@@ -540,8 +544,12 @@ connect_locked(void)
 	    sizeof(tv));
 	(void)setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv,
 	    sizeof(tv));
-	if (call_locked(T150_OP_HELLO, token, T150_TOKEN_LEN) != 0) {
-		t150_log("the daemon would not take our token\n");
+	if ((r = call_locked(T150_OP_HELLO, token, T150_TOKEN_LEN)) != 0) {
+		t150_log("%s\n", r == CALL_FAILED ?
+		    "the daemon did not answer our hello" :
+		    refused_with == T150_ERR_DEVICE_SEIZED ?
+		    "another program is using the wheel" :
+		    "the daemon would not take our token");
 		goto out;
 	}
 

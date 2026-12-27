@@ -42,6 +42,7 @@ fail(const char *what)
 static CRITICAL_SECTION d_lock;		/* over everything below */
 static char d_heard[4096];		/* the frames since the last look */
 static uint8_t d_refuse;		/* this op is answered an error */
+static int d_refuse_err;		/* and this one */
 static uint8_t d_loaded[T150_SLOT_MAX][T150_PROTO_EFFECT_LEN];
 static uint8_t d_known[T150_SLOT_MAX];	/* and whether anything is in there */
 static SOCKET d_client = INVALID_SOCKET;
@@ -138,7 +139,7 @@ d_serve(SOCKET s)
 		EnterCriticalSection(&d_lock);
 		d_note(hdr.op, buf);
 		refuse = d_refuse != 0 && hdr.op == d_refuse ?
-		    T150_ERR_DEVICE_IO :
+		    d_refuse_err :
 		    hdr.op == T150_OP_EFFECT_START && !d_known[buf[0]] ?
 		    T150_ERR_BAD_SLOT : 0;
 		LeaveCriticalSection(&d_lock);
@@ -234,11 +235,18 @@ heard(const char *what, const char *want)
 }
 
 static void
-refuse(uint8_t op)
+refuse_with(uint8_t op, int err)
 {
 	EnterCriticalSection(&d_lock);
 	d_refuse = op;
+	d_refuse_err = err;
 	LeaveCriticalSection(&d_lock);
+}
+
+static void
+refuse(uint8_t op)
+{
+	refuse_with(op, T150_ERR_DEVICE_IO);
 }
 
 /* The device below the proxy, which is Wine's in a bottle. */
@@ -962,6 +970,38 @@ test_a_refused_start(void)
 	heard("and it is released", "destroy 0");
 }
 
+/* Whether the proxy's log ends with that line. */
+static int
+said(const char *line)
+{
+	char path[MAX_PATH], got[256] = "";
+	FILE *fp;
+
+	if (GetEnvironmentVariableA("T150_LOG", path, sizeof(path)) == 0 ||
+	    (fp = fopen(path, "r")) == NULL)
+		return 0;
+	while (fgets(got, sizeof(got), fp) != NULL)
+		continue;
+	(void)fclose(fp);
+
+	return strstr(got, line) != NULL;
+}
+
+/* Why the wheel is not to be had, before anything has it. */
+static void
+test_a_refused_hello(void)
+{
+	refuse_with(T150_OP_HELLO, T150_ERR_DEVICE_SEIZED);
+	if (t150_client_start() == 0 ||
+	    !said("another program is using the wheel"))
+		fail("a wheel in use was not said to be");
+	refuse_with(T150_OP_HELLO, T150_ERR_BAD_TOKEN);
+	if (t150_client_start() == 0 || !said("would not take our token"))
+		fail("a refused token was not said to be");
+	refuse(0);
+	heard("two refused hellos", "hello, hello");
+}
+
 /* The endpoint is looked for in the home of whoever runs Wine. */
 static void
 test_the_home_folder(void)
@@ -1029,6 +1069,9 @@ main(void)
 		return 1;
 	}
 	(void)SetEnvironmentVariableA("T150_ENDPOINT", d_endpoint);
+	(void)snprintf(dir, sizeof(dir), "%s.log", d_endpoint);
+	(void)SetEnvironmentVariableA("T150_LOG", dir);
+	test_a_refused_hello();
 	if (t150_client_start() != 0)
 		fail("the proxy did not connect");
 	heard("the proxy says hello", "hello");
@@ -1049,6 +1092,7 @@ main(void)
 
 	d_stop();
 	(void)DeleteFileA(d_endpoint);
+	(void)DeleteFileA(dir);
 
 	if (failures != 0) {
 		fprintf(stderr, "proxy_check: %d failure(s)\n", failures);
