@@ -391,14 +391,17 @@ one it never rendered was not going to be felt. A play and a stop for the same
 slot are different parameters and never merge, and only the newest packet
 waiting for a given target is merged into, so a repeat cannot overtake
 something queued behind it: a stop, a play and a stop for one slot stay three
-packets in that order. Two packets are barriers besides, because they address
+packets in that order. Three packets are barriers besides, because they address
 a slot without sharing its parameters' keys: no parameter packet merges past a
-stop that is still waiting, and no commit passes the first and update it
-belongs behind. Without the first, a level re-uploaded after a stop reached
-the wheel ahead of the stop, a kick in the new direction for as long as the
-queue took to reach it; without the second, a redefinition's commit arrived
-before the packets that define it. A play is not a barrier, so a modulated
-constant still coalesces to one level and one play.
+stop that is still waiting, no commit passes the first and update it belongs
+behind, and no play passes the parameters it starts. Without the first, a level
+re-uploaded after a stop reached the wheel ahead of the stop, a kick in the new
+direction for as long as the queue took to reach it; without the second, a
+redefinition's commit arrived before the packets that define it; without the
+third, a level could reach the wheel with no play after it. A play is not a
+barrier for the levels behind it, so a modulated constant still coalesces to
+one level and one play, or to one of each behind a play the writer had not
+reached yet.
 .Pp
 A G923's or a G29's commands merge by a rule of their own, with the same
 aim: a command for one of its four slots merges only into the newest waiting

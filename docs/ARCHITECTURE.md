@@ -177,10 +177,13 @@ began stopping mid session in the release that introduced it, with the wheel
 found back at its boot identity, and nothing has been measured that connects
 the two. See RESEARCH.md A51 before reasoning about latency from this section.
 
-Only effect parameters are coalesced, because they are state. Starts, stops,
-resets, the settings and every path that makes the wheel safe are events, go
-out the moment they arrive, and are never merged. A stop drops whatever was
-waiting for its slot, so nothing follows an effect that has just stopped.
+The session coalesces only effect parameters, because they are state. Starts,
+stops, resets, the settings and every path that makes the wheel safe are
+events, go out the moment they arrive, and are never merged by it. A stop drops
+whatever was waiting for its slot, so nothing follows an effect that has just
+stopped. The writer's queue behind it does merge a repeat of a play, a stop or
+a setting into one still waiting, but never past a packet the order matters
+to: see `t150_wq_push`.
 
 The split is also why the watchdog is honest: it is evaluated before any
 writing the same pass does, so a client's silence is measured against its

@@ -103,6 +103,26 @@ is_parameter(uint8_t op)
 }
 
 /*
+ * Whether a waiting packet carries parameters of the effect in this slot. The
+ * commit names the slot, and a first and an update the slot's two parameter
+ * ids.
+ */
+static int
+parameter_of(const struct t150_wire *w, uint8_t slot)
+{
+	unsigned int id;
+
+	if (!is_parameter(w->buf[0]))
+		return 0;
+	if (w->buf[0] == T150_FF_COMMIT_F0)
+		return w->buf[1] == slot;
+
+	id = w->buf[1] | (unsigned int)w->buf[2] << 8;
+
+	return id == t150_ff_pk_id0(slot) || id == t150_ff_pk_id1(slot);
+}
+
+/*
  * Whether two packets are two states of one thing, which is a wider question
  * than same_parameter's. A play and a stop for one slot are different
  * parameters and the same target, and so are an autocenter enable and its
@@ -303,9 +323,10 @@ classic_merge(struct t150_wirequeue *q, const uint8_t *buf, size_t len)
  * had stopped. A play and a stop are different parameters, so neither ever
  * swallowed the other, which is what made it look safe.
  *
- * The search also stops at two packets that are not the same target at all:
- * a waiting stop, and for a commit the first or update it belongs behind. See
- * the loop for what each of those reordered.
+ * The search also stops at three packets that are not the same target at all:
+ * a waiting stop, for a commit the first or update it belongs behind, and for
+ * a play the parameters it starts. See the loop for what each of those
+ * reordered.
  *
  * Returns 0 whether the packet was appended or merged, and -1 when it could
  * not be taken: either it cannot be represented, or the queue is full. A
@@ -330,9 +351,10 @@ t150_wq_push(struct t150_wirequeue *q, const uint8_t *buf, size_t len)
 		struct t150_wire *w = &q->ring[--i % T150_WQ_MAX];
 
 		/*
-		 * Two things a merge must not pass, and same_target cannot
-		 * see either, because it keys on the parameter id and a stop
-		 * or a commit for the same slot carries a different one.
+		 * Three things a merge must not pass, and same_target cannot
+		 * see any of them, because it keys on the parameter id and a
+		 * control or a commit for the same slot carries a different
+		 * one.
 		 *
 		 * A stop that is still waiting is a barrier for every
 		 * parameter packet behind it. A level uploaded after a stop
@@ -353,14 +375,27 @@ t150_wq_push(struct t150_wirequeue *q, const uint8_t *buf, size_t len)
 		 * two packets that define it: the wheel received the new
 		 * commit, then the play behind it, then a bare ff_first,
 		 * which flush_slot says is a sequence no wheel has been seen
-		 * receiving. Both rules are checked in tests/wirequeue_check.c
-		 * against the emitter's own sequences.
+		 * receiving.
+		 *
+		 * Nor does a play pass the parameters it starts. The writer
+		 * takes a level and leaves its play waiting, the next level
+		 * goes behind that play, and its own play then merged into
+		 * the one ahead of it: the wheel got the level with nothing
+		 * after it, which session_emit says a tester felt as a worse
+		 * force. Only this slot's parameters, since a play names its
+		 * slot, so the plays of several effects still coalesce.
+		 *
+		 * All three are checked in tests/wirequeue_check.c against
+		 * the emitter's own sequences.
 		 */
 		if (is_parameter(buf[0]) && w->buf[0] == T150_FF_OP_CONTROL &&
 		    w->buf[2] == T150_FF_CTRL_STOP)
 			break;
 		if (buf[0] == T150_FF_COMMIT_F0 && is_parameter(w->buf[0]) &&
 		    w->buf[0] != T150_FF_COMMIT_F0)
+			break;
+		if (buf[0] == T150_FF_OP_CONTROL && len > 2 &&
+		    buf[2] == T150_FF_CTRL_PLAY && parameter_of(w, buf[1]))
 			break;
 
 		if (!same_target(w, buf, len))

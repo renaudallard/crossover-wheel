@@ -261,6 +261,46 @@ test_a_play_is_not_a_barrier(void)
 	check_next("and one play behind it", &q, "41 00 41 01");
 }
 
+/*
+ * A play stays behind the level it is for. The writer has taken the first
+ * level and not its play, so the next level waits behind that play, and a
+ * second play that merged into the first left the wheel with a level and
+ * nothing after it.
+ */
+static void
+test_a_play_does_not_overtake_its_level(void)
+{
+	struct t150_wirequeue q;
+
+	t150_wq_init(&q);
+	CONTROL_PLAY(&q);
+	UPDATE(&q, 0x20);
+	CONTROL_PLAY(&q);
+
+	check_int("the level waits between two plays", (long)t150_wq_depth(&q),
+	    3);
+	UPDATE(&q, 0x30);
+	CONTROL_PLAY(&q);
+	check_int("and the next level adds nothing", (long)t150_wq_depth(&q),
+	    3);
+	check_next("the play that was waiting", &q, "41 00 41 01");
+	check_next("the newest level", &q, "03 0e 00 30");
+	check_next("and a play behind it", &q, "41 00 41 01");
+
+	/* Slot 9's ids need their high byte, and slot 0's play is not its. */
+	PUSH(&q, 0x41, 0x09, 0x41, 0x01);
+	CONTROL_PLAY(&q);
+	PUSH(&q, 0x03, 0x0a, 0x01, 0x20);
+	PUSH(&q, 0x41, 0x09, 0x41, 0x01);
+	CONTROL_PLAY(&q);
+	check_int("only the slot's own parameters hold a play back",
+	    (long)t150_wq_depth(&q), 4);
+	check_next("slot 9's first play", &q, "41 09 41 01");
+	check_next("slot 0's play, merged", &q, "41 00 41 01");
+	check_next("slot 9's level", &q, "03 0a 01 20");
+	check_next("and its play", &q, "41 09 41 01");
+}
+
 /* Levels behind a stop still coalesce among themselves. */
 static void
 test_levels_behind_a_stop_still_coalesce(void)
@@ -298,17 +338,19 @@ test_a_commit_does_not_overtake_its_own_first_and_update(void)
 	FIRST(&q);				/* the redefinition */
 	UPDATE(&q, 0x20);
 	COMMIT(&q, 0xb8);			/* three seconds */
+	CONTROL_PLAY(&q);
 
 	check_int("the redefinition stays a whole set behind the play",
-	    (long)t150_wq_depth(&q), 5);
+	    (long)t150_wq_depth(&q), 6);
 	check_next("the old commit", &q,
 	    "01 00 00 40 e8 00 00 00 00 0e 00 1c 00 00 00");
 	check_next("the play that followed it", &q, "41 00 41 01");
 	check_next("then the new first", &q,
 	    "02 1c 00 00 00 00 00 00 00");
 	check_next("its update", &q, "03 0e 00 20");
-	check_next("and its commit last, where it belongs", &q,
+	check_next("its commit after both, where it belongs", &q,
 	    "01 00 00 40 b8 00 00 00 00 0e 00 1c 00 00 00");
+	check_next("and the play that starts it last", &q, "41 00 41 01");
 }
 
 /*
@@ -353,7 +395,7 @@ test_depth_is_bounded_by_the_effects_not_by_the_rate(void)
 	for (i = 0; i < 500; i++) {
 		UPDATE(&q, (uint8_t)i);
 		CONTROL_PLAY(&q);
-		PUSH(&q, 0x05, 0x1c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		PUSH(&q, 0x05, 0x38, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 		    0x00, 0x46, 0x54);
 	}
 
@@ -860,6 +902,7 @@ main(void)
 	test_a_merge_keeps_its_place_in_the_queue();
 	test_a_level_after_a_stop_stays_behind_it();
 	test_a_play_is_not_a_barrier();
+	test_a_play_does_not_overtake_its_level();
 	test_levels_behind_a_stop_still_coalesce();
 	test_a_commit_does_not_overtake_its_own_first_and_update();
 	test_a_whole_set_uploaded_twice_replaces_itself_in_place();

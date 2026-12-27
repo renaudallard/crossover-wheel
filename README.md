@@ -1048,16 +1048,18 @@ value per parameter and the one it never rendered could not be felt. A play and
 a stop for one slot are different parameters that never merge, and only the
 newest packet waiting for a given target is merged into, so a repeat cannot
 overtake something queued behind it: a stop, a play and a stop for one slot
-stay three packets in that order. Two packets are barriers as well, because
+stay three packets in that order. Three packets are barriers as well, because
 they address a slot without sharing its parameters' keys: no parameter packet
-merges past a stop that is still waiting, and no commit passes the first and
-update it belongs behind. Without the first a level re-uploaded after a stop
-reached the wheel ahead of the stop, a kick in the new direction; without the
-second a redefinition's commit arrived before the packets that define it,
-which is a sequence no wheel has been seen receiving. A play is not a barrier,
-so a modulated constant still coalesces. A G923's or G29's commands merge by
-a rule of their own: a command for one of its four slots merges only into the
-newest waiting for that slot, a repeated stop is dropped, a stop takes the
+merges past a stop that is still waiting, no commit passes the first and
+update it belongs behind, and no play passes the parameters it starts. Without
+the first a level re-uploaded after a stop reached the wheel ahead of the stop,
+a kick in the new direction; without the second a redefinition's commit arrived
+before the packets that define it, which is a sequence no wheel has been seen
+receiving; without the third a level could reach the wheel with no play after
+it, which was felt as a worse force. A play is not a barrier for the levels
+behind it, so a modulated constant still coalesces. A G923's or G29's commands
+merge by a rule of their own: a command for one of its four slots merges only
+into the newest waiting for that slot, a repeated stop is dropped, a stop takes the
 place of the force before it, a force of the same kind takes the place of the
 one before it, and a load takes the place of a stop only behind another stop,
 so the wheel is never handed a new kind of effect over one it still renders
