@@ -1417,11 +1417,10 @@ test_a_queued_write_the_wheel_refused_is_taught_again(void)
 	drain_log();
 
 	/*
-	 * The game goes on asking for the same thing, which is what a car at
-	 * a standstill does. Nothing new is uploaded, so only the session
-	 * noticing the wheel is not what it believes can put this right.
+	 * And uploads nothing more, since it has said what it wants, so only
+	 * the session noticing the wheel is not what it believes can put this
+	 * right.
 	 */
-	upload_at(&ef, 20);
 	(void)tick(20);
 	deferred_run();
 	/*
@@ -5494,6 +5493,38 @@ test_g923_repeats_survive_an_update(void)
 }
 
 /*
+ * A vibration goes on once a wheel that refused everything for a moment takes
+ * packets again. The daemon sleeps for as long as the tick says, and after a
+ * refusal that is until somebody calls: the mixer's own pace has to come back
+ * with the first pass that lands, or the wheel stays at one level of the wave.
+ */
+static void
+test_g923_a_vibration_outlives_a_refusal(void)
+{
+	struct t150_effect ef;
+	uint64_t now;
+	unsigned int wait, passes = 0;
+
+	g_reset();
+	g_hello(0);
+	sine(&ef, 0, 10000);
+	g_upload(&ef, 0);
+	g_start(0, 0);
+	for (now = 0; now < 200; now += wait > 0 ? wait : 1) {
+		write_fails = now >= 20 && now < 30;
+		wait = t150_session_tick(&gsess, now);
+		if (now >= 20 && now < 40 && wait > 5)
+			wait = 5;	/* the game's own frames */
+		if (now >= 100)
+			passes++;
+	}
+	write_fails = 0;
+	drain_log();
+	if (passes < 10)
+		fail("a refusal froze a vibration on a G923");
+}
+
+/*
  * A client that has gone leaves nothing to put back, so a wheel re-acquired
  * afterwards is left as the scrub left it.
  */
@@ -6820,6 +6851,7 @@ main(void)
 	test_g923_sleeps_when_nothing_changes();
 	test_g923_spring_survives_a_replug();
 	test_g923_repeats_survive_an_update();
+	test_g923_a_vibration_outlives_a_refusal();
 	test_g923_idle_session_leaves_a_replug_alone();
 	test_g923_release_paths();
 	test_g923_lost_packet();
