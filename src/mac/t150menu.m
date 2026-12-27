@@ -4040,6 +4040,28 @@ sha256_of(NSData *d)
 		return;
 	}
 
+	/*
+	 * And that this macOS opens it. One that needs a newer macOS took the
+	 * place of an application that worked, and could not be started.
+	 */
+	NSOperatingSystemVersion os =
+	    [[NSProcessInfo processInfo] operatingSystemVersion];
+	NSString *mine = [NSString stringWithFormat:@"%ld.%ld.%ld",
+	    (long)os.majorVersion, (long)os.minorVersion,
+	    (long)os.patchVersion];
+	NSString *needs = [nb objectForInfoDictionaryKey:
+	    @"LSMinimumSystemVersion"];
+
+	if (needs != nil && [needs compare:mine options:NSNumericSearch] ==
+	    NSOrderedDescending) {
+		[self updateFailed:[NSString stringWithFormat:@"Version %@ "
+		    "needs macOS %@ or later and this Mac has %@, so this "
+		    "version stays. Nothing was changed.",
+		    [nb objectForInfoDictionaryKey:
+		    @"CFBundleShortVersionString"], needs, mine]];
+		return;
+	}
+
 	NSTask *t = [[NSTask alloc] init];
 
 	t.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];

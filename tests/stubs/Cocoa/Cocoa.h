@@ -56,6 +56,9 @@ typedef NSUInteger NSJSONReadingOptions;
 @class NSNotificationCenter, NSStatusBarButton;
 
 typedef NSInteger NSComparisonResult;
+typedef NSUInteger NSStringCompareOptions;
+#define NSOrderedDescending	((NSComparisonResult)1)
+#define NSNumericSearch		((NSStringCompareOptions)64)
 
 @protocol NSObject
 @end
@@ -100,6 +103,8 @@ typedef NSInteger NSComparisonResult;
 - (NSString *)lastPathComponent;
 - (NSData *)dataUsingEncoding:(NSStringEncoding)e;
 - (NSComparisonResult)localizedCaseInsensitiveCompare:(NSString *)s;
+- (NSComparisonResult)compare:(NSString *)s
+    options:(NSStringCompareOptions)mask;
 - (NSArray *)componentsSeparatedByString:(NSString *)s;
 - (NSArray *)componentsSeparatedByCharactersInSet:(NSCharacterSet *)s;
 - (NSString *)lowercaseString;
@@ -238,8 +243,15 @@ typedef struct {
 @property (readonly) NSFileHandle *fileHandleForReading;
 @end
 
+typedef struct {
+	NSInteger majorVersion;
+	NSInteger minorVersion;
+	NSInteger patchVersion;
+} NSOperatingSystemVersion;
+
 @interface NSProcessInfo : NSObject
 @property (class, strong, readonly) NSProcessInfo *processInfo;
+@property (readonly) NSOperatingSystemVersion operatingSystemVersion;
 @property (copy, readonly) NSDictionary *environment;
 @end
 

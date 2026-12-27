@@ -98,7 +98,7 @@ back: the new one, or the one you had if the update failed, which then says
 why. The copy on this disk image cannot be updated: drag it to Applications
 first. A release with no
 published checksum, or one that cannot be fetched, is refused rather than
-installed unchecked. You do not have to drag anything or answer any macOS
+installed unchecked, and so is one that needs a newer macOS. You do not have to drag anything or answer any macOS
 dialog for an update, only for the very first install.
 
 Going back to an older release is not supported. Switch "Start at login" off

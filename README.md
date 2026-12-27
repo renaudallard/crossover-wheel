@@ -244,7 +244,8 @@ Installing one downloads the disk image, checks it against the checksum
 published beside it under that image's own name, verifies its signature and
 that it identifies itself as this application, then replaces itself and starts
 again. Without that checksum, or when it cannot be fetched, it leaves the
-version you have alone. Nothing it downloads carries the quarantine flag a
+version you have alone, and so it does when the new one needs a newer macOS
+than this Mac has. Nothing it downloads carries the quarantine flag a
 browser sets, so an update needs neither the Open Anyway nor the dragging the
 first install did. The new copy is brought in beside the old one first, and the
 old one is only removed once the new one is in its place, so a failure, a full
