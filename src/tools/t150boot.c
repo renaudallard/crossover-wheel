@@ -49,8 +49,11 @@
 
 #include "mac/bootswitch.h"
 
-/* The wheel takes a moment to drop off the bus and come back. */
-#define SETTLE_TRIES	60
+/*
+ * The wheel takes a moment to drop off the bus and come back. As long as the
+ * daemon gives it: BOOT_WAIT_MS in hid_darwin.c.
+ */
+#define SETTLE_TRIES	200
 #define SETTLE_STEP_MS	50
 
 static void
