@@ -900,6 +900,18 @@ acquire(struct hid_be *h)
 	}
 
 	/*
+	 * The rev lights the same: the off of a game that has gone may have
+	 * been dropped with the wheel. Tried once and not counted, since a
+	 * light is not a force. A game still there lights them again.
+	 */
+	nseq = h->wheel->leds != NULL ?
+	    h->wheel->leds(seq, T150_SEQ_MAX, 0) : 0;
+	for (i = 0; i < nseq; i++) {
+		(void)raw_write(h, seq[i].buf, seq[i].len);
+		nap_ms(h->gap_ms);
+	}
+
+	/*
 	 * Release the autocenter, for the same reason the session's safe state
 	 * does: a wheel this daemon holds should be limp rather than fighting
 	 * whoever turns it. It matters more here than it looks. Closing the
