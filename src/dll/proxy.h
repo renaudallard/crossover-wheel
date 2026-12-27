@@ -184,8 +184,11 @@ HRESULT	t150_effect_create(struct t150_device *dev, REFGUID guid,
 HRESULT	t150_effect_enum(struct t150_device *dev,
 	    LPDIENUMCREATEDEFFECTOBJECTSCALLBACK cb, LPVOID ref);
 
-/* Mark every effect this process holds as no longer playing. */
-void	t150_effect_all_stopped(void);
+/*
+ * Stop every effect this process holds, and with a reset release them all as
+ * well, which only the device knows of. See upload().
+ */
+void	t150_effect_stop_all(int reset);
 
 /*
  * The same for a pause, which remembers what was running, and the continue
@@ -197,17 +200,12 @@ void	t150_effect_all_continued(void);
 
 /*
  * Nothing is to move the wheel, or no longer for this reason: the game turned
- * the actuators off, or the wheel was taken from it. Holds back every start.
+ * the actuators off, or the wheel was taken from it. Stops everything and holds
+ * back every start.
  */
 #define T150_OFF_GAME	1
 #define T150_OFF_TAKEN	2
 void	t150_effect_actuators(int why, int on);
-
-/*
- * Mark every effect this process holds as no longer downloaded, which a
- * device level reset makes true and only the device knows. See upload().
- */
-void	t150_effect_all_unloaded(void);
 
 /*
  * What this process holds, for the device level status a game can ask for.

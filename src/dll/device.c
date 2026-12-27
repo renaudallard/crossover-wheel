@@ -439,11 +439,8 @@ static void
 let_go(struct t150_device *d, int was_acquired, int ends_forces)
 {
 	EnterCriticalSection(&held_lock);
-	if ((d->held || was_acquired) && ends_forces) {
-		(void)t150_client_call(T150_OP_RESET, NULL, 0);
-		t150_effect_all_stopped();
-		t150_effect_all_unloaded();
-	}
+	if ((d->held || was_acquired) && ends_forces)
+		t150_effect_stop_all(1);
 	if (d->held == TAKEN)
 		t150_effect_actuators(T150_OFF_TAKEN, 1);
 	d->held = 0;
@@ -487,7 +484,6 @@ after_read(struct t150_device *d, HRESULT hr)
 			t150_log("the wheel was taken from the game, no force "
 			    "until it is back\n");
 			t150_effect_actuators(T150_OFF_TAKEN, 0);
-			(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
 		}
 	}
 	LeaveCriticalSection(&held_lock);
@@ -1502,8 +1498,7 @@ dev_SendForceFeedbackCommand(IDirectInputDevice8W *self, DWORD flags)
 	 * leaves them downloaded, so a game that pauses with STOPALL can
 	 * start the same effects again. Sending STOPALL as a reset destroyed
 	 * the slots underneath it.
-	 */
-	/*
+	 *
 	 * A stop that could not be delivered because the wheel is not there
 	 * is a stop that has already happened: an absent wheel renders
 	 * nothing. Answering DIERR_INPUTLOST instead sent a game that was
@@ -1511,18 +1506,8 @@ dev_SendForceFeedbackCommand(IDirectInputDevice8W *self, DWORD flags)
 	 * three are exactly the calls a game makes while reinitialising
 	 * force feedback after being told its input was lost.
 	 */
-	if (flags & DISFFC_RESET) {
-		(void)t150_client_call(T150_OP_RESET, NULL, 0);
-		/*
-		 * A reset releases the slots, so what the daemon holds is
-		 * nothing and the next upload has to say so again. STOPALL and
-		 * the pause below leave every effect downloaded, which is the
-		 * whole difference between them, and neither is this.
-		 */
-		t150_effect_all_unloaded();
-	} else if (flags & DISFFC_STOPALL) {
-		(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
-	}
+	if (flags & (DISFFC_RESET | DISFFC_STOPALL))
+		t150_effect_stop_all((flags & DISFFC_RESET) != 0);
 
 	/*
 	 * Pause and actuators-off have no wire opcode of their own, and
@@ -1536,31 +1521,10 @@ dev_SendForceFeedbackCommand(IDirectInputDevice8W *self, DWORD flags)
 	 * tell, and whatever it starts meanwhile waits for them to be on: see
 	 * t150_effect_actuators.
 	 */
-	if (flags & DISFFC_SETACTUATORSOFF) {
+	if (flags & DISFFC_SETACTUATORSOFF)
 		t150_effect_actuators(T150_OFF_GAME, 0);
-		if (!(flags & DISFFC_PAUSE))
-			(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
-	}
-	if (flags & DISFFC_PAUSE) {
-		(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
-		/*
-		 * Remembering which were running, because a stop-everything
-		 * names no effect and nothing else can tell the continue below
-		 * what to put back. This cleared the flag outright, so a game
-		 * that paused was left with no force feedback for the rest of
-		 * its run: the pause said the effects stayed downloaded and
-		 * the continue then did nothing at all.
-		 */
+	if (flags & DISFFC_PAUSE)
 		t150_effect_all_paused();
-	} else if (flags & (DISFFC_RESET | DISFFC_STOPALL)) {
-		/*
-		 * The game's effects are stopped now and only the device knows
-		 * it: these name no effect, so the objects would otherwise
-		 * still believe they were playing and be started again by the
-		 * replay that follows a reconnect.
-		 */
-		t150_effect_all_stopped();
-	}
 
 	/*
 	 * And the other half of each. The slots are still there, so this is a

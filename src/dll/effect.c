@@ -151,6 +151,15 @@ static struct effect_obj *live[T150_SLOT_MAX];
 static CRITICAL_SECTION registry;
 
 /*
+ * Held from the moment a force is found to start or to stop until the daemon
+ * has heard of it. Two threads may ask at once, and a start decided on before
+ * a stop and heard after it is a force the game has ended and nothing ends
+ * again. Taken before the registry, the properties and the connection's own
+ * lock, never after one of them.
+ */
+static CRITICAL_SECTION order;
+
+/*
  * Whether a pause is standing over the whole process.
  *
  * Not readable off the effects, which is why it is here. t150_effect_all_paused
@@ -175,14 +184,14 @@ static volatile LONG ff_paused;
  * are started and run out as they always are, and the wheel is to feel none of
  * it until the actuators are on again. So this changes nothing about an effect
  * object, and send_start is where it holds a force back. Written under the
- * registry lock, so a start on another thread is either held back and found by
- * the walk that turns them on, or goes out itself.
+ * order lock, so a start on another thread is either held back and found by the
+ * walk that turns them on, or is heard before the stop that turns them off.
  *
  * The same for a wheel that was taken from the game, which is not told and
  * goes on starting effects. Hence a bit for each, T150_OFF_GAME and
  * T150_OFF_TAKEN: the actuators are on when neither stands.
  */
-static int ff_off;
+static volatile LONG ff_off;
 
 /* From DllMain, and with no teardown: see t150_client_init_lock. */
 void	t150_effect_init_lock(void);
@@ -191,6 +200,7 @@ void
 t150_effect_init_lock(void)
 {
 	InitializeCriticalSection(&registry);
+	InitializeCriticalSection(&order);
 }
 
 static void
@@ -278,6 +288,24 @@ t150_effect_enum(struct t150_device *dev,
 }
 
 /*
+ * How many times everything this process holds has been released from the
+ * daemon. An effect records which of those it uploaded under, so an upload
+ * that is skipped can only be skipped against the same one.
+ *
+ * A counter rather than a sweep over the live effects, which is what this was.
+ * A sweep clears a flag that the effect's own upload sets a moment later, and
+ * the two are on different threads: a reset arriving between another thread's
+ * EFFECT_UPLOAD returning and its bookkeeping was lost outright, leaving that
+ * effect certain the daemon held a slot the reset had just released. Nothing
+ * then re-uploaded it, a start was refused, and the game's own recovery, which
+ * is to call Download again, was answered with a skip and DI_OK. The counter
+ * closes that: the value is read before the call and recorded after it, so a
+ * reset that lands in between leaves the record behind the counter and the
+ * next upload really goes.
+ */
+static volatile LONG unload_gen;
+
+/*
  * Every effect this process holds is stopped, as far as the game is concerned.
  *
  * The device level commands stop everything on the wheel without naming a
@@ -295,8 +323,8 @@ t150_effect_enum(struct t150_device *dev,
  * for the same wheel, and scoping this to one of them left the other's effects
  * believing they still played.
  */
-void
-t150_effect_all_stopped(void)
+static void
+all_stopped(void)
 {
 	size_t i;
 
@@ -326,6 +354,28 @@ t150_effect_all_stopped(void)
 }
 
 /*
+ * Stop everything for the game, and with a reset release it as well.
+ *
+ * A reset releases every slot without naming one, so nothing else can tell an
+ * effect object that the copy the daemon held no longer exists. A stop and a
+ * pause leave the effects downloaded, which is a different thing.
+ */
+void
+t150_effect_stop_all(int reset)
+{
+	EnterCriticalSection(&order);
+	(void)t150_client_call(reset ? T150_OP_RESET : T150_OP_STOP_ALL,
+	    NULL, 0);
+	all_stopped();
+	if (reset) {
+		/* It puts the actuators on as well, with nothing to start. */
+		(void)InterlockedIncrement(&unload_gen);
+		ff_off &= ~T150_OFF_GAME;
+	}
+	LeaveCriticalSection(&order);
+}
+
+/*
  * The same, but remembering what was running so a continue can restore it.
  *
  * DISFFC_PAUSE has no opcode of its own, so the proxy sends a stop-everything
@@ -341,6 +391,8 @@ t150_effect_all_paused(void)
 {
 	size_t i;
 
+	EnterCriticalSection(&order);
+	(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
 	EnterCriticalSection(&registry);
 	for (i = 0; i < T150_SLOT_MAX; i++) {
 		struct effect_obj *e = live[i];
@@ -379,6 +431,7 @@ t150_effect_all_paused(void)
 	 * for it.
 	 */
 	(void)InterlockedExchange(&ff_paused, 1);
+	LeaveCriticalSection(&order);
 }
 
 /*
@@ -398,6 +451,8 @@ t150_effect_all_paused(void)
  * The count comes off the object rather than from a parameter, because the one
  * caller that has it from the game records it before anything can fail and the
  * other two are saying a start again on the game's behalf.
+ *
+ * Every caller holds the order lock.
  */
 /*
  * Take on a start the daemon was never told about, against the request the
@@ -416,22 +471,17 @@ static int
 send_start(struct effect_obj *e)
 {
 	uint8_t start[2];
-	int off;
 
 	if (e->iterations == 0)
 		e->iterations = 1;
 	start[0] = (uint8_t)e->slot;
 	start[1] = e->iterations;
 
-	EnterCriticalSection(&registry);
-	off = ff_off;
-	if (off) {
+	if (ff_off) {
 		e->started_ms = GetTickCount64();
 		e->playing = 1;
-	}
-	LeaveCriticalSection(&registry);
-	if (off)
 		return 0;
+	}
 
 	(void)InterlockedExchange(&ff_paused, 0);
 	if (t150_client_call(T150_OP_EFFECT_START, start, 2) != 0) {
@@ -458,7 +508,7 @@ static int	upload(struct effect_obj *e);
 
 /*
  * A start the game is not behind, for an effect that a pause or the actuators
- * held back.
+ * held back, if they still do.
  *
  * The effects were left downloaded, which is the whole difference between a
  * pause and a reset, so a start is all this takes. A refusal means the daemon
@@ -468,14 +518,18 @@ static int	upload(struct effect_obj *e);
  * that is refused even then is left for the next upload to carry.
  */
 static void
-start_again(struct effect_obj *e)
+start_again(struct effect_obj *e, int after_pause)
 {
-	LONG quiet = e->quiet_gen;
-
-	if (send_start(e) == 0)
-		return;
-	owe_start(e, quiet);
-	(void)upload(e);
+	EnterCriticalSection(&order);
+	if (after_pause ? e->paused : still_playing(e)) {
+		if (after_pause)
+			e->paused = 0;
+		if (send_start(e) != 0) {
+			owe_start(e, e->quiet_gen);
+			(void)upload(e);
+		}
+	}
+	LeaveCriticalSection(&order);
 }
 
 void
@@ -493,24 +547,12 @@ t150_effect_all_continued(void)
 	n = registry_snapshot(seen, NULL);
 
 	for (i = 0; i < n; i++) {
-		struct effect_obj *e = seen[i];
-
-		if (!e->paused) {
-			IDirectInputEffect_Release(&e->iface);
-			continue;
-		}
-		e->paused = 0;
-		start_again(e);
-
-		IDirectInputEffect_Release(&e->iface);
+		start_again(seen[i], 1);
+		IDirectInputEffect_Release(&seen[i]->iface);
 	}
 }
 
-/*
- * The actuators off, or on again: what plays by then is started. Off comes
- * before the stop-everything the device sends for it, or a start in between
- * would be heard after all.
- */
+/* The actuators off, or on again: what plays by then is started. */
 void
 t150_effect_actuators(int why, int on)
 {
@@ -518,38 +560,21 @@ t150_effect_actuators(int why, int on)
 	size_t n, i;
 	int were_off, off;
 
-	EnterCriticalSection(&registry);
+	EnterCriticalSection(&order);
 	were_off = ff_off;
 	off = ff_off = on ? ff_off & ~why : ff_off | why;
-	LeaveCriticalSection(&registry);
+	if (!on)
+		(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
+	LeaveCriticalSection(&order);
 	if (off || !were_off)
 		return;
 
 	n = registry_snapshot(seen, NULL);
 	for (i = 0; i < n; i++) {
-		if (still_playing(seen[i]))
-			start_again(seen[i]);
+		start_again(seen[i], 0);
 		IDirectInputEffect_Release(&seen[i]->iface);
 	}
 }
-
-/*
- * How many times everything this process holds has been released from the
- * daemon. An effect records which of those it uploaded under, so an upload
- * that is skipped can only be skipped against the same one.
- *
- * A counter rather than a sweep over the live effects, which is what this was.
- * A sweep clears a flag that the effect's own upload sets a moment later, and
- * the two are on different threads: a reset arriving between another thread's
- * EFFECT_UPLOAD returning and its bookkeeping was lost outright, leaving that
- * effect certain the daemon held a slot the reset had just released. Nothing
- * then re-uploaded it, a start was refused, and the game's own recovery, which
- * is to call Download again, was answered with a skip and DI_OK. The counter
- * closes that: the value is read before the call and recorded after it, so a
- * reset that lands in between leaves the record behind the counter and the
- * next upload really goes.
- */
-static volatile LONG unload_gen;
 
 /*
  * How long an effect may be assumed to still be on the daemon. Two separate
@@ -581,27 +606,6 @@ static volatile LONG unload_gen;
  * between a force arriving late and a force arriving in a different corner.
  */
 #define OWED_MS		2000u
-
-/*
- * A device level reset releases every slot without naming one, so nothing
- * else can tell an effect object that the copy the daemon held no longer
- * exists. Only a reset: DISFFC_STOPALL and a pause stop what is playing and
- * leave it downloaded, which is a different thing and not this.
- *
- * Every effect rather than one device's, for the reason t150_effect_all_stopped
- * gives above: the slots are per connection and there is one connection per
- * process.
- */
-void
-t150_effect_all_unloaded(void)
-{
-	(void)InterlockedIncrement(&unload_gen);
-
-	/* It puts the actuators back on as well, and has nothing to start. */
-	EnterCriticalSection(&registry);
-	ff_off &= ~T150_OFF_GAME;
-	LeaveCriticalSection(&registry);
-}
 
 /*
  * What this process holds, for the device level status a game can ask for.
@@ -967,7 +971,7 @@ upload(struct effect_obj *e)
 	 *   argument that has to be re-derived every time this list is read.
 	 * - The game reset the device, which releases every slot without
 	 *   naming one. That is the unload counter above, which
-	 *   t150_effect_all_unloaded moves.
+	 *   t150_effect_stop_all moves.
 	 * - The daemon's watchdog fired and made the wheel safe, which clears
 	 *   its slots with the connection still up, or an emission pass failed
 	 *   and the daemon is holding the news for the next upload. Both are
@@ -1071,11 +1075,13 @@ upload(struct effect_obj *e)
 	 * answer DIERR_NOTDOWNLOADED to a Download that really did download,
 	 * and the game's answer to that is to call Download again.
 	 */
+	EnterCriticalSection(&order);
 	owed = InterlockedExchange(&e->start_owed, 0);
 	if (owed != 0 && owed - 1 == e->quiet_gen &&
 	    GetTickCount64() - e->owed_ms < OWED_MS &&
 	    send_start(e) != 0)
 		(void)InterlockedExchange(&e->start_owed, owed);
+	LeaveCriticalSection(&order);
 
 	put_back_others(e, gen);
 
@@ -1280,7 +1286,9 @@ static HRESULT
 stop_effect(struct effect_obj *e)
 {
 	uint8_t slot = (uint8_t)e->slot;
+	int r;
 
+	EnterCriticalSection(&order);
 	/*
 	 * A start that never reached the wheel is dropped here, before the
 	 * call so that it holds whichever answer comes back. A game that stops
@@ -1290,23 +1298,19 @@ stop_effect(struct effect_obj *e)
 	(void)InterlockedIncrement(&e->quiet_gen);
 	(void)InterlockedExchange(&e->start_owed, 0);
 
-	if (t150_client_call(T150_OP_EFFECT_STOP, &slot, 1) != 0) {
-		/*
-		 * The slot may simply not be downloaded, which is what the
-		 * daemon says when a reset cleared it. DIERR_NOTDOWNLOADED
-		 * describes that; DIERR_INPUTLOST claims the device went
-		 * away and sends the game into a reacquire loop it cannot
-		 * win. Either way the effect is not running.
-		 *
-		 * And whatever upload() believes the daemon holds is no longer
-		 * safe to skip against, for the same reason a refused start is
-		 * not: this is the daemon saying it does not have the slot.
-		 */
-		e->playing = 0;
-		e->paused = 0;
+	r = t150_client_call(T150_OP_EFFECT_STOP, &slot, 1);
+	/*
+	 * The slot may simply not be downloaded, which is what the daemon says
+	 * when a reset cleared it. DIERR_NOTDOWNLOADED describes that;
+	 * DIERR_INPUTLOST claims the device went away and sends the game into
+	 * a reacquire loop it cannot win. Either way the effect is not running.
+	 *
+	 * And whatever upload() believes the daemon holds is no longer safe to
+	 * skip against, for the same reason a refused start is not: this is the
+	 * daemon saying it does not have the slot.
+	 */
+	if (r != 0)
 		e->sent_valid = 0;
-		return DIERR_NOTDOWNLOADED;
-	}
 	e->playing = 0;
 	/*
 	 * And it is not owed back by a continue. The pause records what was
@@ -1316,8 +1320,9 @@ stop_effect(struct effect_obj *e)
 	 * a force the player had just turned off.
 	 */
 	e->paused = 0;
+	LeaveCriticalSection(&order);
 
-	return DI_OK;
+	return r == 0 ? DI_OK : DIERR_NOTDOWNLOADED;
 }
 
 /*
@@ -1383,6 +1388,7 @@ static HRESULT
 start_effect(struct effect_obj *e, DWORD iterations, DWORD flags)
 {
 	LONG quiet;
+	int r;
 
 	/*
 	 * What the game asked for goes down before anything can fail, because
@@ -1439,12 +1445,12 @@ start_effect(struct effect_obj *e, DWORD iterations, DWORD flags)
 	 * having said a word. The start stays owed on top of that, for the
 	 * game that does not take the invitation.
 	 */
-	if (send_start(e) != 0) {
+	EnterCriticalSection(&order);
+	if ((r = send_start(e)) != 0)
 		owe_start(e, quiet);
-		return DIERR_NOTDOWNLOADED;
-	}
+	LeaveCriticalSection(&order);
 
-	return DI_OK;
+	return r == 0 ? DI_OK : DIERR_NOTDOWNLOADED;
 }
 
 static HRESULT WINAPI
@@ -1453,8 +1459,10 @@ eff_SetParameters(IDirectInputEffect *self, const DIEFFECT *p, DWORD flags)
 	struct effect_obj *e = from_iface(self);
 
 	/* A length the game changes now is not one it had while it played. */
+	EnterCriticalSection(&order);
 	if (!still_playing(e))
 		e->playing = 0;
+	LeaveCriticalSection(&order);
 	t150_effect_convert(&e->ef, p, flags);
 
 	/*
@@ -1516,6 +1524,7 @@ eff_Unload(IDirectInputEffect *self)
 	struct effect_obj *e = from_iface(self);
 	uint8_t slot = (uint8_t)e->slot;
 
+	EnterCriticalSection(&order);
 	(void)t150_client_call(T150_OP_EFFECT_DESTROY, &slot, 1);
 	e->playing = 0;
 	e->paused = 0;		/* nor after the game has unloaded it */
@@ -1524,6 +1533,7 @@ eff_Unload(IDirectInputEffect *self)
 	(void)InterlockedExchange(&e->start_owed, 0);
 	/* The daemon has no copy to compare the next upload against. */
 	e->sent_valid = 0;
+	LeaveCriticalSection(&order);
 
 	return DI_OK;
 }

@@ -43,6 +43,7 @@ static CRITICAL_SECTION d_lock;		/* over everything below */
 static char d_heard[4096];		/* the frames since the last look */
 static uint8_t d_refuse;		/* this op is answered an error */
 static int d_refuse_err;		/* and this one */
+static uint8_t d_slow;			/* and this one is answered late */
 static uint8_t d_loaded[T150_SLOT_MAX][T150_PROTO_EFFECT_LEN];
 static uint8_t d_known[T150_SLOT_MAX];	/* and whether anything is in there */
 static SOCKET d_client = INVALID_SOCKET;
@@ -128,7 +129,7 @@ d_serve(SOCKET s)
 	uint8_t buf[T150_PROTO_HDR_LEN + T150_PROTO_MAX_PAYLOAD];
 	struct t150_proto_hdr hdr;
 	size_t n;
-	int refuse;
+	int refuse, slow;
 
 	for (;;) {
 		if (d_read(s, buf, T150_PROTO_HDR_LEN) != 0 ||
@@ -143,7 +144,10 @@ d_serve(SOCKET s)
 		    d_refuse_err :
 		    hdr.op == T150_OP_EFFECT_START && !d_known[buf[0]] ?
 		    T150_ERR_BAD_SLOT : 0;
+		slow = d_slow != 0 && hdr.op == d_slow;
 		LeaveCriticalSection(&d_lock);
+		if (slow)
+			Sleep(100);
 
 		hdr.op = refuse ? T150_OP_ERROR : T150_OP_OK;
 		hdr.length = refuse ? 2 : 0;
@@ -233,6 +237,21 @@ heard(const char *what, const char *want)
 	}
 	d_heard[0] = '\0';
 	LeaveCriticalSection(&d_lock);
+}
+
+/* Until the daemon has heard something, or half a second. */
+static void
+wait_heard(const char *what)
+{
+	ULONGLONG until = GetTickCount64() + 500;
+	int found;
+
+	do {
+		Sleep(1);
+		EnterCriticalSection(&d_lock);
+		found = strstr(d_heard, what) != NULL;
+		LeaveCriticalSection(&d_lock);
+	} while (!found && GetTickCount64() < until);
 }
 
 static void
@@ -791,6 +810,46 @@ test_the_actuators(void)
 	heard("all are released", "destroy 0, destroy 1, destroy 2");
 }
 
+static DWORD WINAPI
+stopper(LPVOID e)
+{
+	(void)IDirectInputEffect_Stop((IDirectInputEffect *)e);
+
+	return 0;
+}
+
+/*
+ * A stop on one thread is not undone by what another says for the game: the
+ * actuators come on while the daemon is still busy with the stop.
+ */
+static void
+test_a_stop_meanwhile(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+	HANDLE t;
+
+	command(dev, DISFFC_SETACTUATORSOFF);
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	d_slow = T150_OP_EFFECT_STOP;
+	if ((t = CreateThread(NULL, 0, stopper, e, 0, NULL)) == NULL) {
+		fail("no second thread");
+		return;
+	}
+	wait_heard("stop 0");
+	command(dev, DISFFC_SETACTUATORSON);
+	(void)WaitForSingleObject(t, INFINITE);
+	(void)CloseHandle(t);
+	d_slow = 0;
+	heard("a stop holds against the actuators coming on",
+	    "upload 0, stop all, stop 0");
+	if (playing(e))
+		fail("a force stopped meanwhile is playing");
+	(void)IDirectInputEffect_Release(e);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("and it is released", "destroy 0");
+}
+
 /*
  * A new daemon under a game gets every force that was playing, not only the
  * one the game goes on setting, and one that a pause held back as well.
@@ -1084,6 +1143,7 @@ main(void)
 	test_a_wheel_taken();
 	test_a_device_released_first();
 	test_the_actuators();
+	test_a_stop_meanwhile();
 	test_a_new_daemon();
 	test_solo();
 	test_a_force_that_ended();
