@@ -2073,6 +2073,15 @@ test_the_end_of_an_effect_counts_delay_and_iterations(void)
 	(void)tick(1800);
 	expect_log("nor part way through the iterations", "");
 
+	/*
+	 * The daemon sleeps no further than the end, or a level this effect no
+	 * longer has is held until the next frame.
+	 */
+	frame(T150_OP_KEEPALIVE, NULL, 0, 2470, T150_OP_OK, T150_ERR_NONE);
+	if (tick(2470) != 30)
+		fail("the tick sleeps past the end of an effect");
+	expect_log("nor just before the end", "");
+
 	/* 1000 delay + 3 * 500 = 2500, and then it goes. */
 	frame(T150_OP_KEEPALIVE, NULL, 0, 2600, T150_OP_OK, T150_ERR_NONE);
 	(void)tick(2600);

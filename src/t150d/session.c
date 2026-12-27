@@ -3029,6 +3029,24 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	    s->next_emit_ms > now_ms &&
 	    next > (unsigned int)(s->next_emit_ms - now_ms))
 		next = (unsigned int)(s->next_emit_ms - now_ms);
+	/*
+	 * An effect of a stated length is stopped above, so its end is a
+	 * deadline as well. Without it a stop waited for whatever woke the
+	 * daemon next, which for a game that had gone quiet was its proxy's
+	 * keepalive, and the last level was held that much longer.
+	 */
+	for (i = 0; i < T150_SLOT_MAX; i++) {
+		const struct t150_slot *sl = &s->slots[i];
+
+		if (!sl->used || !sl->playing)
+			continue;
+		at = t150_effect_span_ms(&sl->ef, sl->iterations);
+		if (at == UINT64_MAX)
+			continue;
+		at += sl->started_ms;
+		if (at > now_ms && next > at - now_ms)
+			next = (unsigned int)(at - now_ms);
+	}
 	if (s->stops_lost && s->next_stops_ms > now_ms &&
 	    next > (unsigned int)(s->next_stops_ms - now_ms))
 		next = (unsigned int)(s->next_stops_ms - now_ms);
