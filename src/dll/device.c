@@ -835,7 +835,6 @@ dev_SetProperty(IDirectInputDevice8W *self, REFGUID prop, LPCDIPROPHEADER hdr)
 
 		if (prop == DIPROP_FFGAIN || prop == DIPROP_AUTOCENTER) {
 			unsigned int gen;
-			int r;
 
 			/*
 			 * Kept whatever the answer. A refused one is recorded
@@ -854,14 +853,21 @@ dev_SetProperty(IDirectInputDevice8W *self, REFGUID prop, LPCDIPROPHEADER hdr)
 				d->autocenter = dw->dwData;
 				d->autocenter_set = 1;
 			}
-			r = say_prop(prop, dw->dwData);
+			if (say_prop(prop, dw->dwData) != 0)
+				gen = 0;
 			if (prop == DIPROP_FFGAIN)
-				d->gain_gen = r == 0 ? gen : 0;
+				d->gain_gen = gen;
 			else
-				d->autocenter_gen = r == 0 ? gen : 0;
+				d->autocenter_gen = gen;
 			LeaveCriticalSection(&props);
 
-			return r == 0 ? DI_OK : DIERR_INPUTLOST;
+			/*
+			 * It is kept and said again, so a refusal is not the
+			 * game's to hear. DIERR_INPUTLOST, the answer before,
+			 * had SDL take a wheel that was away for a moment for
+			 * one without a gain, for as long as the game ran.
+			 */
+			return DI_OK;
 		}
 	}
 

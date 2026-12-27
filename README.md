@@ -967,7 +967,8 @@ scale after a replug used to undo the driver's chosen strength for the rest of
 the session, silently. A daemon restarted under a running game is the proxy's
 to repair: at its next effect upload to the new daemon it says again whichever
 of the gain and the autocenter the game set, and it goes on saying one that
-was refused at each upload until it is taken.
+was refused at each upload until it is taken. The game is not told of the
+refusal: a game built on SDL would take the wheel for one without a gain.
 
 **The rotation range is `-r`, because no game can ask for it, and the game's
 setting and the wheel's own range have to be the same number.** DirectInput

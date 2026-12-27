@@ -105,6 +105,12 @@ d_note(uint8_t op, const uint8_t *p)
 	case T150_OP_STOP_ALL:
 		d_say("stop all, ");
 		break;
+	case T150_OP_SET_GAIN:
+		d_say("gain, ");
+		break;
+	case T150_OP_SET_AUTOCENTER:
+		d_say("autocenter, ");
+		break;
 	default:
 		d_say("op %u, ", op);
 		break;
@@ -1322,6 +1328,48 @@ test_a_refused_start(void)
 	heard("and both are released", "destroy 1, destroy 0");
 }
 
+/* A device setting, said to the wheel. */
+static HRESULT
+set_prop(IDirectInputDevice8W *dev, REFGUID prop, DWORD val)
+{
+	DIPROPDWORD p;
+
+	memset(&p, 0, sizeof(p));
+	p.diph.dwSize = sizeof(p);
+	p.diph.dwHeaderSize = sizeof(p.diph);
+	p.diph.dwHow = DIPH_DEVICE;
+	p.dwData = val;
+
+	return IDirectInputDevice8_SetProperty(dev, prop, &p.diph);
+}
+
+/*
+ * A gain or a centring spring the daemon refused is kept and goes with the
+ * next upload, so the game is not told that the wheel has none.
+ */
+static void
+test_a_refused_setting(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+
+	refuse(T150_OP_SET_GAIN);
+	if (set_prop(dev, DIPROP_FFGAIN, 4000) != DI_OK)
+		fail("the game was told of a gain that is only late");
+	refuse(T150_OP_SET_AUTOCENTER);
+	if (set_prop(dev, DIPROP_AUTOCENTER, DIPROPAUTOCENTER_OFF) != DI_OK)
+		fail("the game was told of a spring that is only late");
+	refuse(0);
+	heard("both were said", "upload 0, gain, autocenter");
+	(void)set_level(e, 6000, 0);
+	(void)set_level(e, 7000, 0);
+	heard("and go once more with the next upload",
+	    "upload 0, gain, autocenter, upload 0");
+	(void)IDirectInputEffect_Release(e);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("and it is released", "destroy 0");
+}
+
 /* Whether the proxy's log ends with that line. */
 static int
 said(const char *line)
@@ -1442,6 +1490,7 @@ main(void)
 	test_solo();
 	test_a_force_that_ended();
 	test_a_refused_start();
+	test_a_refused_setting();
 	test_the_home_folder();
 	test_a_hung_daemon();
 
