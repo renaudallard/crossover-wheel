@@ -210,6 +210,9 @@ typedef struct {
 + (NSFileManager *)defaultManager;
 - (BOOL)fileExistsAtPath:(NSString *)p;
 - (BOOL)removeItemAtPath:(NSString *)p error:(NSError **)e;
+- (BOOL)isWritableFileAtPath:(NSString *)p;
+- (BOOL)createFileAtPath:(NSString *)p contents:(NSData *)d
+    attributes:(NSDictionary *)a;
 - (BOOL)copyItemAtPath:(NSString *)a toPath:(NSString *)b error:(NSError **)e;
 - (BOOL)moveItemAtPath:(NSString *)a toPath:(NSString *)b error:(NSError **)e;
 - (BOOL)createDirectoryAtPath:(NSString *)p
@@ -222,6 +225,7 @@ typedef struct {
 @interface NSFileHandle : NSObject
 @property (readonly) NSData *availableData;
 + (instancetype)fileHandleForReadingAtPath:(NSString *)p;
++ (instancetype)fileHandleForWritingAtPath:(NSString *)p;
 + (instancetype)fileHandleWithNullDevice;
 - (void)setReadabilityHandler:(void (^)(NSFileHandle *))h;
 - (void (^)(NSFileHandle *))readabilityHandler;

@@ -70,12 +70,14 @@ free_name()
 }
 
 # What was brought in goes again, unless nothing is in place without it. The
-# reason comes last, since a stderr that cannot be written ends the script.
+# reason comes before the application, which tells it when it starts, and a
+# stderr that cannot be written must not end the script there.
 give_up()
 {
 	[ ! -d "$target" ] || rm -rf "$incoming" || :
+	trap '' PIPE
+	echo "$1" >&2 || :
 	reopen "$target"
-	echo "$1" >&2
 	exit 1
 }
 

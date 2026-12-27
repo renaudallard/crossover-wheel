@@ -74,6 +74,7 @@ build_tree()
 	cat > "$work/bin/open" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$1" >> "$OPEN_LOG"
+cat "$ERR_LOG" > "${OPEN_LOG%.log}.saw"
 EOF
 	cat > "$work/bin/mv" <<'EOF'
 #!/bin/sh
@@ -100,6 +101,7 @@ run_update()
 		[ -z "$close_stderr" ] || exec 2>&-
 		PATH="$work/bin:$PATH" OPEN_LOG="$work/open.log" \
 		    FAIL_MOVE="$fail_move" FAIL_TO="$fail_to" \
+		    ERR_LOG="$work/err.log" \
 		    sh "$script" "$@"
 	) 2>>"$work/err.log"
 }
@@ -217,6 +219,34 @@ test_a_reason_that_cannot_be_written_still_opens_the_application()
 	    fail "half a copy was left when the reason could not be written"
 	grep -q "^$work/apps/crossover-wheel.app$" "$work/open.log" ||
 	    fail "nothing was put back when the reason could not be written"
+}
+
+# The same with nobody left to read it, which ends a script by a signal.
+test_a_reason_nobody_reads_still_opens_the_application()
+{
+	build_tree
+	fail_move=$work/staged/crossover-wheel.app
+	pid=$(dead_pid)
+
+	PATH="$work/bin:$PATH" OPEN_LOG="$work/open.log" \
+	    FAIL_MOVE="$fail_move" FAIL_TO= ERR_LOG="$work/err.log" \
+	    sh "$script" "$work/staged/crossover-wheel.app" \
+	    "$work/apps/crossover-wheel.app" "$pid" 2>&1 >/dev/null | true
+	grep -q "^$work/apps/crossover-wheel.app$" "$work/open.log" ||
+	    fail "nothing was put back when nobody read the reason"
+}
+
+# The application that comes back tells the reason, so it is there by then.
+test_the_reason_is_there_before_the_application()
+{
+	build_tree
+	fail_move=$work/staged/crossover-wheel.app
+
+	run_update "$work/staged/crossover-wheel.app" \
+	    "$work/apps/crossover-wheel.app" "$(dead_pid)" &&
+	    fail "a move in that failed reported success"
+	grep -q "nothing was changed" "$work/open.saw" ||
+	    fail "the application was opened before the reason was written"
 }
 
 # The one branch that can lose the application: the old one is already aside
@@ -446,6 +476,8 @@ test_it_waits_for_one_that_is_slow_to_quit
 test_half_a_copy_changes_nothing
 test_a_failed_move_aside_changes_nothing
 test_a_reason_that_cannot_be_written_still_opens_the_application
+test_a_reason_nobody_reads_still_opens_the_application
+test_the_reason_is_there_before_the_application
 test_a_failed_move_in_puts_the_old_one_back
 test_a_signal_does_not_end_it_between_the_renames
 test_when_neither_goes_in_both_are_kept

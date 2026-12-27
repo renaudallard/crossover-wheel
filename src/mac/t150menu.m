@@ -96,6 +96,9 @@
 #define LOG_MAX		400000
 #define LOG_KEEP	200000
 
+/* The version an update is putting in place. See tellFailedUpdate. */
+#define UPDATING_KEY	@"updatingTo"
+
 /*
  * Which of the wheel's identities is on the bus.
  *
@@ -692,6 +695,9 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 		if (![self daemonElsewhere])
 			[self startDaemon];
 	}
+	[self afterDialogs:^{
+		[weak tellFailedUpdate];
+	}];
 
 	/*
 	 * Every launch, and quietly: it says nothing at all unless there is
@@ -3661,6 +3667,28 @@ member(id from, NSString *key, Class kind)
 		return;
 	}
 
+	/*
+	 * Said before anything is downloaded. Updating renames a new copy into
+	 * the place of this one, and where that cannot be done, on the disk
+	 * image or in a folder of somebody else's, the application quit for
+	 * nothing. One that macOS runs from a temporary place did not even
+	 * come back.
+	 */
+	NSString *folder = [[[NSBundle mainBundle] bundlePath]
+	    stringByDeletingLastPathComponent];
+
+	if (![[NSFileManager defaultManager] isWritableFileAtPath:folder]) {
+		a.informativeText = [NSString stringWithFormat:
+		    @"You have %@. Updating replaces this copy of the "
+		    "application, and nothing can be changed where it is, in "
+		    "%@.\n\nDrag crossover-wheel to an Applications folder, "
+		    "the one of this Mac or one in your home folder, open it "
+		    "from there and check for updates again.", mine, folder];
+		[a addButtonWithTitle:@"OK"];
+		(void)[self ask:a];
+		return;
+	}
+
 	a.informativeText = [NSString stringWithFormat:
 	    @"You have %@. This will download it, check it against the "
 	    "published checksum, replace this application and start it again. "
@@ -3819,6 +3847,40 @@ sha256_of(NSData *d)
 }
 
 /* Mount the image, take the application out of it, and hand over the swap. */
+- (NSString *)updateLogPath
+{
+	return [NSTemporaryDirectory() stringByAppendingPathComponent:
+	    @"crossover-wheel-update.log"];
+}
+
+/*
+ * Whether this is the application an update was to put here. update.sh opens
+ * one again whatever happens, and the old one coming back looked exactly like
+ * an update that had worked, until the next check offered it again.
+ */
+- (void)tellFailedUpdate
+{
+	NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+	NSString *to = [ud stringForKey:UPDATING_KEY];
+	NSString *mine = [[NSBundle mainBundle]
+	    objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+	NSData *d;
+	NSString *said;
+
+	if (to == nil)
+		return;
+	[ud removeObjectForKey:UPDATING_KEY];
+	if ([to isEqualToString:mine])
+		return;
+
+	d = [NSData dataWithContentsOfFile:[self updateLogPath]];
+	said = d == nil ? nil : [[NSString alloc] initWithData:d
+	    encoding:NSUTF8StringEncoding];
+	[self note:[NSString stringWithFormat:@"Version %@ could not be "
+	    "installed, so this is still %@.\n\n%@", to, mine,
+	    said.length > 0 ? said : @"The updater did not say why."]];
+}
+
 - (void)applyUpdate:(NSData *)image
 {
 	NSFileManager *fm = [NSFileManager defaultManager];
@@ -3893,10 +3955,21 @@ sha256_of(NSData *d)
 	t.arguments = @[ [self resource:@"update.sh"], staged,
 	    [[NSBundle mainBundle] bundlePath],
 	    [NSString stringWithFormat:@"%d", getpid()] ];
+	/* What it says when it fails is told by the next launch. */
+	(void)[fm createFileAtPath:[self updateLogPath] contents:nil
+	    attributes:nil];
+	NSFileHandle *said = [NSFileHandle fileHandleForWritingAtPath:
+	    [self updateLogPath]];
+
+	if (said != nil)
+		t.standardError = said;
 	if (![t launchAndReturnError:NULL]) {
 		[self updateFailed:@"Could not start the updater."];
 		return;
 	}
+	[[NSUserDefaults standardUserDefaults] setObject:
+	    [nb objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?:
+	    @"" forKey:UPDATING_KEY];
 
 	/*
 	 * Quitting stops the daemon this started, and nothing started it

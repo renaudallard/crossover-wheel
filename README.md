@@ -245,7 +245,9 @@ version you have alone. Nothing it downloads carries the quarantine flag a
 browser sets, so an update needs neither the Open Anyway nor the dragging the
 first install did. The new copy is brought in beside the old one first, and the
 old one is only removed once the new one is in its place, so a failure, a full
-disk included, leaves the version you had rather than nothing at all. An update
+disk included, leaves the version you had rather than nothing at all, and that
+one says why when it comes back. A copy that cannot be replaced, the one on the
+disk image for example, says so instead of offering the update. An update
 and an install into a bottle never run at the same time, since the install runs
 from inside the application the update replaces: whichever is asked for second
 says so and does not start. A daemon the menu
