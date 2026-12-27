@@ -2340,11 +2340,6 @@ static const struct {
 }
 
 /*
- * The job loaded from a login item written before the rename, if there still
- * is one, booted out so the new one can be loaded beside nothing. Silent when
- * there is none, which is every time but the first after an update.
- */
-/*
  * Load the daemon's login job with what its plist says now, taking down the
  * one that is loaded. bootout can answer while that one is still stopping,
  * since the daemon puts the wheel to rest first, and launchd refuses a job it
@@ -2363,6 +2358,11 @@ static const struct {
 	    [self agentPath] ]] == 0;
 }
 
+/*
+ * The job loaded from a login item written before the rename, if there still
+ * is one, booted out so the new one can be loaded beside nothing. Silent when
+ * there is none, which is every time but the first after an update.
+ */
 - (void)bootOutRenamedAgent
 {
 	(void)[self run:@"/bin/launchctl" args:@[ @"bootout",
@@ -2556,8 +2556,7 @@ static const struct {
  *
  * Written together and removed together, so there is no state in which one of
  * them is on disk and the other is not.
- */
-/*
+ *
  * Nothing is written from a copy that is gone at the next login. Opening one
  * once, to update or to look, put its own path into the item of the installed
  * application, and that login then started nothing.
@@ -3282,9 +3281,8 @@ static const struct {
 	    @"\nDone. Start the daemon from the menu bar, then start your "
 	    "game.\n") :
 	    [NSString stringWithFormat:
-	    @"\nThat did not work. Read what it said above: the installer "
-	    "stops at the first thing it cannot verify, so nothing was left "
-	    "in a state a second run will not put right. Fix what it names "
+	    @"\nThat did not work. Read what it said above. Nothing was left "
+	    "in a state a second run will not put right, so fix what it names "
 	    "and press %@ again.\n", self.install.title]];
 
 	/*
@@ -3931,7 +3929,7 @@ sha256_of(NSData *d)
 	}] resume];
 }
 
-/* Mount the image, take the application out of it, and hand over the swap. */
+/* What update.sh says, which is all there is of an update that failed. */
 - (NSString *)updateLogPath
 {
 	return [NSTemporaryDirectory() stringByAppendingPathComponent:
@@ -3966,6 +3964,7 @@ sha256_of(NSData *d)
 	    said.length > 0 ? said : @"The updater did not say why."]];
 }
 
+/* Mount the image, take the application out of it, and hand over the swap. */
 - (void)applyUpdate:(NSData *)image
 {
 	NSFileManager *fm = [NSFileManager defaultManager];
