@@ -429,6 +429,50 @@ test_reload_line(void)
 	(void)unlink(lock);
 }
 
+/*
+ * A settings file that cannot be read is said to be that, at the start and at
+ * a reload, and the daemon goes on without it. The one here is a folder, since
+ * a file nobody may read is read all the same by root.
+ */
+static void
+test_settings_that_cannot_be_read(void)
+{
+	char path[64], lock[80];
+	int p[2], status;
+	pid_t pid;
+
+	(void)snprintf(path, sizeof(path), ENDPOINT_DIR
+	    "/socket_check.%ld.u.endpoint", (long)getpid());
+	(void)snprintf(lock, sizeof(lock), "%s.lock", path);
+	if (pipe(p) == -1 || (pid = fork()) == -1) {
+		fail("cannot start a daemon with a folder for -c");
+		return;
+	}
+	if (pid == 0) {
+		(void)dup2(p[1], STDOUT_FILENO);
+		(void)dup2(p[1], STDERR_FILENO);
+		(void)close(p[0]);
+		execl(DAEMON, "crossover-wheeld", "-n", "-c", ENDPOINT_DIR,
+		    "-e", path, (char *)NULL);
+		_exit(127);
+	}
+	(void)close(p[1]);
+	loghave = 0;
+	if (wait_for_after(p[0], "Is a directory, using the command line",
+	    0) != 0 || wait_for_after(p[0], "read again on SIGUSR1", 0) != 0)
+		fail("a settings file that cannot be read was not said to be");
+	(void)kill(pid, SIGUSR1);
+	if (wait_for_after(p[0], "Is a directory, the settings stay", 0) != 0)
+		fail("nor at a reload");
+	(void)kill(pid, SIGTERM);
+	(void)waitpid(pid, &status, 0);
+	(void)close(p[0]);
+	(void)unlink(path);
+	(void)unlink(lock);
+	loghave = 0;
+	logbuf[0] = '\0';
+}
+
 int
 main(void)
 {
@@ -486,6 +530,7 @@ main(void)
 			fail("a daemon without -c wrote more than two lines");
 	}
 	test_reload_line();
+	test_settings_that_cannot_be_read();
 	/*
 	 * The version gate, before anything else takes the client slot.
 	 *

@@ -751,10 +751,11 @@ configure(struct t150_session *s, const struct session_opts *o)
  * is the command line's, and a file that does not parse is left out whole,
  * keeping what was in force: half a settings file is worse than the last
  * one. A file that is not there is no settings, which is not a failure.
+ * Returns NULL, or what is wrong with the file.
  */
 #define SETTINGS_MAX	4096
 
-static int
+static const char *
 load_settings(const char *path, const struct session_opts *base,
     struct session_opts *out)
 {
@@ -762,13 +763,13 @@ load_settings(const char *path, const struct session_opts *base,
 	char line[128];
 	FILE *fp;
 	size_t total = 0;
-	int bad = 0;
+	int bad = 0, e = 0;
 
 	if ((fp = fopen(path, "r")) == NULL) {
 		if (errno != ENOENT)
-			return -1;
+			return strerror(errno);
 		*out = *base;
-		return 0;
+		return NULL;
 	}
 	while (!bad && fgets(line, sizeof(line), fp) != NULL) {
 		const char *arg;
@@ -815,13 +816,15 @@ load_settings(const char *path, const struct session_opts *base,
 		}
 	}
 	if (ferror(fp))
-		bad = 1;
+		e = errno;
 	(void)fclose(fp);
+	if (e != 0)
+		return strerror(e);
 	if (bad)
-		return -1;
+		return "does not parse";
 	*out = o;
 
-	return 0;
+	return NULL;
 }
 
 static void
@@ -891,7 +894,7 @@ main(int argc, char *argv[])
 	struct t150_backend be;
 	struct t150_session sess, psess, fresh;
 	struct pollfd pfd[4];
-	const char *epopt = NULL, *home, *settings = NULL;
+	const char *epopt = NULL, *home, *settings = NULL, *bad;
 	uint8_t rx[RXBUF], prx[RXBUF];
 	uint64_t pend_deadline = 0, accept_cool_ms = 0;
 	size_t have = 0, phave = 0;
@@ -1028,8 +1031,9 @@ main(int argc, char *argv[])
 	 * the command line's value rather than to the last file's.
 	 */
 	base = o;
-	if (settings != NULL && load_settings(settings, &base, &o) != 0)
-		warnx("%s does not parse, using the command line", settings);
+	if (settings != NULL &&
+	    (bad = load_settings(settings, &base, &o)) != NULL)
+		warnx("%s: %s, using the command line", settings, bad);
 
 	if (epopt != NULL) {
 		if ((size_t)snprintf(endpoint, sizeof(endpoint), "%s", epopt) >=
@@ -1121,9 +1125,10 @@ main(int argc, char *argv[])
 			if (settings == NULL) {
 				daemon_log("SIGUSR1 with no settings file, "
 				    "see -c\n");
-			} else if (load_settings(settings, &base, &o) != 0) {
-				daemon_log("%s does not parse, the settings "
-				    "stay as they were\n", settings);
+			} else if ((bad = load_settings(settings, &base,
+			    &o)) != NULL) {
+				daemon_log("%s: %s, the settings stay as they "
+				    "were\n", settings, bad);
 			} else {
 				configure(&sess, &o);
 				if (pfd_pend != -1)
