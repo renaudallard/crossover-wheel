@@ -1917,8 +1917,11 @@ static const struct {
 	} else if ([line containsString:@"safe state: shutting down"])
 		self.clientConnected = NO;
 
-	if ([line containsString:@"listening on 127.0.0.1"] ||
-	    [line containsString:@"the wheel left the bus"] ||
+	/*
+	 * Not the line that it listens: a daemon has looked for the wheel by
+	 * then, and what it said of it stands.
+	 */
+	if ([line containsString:@"the wheel left the bus"] ||
 	    [line containsString:@"no wheel yet"] ||
 	    [line containsString:@"cannot open the wheel"] ||
 	    [line containsString:@"safe state: shutting down"]) {
