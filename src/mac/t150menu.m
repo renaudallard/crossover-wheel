@@ -2317,6 +2317,25 @@ static const struct {
  * is one, booted out so the new one can be loaded beside nothing. Silent when
  * there is none, which is every time but the first after an update.
  */
+/*
+ * Load the daemon's login job with what its plist says now, taking down the
+ * one that is loaded. bootout can answer while that one is still stopping,
+ * since the daemon puts the wheel to rest first, and launchd refuses a job it
+ * is still taking down. So wait until it no longer knows the job, but not for
+ * ever: past some twenty seconds the answer is that it could not be loaded.
+ */
+- (BOOL)loadLoginAgent
+{
+	NSString *cmd = @"launchctl bootout \"$2\"; n=0; "
+	    "while launchctl print \"$2\" && [ $n -lt 110 ]; do "
+	    "sleep 0.2; n=$((n + 1)); done; "
+	    "launchctl bootstrap \"$1\" \"$3\"";
+
+	return [self run:@"/bin/sh" args:@[ @"-c", cmd, @"sh",
+	    [self agentDomain], [self agentTarget:AGENT_LABEL],
+	    [self agentPath] ]] == 0;
+}
+
 - (void)bootOutRenamedAgent
 {
 	(void)[self run:@"/bin/launchctl" args:@[ @"bootout",
@@ -2341,7 +2360,7 @@ static const struct {
 - (void)toggleLogin:(id)sender
 {
 	(void)sender;
-	NSString *path = [self agentPath], *why;
+	NSString *why;
 	BOOL handed = NO;
 
 	/*
@@ -2428,8 +2447,7 @@ static const struct {
 	(void)[self run:@"/bin/launchctl" args:@[ @"enable",
 	    [self agentTarget:AGENT_LABEL] ]];
 
-	if ([self run:@"/bin/launchctl" args:@[ @"bootstrap",
-	    [self agentDomain], path ]] == 0) {
+	if ([self loadLoginAgent]) {
 		/*
 		 * The daemon now, the menu bar item at the next login. Its job
 		 * is not bootstrapped here because this application is already
@@ -2831,23 +2849,21 @@ static const struct {
 	 * where the person put it until the next replug.
 	 */
 	if (elsewhere) {
-		NSString *target = [self agentTarget:AGENT_LABEL];
-
 		if (![self loginEnabled]) {
 			[self say:@"a daemon started outside this application "
 			    "has the wheel, so it keeps the settings it was "
 			    "started with until it is restarted\n"];
 			return;
 		}
-		(void)[self run:@"/bin/launchctl" args:@[ @"bootout", target ]];
 		[self bootOutRenamedAgent];
-		if ([self run:@"/bin/launchctl" args:@[ @"bootstrap",
-		    [self agentDomain], [self agentPath] ]] == 0)
+		if ([self loadLoginAgent])
 			[self say:@"the login daemon was restarted with the "
 			    "new setting\n"];
 		else
-			[self say:@"could not restart the login daemon; the new "
-			    "setting reaches it at the next login\n"];
+			[self say:@"the login daemon could not be started "
+			    "again. Turn Start at login off and on, or log "
+			    "out and in, to have it back with the new "
+			    "setting\n"];
 		return;
 	}
 
