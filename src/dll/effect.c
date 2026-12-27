@@ -1089,6 +1089,11 @@ upload(struct effect_obj *e)
 	 * nothing is owed.
 	 */
 	t150_device_replay_props(e->dev, gen);
+	/*
+	 * Under the lock, or a start the daemon before this one has answered
+	 * and that is not noted as playing yet is not said to the new one.
+	 */
+	EnterCriticalSection(&order);
 	if (e->gen != gen) {
 		e->gen = gen;
 		if (still_playing(e)) {
@@ -1139,7 +1144,6 @@ upload(struct effect_obj *e)
 	 * answer DIERR_NOTDOWNLOADED to a Download that really did download,
 	 * and the game's answer to that is to call Download again.
 	 */
-	EnterCriticalSection(&order);
 	owed = InterlockedExchange(&e->start_owed, 0);
 	if (owed != 0 && owed - 1 == e->quiet_gen &&
 	    GetTickCount64() < e->owed_until &&
