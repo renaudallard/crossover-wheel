@@ -480,18 +480,36 @@ keep_backup()
 	fi
 }
 
-# One value in the bottle's registry. CrossOver's wine looks for the name in the
-# default folder, which is not where the bottle is once the folder was moved,
-# and an old one of the same name may still be there.
+# One value in the bottle's registry: the key, the name, the type and the value,
+# and what to say once it is there. One that cannot be set does not stop the
+# rest, so that whoever finishes by hand has only this left to do.
+# CrossOver's wine looks for the bottle in the default folder, which is not
+# where it is once the folder was moved, and an old one of the same name may
+# still be there.
 set_reg()
 {
-	run env CX_BOTTLE_PATH="$BOTTLE_ROOT" "$CX_ROOT/bin/wine" \
+	if ! [ -x "$CX_ROOT/bin/wine" ]; then
+		warn "no wine at $CX_ROOT/bin/wine"
+	elif run env CX_BOTTLE_PATH="$BOTTLE_ROOT" "$CX_ROOT/bin/wine" \
 	    --bottle "$BOTTLE" --cx-app reg.exe add "$1" /v "$2" /t "$3" \
-	    /d "$4" /f
+	    /d "$4" /f; then
+		say "  $5"
+		return
+	else
+		warn "CrossOver could not set $2 in the bottle's registry"
+	fi
+
+	unfinished=1
+	warn "To set $2 by hand:"
+	warn "  CX_BOTTLE_PATH='$BOTTLE_ROOT' \\"
+	warn "    '$CX_ROOT/bin/wine' --bottle '$BOTTLE' \\"
+	warn "    --cx-app reg.exe add '$1' \\"
+	warn "    /v $2 /t $3 /d $4 /f"
 }
 
 install_proxy()
 {
+	unfinished=
 	step "the proxy into a bottle"
 
 	[ -d "$CX_ROOT" ] || die "CrossOver not found at $CX_ROOT, set CX_ROOT"
@@ -626,16 +644,8 @@ install_proxy()
 	[ "$DRYRUN" -eq 1 ] || say "  both files verified"
 
 	step "the registry override"
-	if [ -x "$CX_ROOT/bin/wine" ]; then
-		set_reg 'HKCU\Software\Wine\DllOverrides' dinput8 REG_SZ \
-		    native,builtin
-		say "  dinput8 = native,builtin"
-	else
-		warn "no wine at $CX_ROOT/bin/wine, set the override by hand:"
-		warn "  wine --bottle '$BOTTLE' --cx-app reg.exe add \\"
-		warn "    'HKCU\\Software\\Wine\\DllOverrides' /v dinput8 \\"
-		warn "    /t REG_SZ /d native,builtin /f"
-	fi
+	set_reg 'HKCU\Software\Wine\DllOverrides' dinput8 REG_SZ \
+	    native,builtin "dinput8 = native,builtin"
 
 	# Which of winebus's two routes carries the wheel into the bottle.
 	# hidraw hands the bottle the wheel's own report descriptor, SDL one
@@ -661,19 +671,20 @@ install_proxy()
 	step "the bottle's hidraw setting"
 	if [ "$WANT_HIDRAW_OFF" -eq 0 ]; then
 		say "  left as this bottle has it"
-	elif [ -x "$CX_ROOT/bin/wine" ]; then
-		set_reg 'HKLM\System\CurrentControlSet\Services\WineBus' \
-		    DisableHidraw REG_DWORD 1
-		say "  DisableHidraw = 1, from the bottle's next start"
 	else
-		warn "no wine at $CX_ROOT/bin/wine, turn hidraw off by hand:"
-		warn "  wine --bottle '$BOTTLE' --cx-app reg.exe add \\"
-		warn "    'HKLM\\System\\CurrentControlSet\\Services\\WineBus' \\"
-		warn "    /v DisableHidraw /t REG_DWORD /d 1 /f"
+		set_reg 'HKLM\System\CurrentControlSet\Services\WineBus' \
+		    DisableHidraw REG_DWORD 1 \
+		    "DisableHidraw = 1, from the bottle's next start"
 	fi
 
 	step "the bottle's environment"
 	set_bottle_env "$bdir/cxbottle.conf"
+
+	if [ -n "$unfinished" ]; then
+		warn "The wheel will not work in '$BOTTLE' without what could"
+		warn "not be set. Open the bottle in CrossOver once and run"
+		die "this again, or use the commands above"
+	fi
 }
 
 ################################################################

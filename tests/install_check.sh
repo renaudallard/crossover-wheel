@@ -602,6 +602,36 @@ test_a_bottles_folder_that_was_moved_is_found()
 	unset ROOT
 }
 
+# A wine that fails, or is not there, stops the install with words of its own
+# and the command to do it by hand.
+test_a_wine_that_fails_is_said()
+{
+	conf=$work/bottles/alpha/cxbottle.conf
+
+	for how in fails missing half; do
+		build_tree alpha
+		bad="dinput8 DisableHidraw"
+		case $how in
+		fails)	printf '#!/bin/sh\nexit 3\n' ;;
+		half)	bad=DisableHidraw
+			echo '#!/bin/sh'
+			echo 'case $* in *Hidraw*) exit 3 ;; esac' ;;
+		esac > "$work/cx/bin/wine"
+		[ "$how" = missing ] && rm "$work/cx/bin/wine"
+
+		run_install "" --no-binaries --no-app &&
+		    fail "wine $how: reported as an install"
+		for v in $bad; do
+			grep -q "/v $v /t" "$work/out" ||
+			    fail "wine $how: no way given to set $v by hand"
+		done
+		grep -q "/v dinput8 /t" "$work/out" && [ "$how" = half ] &&
+		    fail "wine $how: told to set what was set"
+		grep -q SDL_JOYSTICK "$conf" ||
+		    fail "wine $how: the rest was not done"
+	done
+}
+
 # And the absence of syswow64 says nothing: it is where a prefix keeps its
 # 32-bit DLLs, and a bottle that needs none has none. Refusing on that blocked
 # the install outright for every bottle built without 32-bit support.
@@ -705,6 +735,7 @@ test_a_backup_put_back_is_installed_over_again
 test_a_32_bit_bottle_is_refused
 test_only_a_64_bit_builtin_is_taken
 test_a_bottles_folder_that_was_moved_is_found
+test_a_wine_that_fails_is_said
 test_a_copy_that_fails_changes_nothing
 test_a_link_in_the_bottle_is_replaced_not_followed
 test_a_bottle_without_syswow64_is_still_installed_into
