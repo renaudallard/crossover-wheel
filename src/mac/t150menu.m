@@ -221,6 +221,8 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 /* How far into the login agent's log file we have read. See readAgentLog. */
 @property (assign) unsigned long long agentLogAt;
 @property (copy) NSString *agentLogReading;	/* the file agentLogAt is in */
+/* Whether a daemon that is not our child was there at the last look. */
+@property (assign) BOOL wasElsewhere;
 /* Bottles the install has to run in again. See checkBottles. */
 @property (strong) NSArray<NSString *> *staleBottles;
 @property (strong) NSMenuItem *proxyItem;
@@ -919,6 +921,8 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 - (void)watchWheel
 {
 	wheel_state was = self.wheel;
+	BOOL there = [self daemonElsewhere];
+	BOOL changed = there != self.wasElsewhere;
 
 	[self leaveBootMode];
 	self.wheel = [self wheelState];
@@ -926,12 +930,15 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	/*
 	 * A daemon of our own arrives through its pipe. One started at login
 	 * has to be read from the file its agent writes, and here is the only
-	 * clock this application has.
+	 * clock this application has. Once more when it has gone, for what it
+	 * said last. That it came or went is seen here and nowhere else, so
+	 * the icon went on showing a daemon that had stopped.
 	 */
-	if ([self daemonElsewhere])
+	self.wasElsewhere = there;
+	if (there || changed)
 		[self readAgentLog];
 
-	if (self.wheel != was)
+	if (self.wheel != was || changed)
 		[self refresh];
 }
 
