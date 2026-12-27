@@ -615,6 +615,29 @@ test_conditions(void)
 		}
 	}
 
+	/* A damper that pushes along on one side has the sign there alone. */
+	{
+		static const uint8_t left[] = {
+			0x41, 0x0c, 0x08, 0x01, 0x08, 0x00, 0xff
+		};
+		static const uint8_t right[] = {
+			0x41, 0x0c, 0x08, 0x00, 0x08, 0x01, 0xff
+		};
+
+		da.u.condition.neg_coeff = -5000;
+		fresh(&m);
+		(void)t150_mix_pass(&m, fx, 2, T150_DI_MAX, 0, out,
+		    T150_MIX_SLOTS);
+		expect_pkt("damper with a negative left", &out[1], left);
+		da.u.condition.neg_coeff = 5000;
+		da.u.condition.pos_coeff = -5000;
+		fresh(&m);
+		(void)t150_mix_pass(&m, fx, 2, T150_DI_MAX, 0, out,
+		    T150_MIX_SLOTS);
+		expect_pkt("damper with a negative right", &out[1], right);
+		da.u.condition.pos_coeff = 5000;
+	}
+
 	/* The spring stops, and its slot is stopped with 0x23. */
 	fresh(&m);
 	(void)t150_mix_pass(&m, fx, 1, T150_DI_MAX, 0, out, T150_MIX_SLOTS);

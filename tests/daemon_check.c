@@ -918,6 +918,38 @@ test_emit_rate_is_bounded(void)
 }
 
 /*
+ * A pass sends a few slots and the next one goes on where it stopped, so the
+ * first ones changing all the time do not keep the others from the wheel.
+ */
+static void
+test_every_slot_gets_its_turn(void)
+{
+	struct t150_effect ef;
+	uint8_t slot;
+	uint64_t now;
+	int late = 0;
+
+	reset_session();
+	hello(0);
+	for (now = 0; now < 2 * T150_EMIT_MS; now += T150_EMIT_MS) {
+		for (slot = 0; slot < T150_EMIT_SLOTS; slot++) {
+			constant(&ef, slot, now == 0 ? 10000 : 5000);
+			upload_at(&ef, now);
+		}
+		if (now == 0) {
+			constant(&ef, T150_EMIT_SLOTS, 10000);
+			upload_at(&ef, now);
+		}
+		drain_log();
+		(void)tick(now);
+		if (now > 0)
+			late = log_contains("write 15: 01 04 ");
+	}
+	if (!late)
+		fail("a slot waited behind the ones before it");
+}
+
+/*
  * A game updating faster than the emit period has the superseded values
  * dropped rather than queued, which is the point: the wheel holds one value
  * per slot and the ones in between could not have been felt.
@@ -5183,6 +5215,36 @@ test_g923_spring_survives_a_replug(void)
 }
 
 /*
+ * An effect played three times is still on after its first pass, and an update
+ * meanwhile does not take the other two away.
+ */
+static void
+test_g923_repeats_survive_an_update(void)
+{
+	struct t150_effect ef;
+	uint8_t start[2] = { 0, 3 };
+
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, 5000);
+	ef.duration = 100000;
+	g_upload(&ef, 0);
+	g_frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_OK, T150_ERR_NONE);
+	(void)t150_session_tick(&gsess, 10);
+	drain_log();
+
+	ef.u.constant.magnitude = 2500;
+	g_upload(&ef, 150);
+	(void)t150_session_tick(&gsess, 150);
+	expect_log("the second pass of three plays the new level",
+	    "write 7: 1c 00 a0 00 00 00 00\n");
+	(void)t150_session_tick(&gsess, 290);
+	expect_log("and so does the third", "");
+	(void)t150_session_tick(&gsess, 300);
+	expect_log("and then it is over", "write 7: 13 00 00 00 00 00 00\n");
+}
+
+/*
  * A client that has gone leaves nothing to put back, so a wheel re-acquired
  * afterwards is left as the scrub left it.
  */
@@ -6090,6 +6152,22 @@ test_effect_strengths(void)
 	if (a[0] == '\0' || strcmp(a, b) != 0)
 		fail("a constant at half strength is not a half constant");
 
+	/* A periodic's own gain halves the wave and what it swings about. */
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_SINE;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.gain = T150_DI_MAX / 2;
+	ef.u.periodic.magnitude = 8000;
+	ef.u.periodic.offset = 4000;
+	ef.u.periodic.period = 100000;
+	t150_bytes_for(&ef, T150_FX_PERIODIC, T150_DI_MAX, a, sizeof(a));
+	ef.gain = T150_DI_MAX;
+	ef.u.periodic.magnitude = 4000;
+	ef.u.periodic.offset = 2000;
+	t150_bytes_for(&ef, T150_FX_PERIODIC, T150_DI_MAX, b, sizeof(b));
+	if (a[0] == '\0' || strcmp(a, b) != 0)
+		fail("a sine at half gain is not half a sine");
+
 	/* Another family's strength leaves a constant alone. */
 	constant(&ef, 0, 10000);
 	t150_bytes_for(&ef, T150_FX_PERIODIC, 0, a, sizeof(a));
@@ -6379,6 +6457,7 @@ main(void)
 	test_stop_drops_pending_state();
 	test_idle_tick_returns_the_watchdog();
 	test_emit_rate_is_bounded();
+	test_every_slot_gets_its_turn();
 	test_updates_faster_than_the_emit_period_are_coalesced();
 	test_write_failure_does_not_pin_the_poll_loop();
 	test_a_refused_stop_keeps_the_slot_and_retries();
@@ -6464,6 +6543,7 @@ main(void)
 	test_g923_watchdog_and_replug();
 	test_g923_sleeps_when_nothing_changes();
 	test_g923_spring_survives_a_replug();
+	test_g923_repeats_survive_an_update();
 	test_g923_idle_session_leaves_a_replug_alone();
 	test_g923_release_paths();
 	test_g923_lost_packet();

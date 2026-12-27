@@ -334,6 +334,8 @@ test_condition(void)
 	ef.u.condition.pos_saturation = 5000;
 	ef.u.condition.neg_saturation = 5000;
 
+	CHECK("damper first", b, t150_enc_ff_first(b, sizeof(b), &ef),
+	    0x05, 0x70, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x64);
 	CHECK("damper update", b, t150_enc_ff_update(b, sizeof(b), &ef),
 	    0x05, 0x62, 0x00, 0x32, 0x32, 0x7d, 0x00, 0x64, 0x00, 0x32, 0x32);
 	/* Start delay is a whole 16 bit millisecond field: 3000 ms. */
