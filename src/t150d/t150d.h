@@ -709,9 +709,9 @@ int	t150_session_frame(struct t150_session *s, uint8_t op,
 unsigned int t150_session_tick(struct t150_session *s, uint64_t now_ms);
 
 /*
- * Stop every effect and release the autocenter, leaving the wheel limp. Used
- * on the watchdog, on disconnect, when a second client displaces the first,
- * and on the way out.
+ * Stop every effect and set the centring spring to what -a asked for, limp
+ * without one. For a client that says goodbye and one that is displaced: the
+ * watchdog, a client gone and the way out have entry points of their own.
  */
 void	t150_session_panic(struct t150_session *s, const char *why);
 

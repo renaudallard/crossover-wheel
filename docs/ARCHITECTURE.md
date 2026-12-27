@@ -62,11 +62,14 @@ the wheel
 ```
 
 The proxy forwards everything it does not care about to a renamed copy of
-CrossOver's builtin `dinput8.dll` and wraps only the force feedback surface:
-`GetCapabilities`, device enumeration under the `DIEDFL_FORCEFEEDBACK`
+CrossOver's builtin `dinput8.dll`. What it answers itself is the force feedback
+surface: `GetCapabilities`, device enumeration under the `DIEDFL_FORCEFEEDBACK`
 filter, `EnumEffects`, `CreateEffect`, `IDirectInputEffect::SetParameters`,
 `Start` and `Stop`, `SetProperty` for `DIPROP_FFGAIN` and
-`DIPROP_AUTOCENTER`, and `SendForceFeedbackCommand`.
+`DIPROP_AUTOCENTER`, and `SendForceFeedbackCommand`. It also follows `Acquire`
+and `Unacquire`, which stop the forces of a game that lets go of the wheel,
+gives the wheel one instance GUID for good, and corrects the pedals in
+`GetDeviceState` and `GetDeviceData`.
 
 `SetParameters` takes one of the three routes DirectInput defines, in the
 order Wine's own `joystick_hid.c` takes them: `DIEP_NODOWNLOAD` sends nothing,
@@ -142,15 +145,17 @@ steady force with nothing to restore it.
 
 The last two are the ones that cost measurement to find. A ramp is never
 skipped because the wheel has no ramp: the daemon renders one as a constant it
-re-computes as the ramp slides, and an upload is the only thing that puts that
-level back to the start, so a skipped upload left a restarted ramp replaying
-whatever level it had slid to. For a ramp that has run its course that is its
-end value, which was full scale in the case measured.
+re-computes as the ramp slides, and in older daemons an upload was the only
+thing that put that level back to the start, so a skipped upload left a
+restarted ramp replaying whatever level it had slid to. For a ramp that has run
+its course that is its end value, which was full scale in the case measured. A
+start puts it back by itself now, and the rule stays for a proxy that meets a
+daemon older than itself.
 
-The age bound exists twice over: the daemon's watchdog clears
-its slots with the connection still open, and a write the wheel refuses is
-reported on the next `EFFECT_UPLOAD` and nothing else, so skipping uploads is
-also how long a failed write can go unreported.
+The age bound exists twice over: the daemon's watchdog stops its slots with the
+connection still open, and a write the wheel refuses is reported on the next
+`EFFECT_UPLOAD` and nothing else, so skipping uploads is also how long a failed
+write can go unreported.
 
 The daemon does not write to the wheel from the frame that arrives. A frame
 records what a slot should hold, and a pass sends whatever differs from the

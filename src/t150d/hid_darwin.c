@@ -29,8 +29,8 @@
  * boot switch it tries. The reasons given below for each step are the T150's,
  * which is the only wheel any of them was measured on.
  *
- * NOT reentrant and not thread safe, which suits the single threaded daemon
- * that owns it.
+ * NOT reentrant. With -w a thread of its own does every write and is the only
+ * one to touch the device, and the queue it is fed through is under a mutex.
  *
  * Copyright (c) 2026 Renaud Allard
  * SPDX-License-Identifier: BSD-2-Clause

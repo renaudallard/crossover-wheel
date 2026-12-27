@@ -317,8 +317,8 @@ DLL existing. `GetCapabilities` gains the force feedback flags, `EnumDevices`
 under `DIEDFL_FORCEFEEDBACK` enumerates a second time to smuggle the wheel in
 when Wine left it out, and `CreateEffect` returns an effect that talks to the
 daemon. `DIPROP_FFGAIN`, `DIPROP_AUTOCENTER`, `SendForceFeedbackCommand` and
-`Unacquire` all reach the daemon. With no daemon answering, nothing is
-wrapped and the proxy is transparent.
+the `Unacquire` of an object that drives the wheel all reach the daemon. With
+no daemon answering, nothing is wrapped and the proxy is transparent.
 
 Two things it does that are easy to get wrong. It exports `DllGetClassObject`
 as well as `DirectInput8Create`, because SDL only ever uses the COM door; that
@@ -344,7 +344,8 @@ wheel renders them.**
 
 **M5. Done: force feedback in a real game, and an installer.** The installer
 exists twice over, as `install.sh` and as the application that runs it, and it
-finds the bottle under `~/Library/Application Support/CrossOver/Bottles`,
+finds the bottle where CrossOver's own `BottleDir` setting says, or under
+`~/Library/Application Support/CrossOver/Bottles` without one,
 copies the DLL into `system32` and sets the override
 with `wine --bottle <name> --cx-app reg.exe`. Scope the override to
 `AppDefaults\<game>.exe` when the bottle holds more than the target game.
@@ -360,8 +361,9 @@ pushes back.
 both ends, hot plug, and docs. Measure the latency and jitter of the whole
 COM call to loopback to daemon to USB path under Rosetta while you are here,
 because a wheel wants updates near 500 Hz and nobody has measured it.
-*Done when:* unplug and replug mid-game recovers; killing the daemon leaves
-the wheel limp rather than latched.
+*Done when:* unplug and replug mid-game recovers; ending the daemon leaves
+the wheel limp rather than latched. One that is killed cannot do that: the wheel
+keeps its last force until the next daemon takes it.
 
 **Optional N. Native macOS games.** Only after M5, and only if still wanted.
 An SCS telemetry plugin for Euro Truck Simulator 2 and American Truck

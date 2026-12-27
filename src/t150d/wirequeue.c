@@ -380,9 +380,7 @@ t150_wq_push(struct t150_wirequeue *q, const uint8_t *buf, size_t len)
 		 * so the wheel rendered the new level for as long as the queue
 		 * took to reach the stop: a full scale constant re-uploaded
 		 * the other way after a stop was a kick in that direction
-		 * first. Any slot's stop, not only this packet's, because the
-		 * slot of a parameter packet is only recoverable from its id
-		 * and this file does not know that arithmetic. Stops are
+		 * first. Any slot's stop, not only this packet's: stops are
 		 * rare and levels are not, so the coalescing that matters is
 		 * untouched.
 		 *

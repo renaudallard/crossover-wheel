@@ -796,10 +796,9 @@ session_safe_state(struct t150_session *s, const char *why, int keep_intent)
 
 	/*
 	 * The memset is load-bearing beyond forgetting the effect: it clears
-	 * the slot's dirty flag and its record of what the wheel holds, so a
-	 * safe state also cancels every pending emission. Moving either of
-	 * those out of the slot would quietly leave a pass ready to write a
-	 * force to a wheel that has just been made safe.
+	 * the slot's record of what the wheel holds, and what it owes to be
+	 * put back. slot_stop has cleared the dirty flag by then, so a pass
+	 * has nothing left to write to a wheel that has just been made safe.
 	 *
 	 * A slot is only forgotten once its stop has actually reached the
 	 * wheel. Forgetting one whose stop was refused is how this used to
@@ -2336,12 +2335,12 @@ ramp_level(const struct t150_slot *sl, uint64_t now_ms)
 /*
  * Whether a slot's own duration has already run out.
  *
- * The wheel is given a length in its commit and ends the effect itself, so
- * nothing here has to stop one. What this exists for is the re-play in the
- * emitter: a play packet restarts that countdown, and a ramp is slid by the
- * daemon right up to its end, so the last recompute lands at or just after
- * the moment the wheel was going to stop. Re-playing there held the force for
- * another whole duration.
+ * Three things ask. The tick stops an effect whose time is up: one too long
+ * for the length field of a commit is sent as endless, so nothing else ends
+ * that. session_unpark puts back no force that would have ended by now. And
+ * the re-play in the emitter: a play packet restarts the wheel's own countdown, and a ramp is slid by the daemon right up to its end, so the last
+ * recompute lands at or just after the moment the wheel was going to stop.
+ * Re-playing there held the force for another whole duration.
  */
 static int
 slot_expired(const struct t150_slot *sl, uint64_t now_ms)
@@ -2951,12 +2950,14 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 	 * An effect whose own duration has run out is stopped here rather than
 	 * left to the wheel.
 	 *
-	 * The wheel is given a length in its commit and does end the effect by
-	 * itself, so for a long time this was nobody's job. What made it one is
-	 * the re-play in the emitter below: a play packet is understood to
-	 * restart that countdown, so an effect re-played while its level moved
-	 * ends one whole duration after the last re-play rather than after its
-	 * own start. Measured against this file, a one second ramp had its last
+	 * The wheel is given a length in its commit and does end the effect
+	 * by itself, unless it is longer than the 65.535 seconds that fit
+	 * there: it is sent as endless then, and has no other end than this.
+	 * What makes this a job for the others too is the re-play in the
+	 * emitter below: a play packet is understood to restart that
+	 * countdown, so an effect re-played while its level moved ends one
+	 * whole duration after the last re-play rather than after its own
+	 * start. Measured against this file, a one second ramp had its last
 	 * re-play at 980 ms, carrying full scale, which would hold the wheel
 	 * there until 1980.
 	 *

@@ -106,8 +106,8 @@ from_iface(IDirectInputEffect *p)
  * Whether an effect plays, by the clock as well as by what the game said.
  *
  * An effect with a length of its own ends when that runs out, and nothing on
- * the wire says so: the wheel is given the length and stops by itself, the
- * daemon knows, and the protocol has no way to tell the proxy. So the same
+ * the wire says so: the wheel is given the length or the daemon stops it when
+ * its time is up, and the protocol has no way to tell the proxy. So the same
  * arithmetic is done here, from the Start this object made and the duration
  * it holds.
  *

@@ -628,7 +628,10 @@ research entry that says nothing of the kind. See
 .Pp
 Starts, stops, destroys, resets, stop-all, the three settings, the input open
 on hello, the watchdog, the safe state and shutdown are written the moment
-they arrive and are never merged or deferred. A stop also drops whatever was
+they arrive and are never deferred. With
+.Fl w
+one still waiting in the writer's queue gives way to a newer one for the same
+thing. A stop also drops whatever was
 waiting for that slot, so no parameter packet follows an effect that has just
 been stopped.
 .Pp

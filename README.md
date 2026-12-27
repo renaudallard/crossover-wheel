@@ -559,10 +559,10 @@ in-bottle bus driver was considered and rejected.
 | `crossover-wheel.app` | the menu bar item and graphical installer. **Compiled by CI, and no test presses any of it**: what it does to a bottle goes through `install.sh`, which is tested, but running and restarting the daemon, the login items, the boot switch and the self update are its own |
 | `crossover-wheelctl`, `t150boot` | working on hardware, including the rotation range, which visibly shortens and restores the wheel's travel. `crossover-wheelctl` also sets a G923 or a G29 and lights their rev lights, which is not confirmed on either |
 
-The encoders turn a normalized effect into the wheel's packets and are the
-only code that knows both DirectInput units and wheel units. They do no I/O,
-so `make test` checks every byte they produce against vectors derived from
-`docs/PROTOCOL.md`, on any machine.
+The encoders turn a normalized effect into the wheel's packets and are, with
+the mixer of the G923 and the G29, the only code that knows both DirectInput
+units and wheel units. They do no I/O, so `make test` checks every byte they
+produce against vectors derived from `docs/PROTOCOL.md`, on any machine.
 
 The daemon listens, speaks the protocol, keeps the slot table, downgrades the
 effects the wheel cannot render, slides ramps, and runs the watchdog. On macOS
@@ -1040,13 +1040,14 @@ worth carrying that suspicion by default. See
 
 Only effect parameters are treated this way. Starts, stops, resets, the
 settings and every path that makes the wheel safe are written the moment they
-arrive and are never merged, because those are things that happen rather than
-values that hold. A write that fails is reported on the next upload, which is
-the only frame that can carry it: an error answered to a keepalive would make
-the proxy drop its connection for an error that is not one. It is also why the
-proxy will not skip an upload once its last acknowledgement is `ASSUME_MS`
-old: skipping delays that report and nothing else carries it. The proxy sends
-no upload of its own, so the report waits on the game asking for one.
+arrive, because those are things that happen rather than values that hold. With
+`-w` one still waiting to go out gives way to a newer one for the same thing. A
+write that fails is reported on the next upload, which is the only frame that
+can carry it: an error answered to a keepalive would make the proxy drop its
+connection for an error that is not one. It is also why the proxy will not skip
+an upload once its last acknowledgement is `ASSUME_MS` old: skipping delays
+that report and nothing else carries it. The proxy sends no upload of its own,
+so the report waits on the game asking for one.
 
 **The proxy skips an upload that would carry what the daemon already has.**
 Every `Start` uploads first, so a game that starts an effect as often as it

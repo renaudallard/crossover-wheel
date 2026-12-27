@@ -7,9 +7,10 @@
  * -n or anywhere else the one in backend_fake.c, which only logs them.
  *
  * One client at a time. A second connection displaces the first, but only
- * after it has proved the token and only after the first has been put back
- * into a safe state, because the common case for a second connection is a
- * game that crashed and was restarted. Requiring the token first matters:
+ * after it has proved the token, never while the first is driving the wheel
+ * (T150_IN_USE_MS), and only after the first has been put back into a safe
+ * state, because the common case for a second connection is a game that
+ * crashed and was restarted. Requiring the token first matters:
  * anything that can reach loopback can connect, and displacing on the
  * connection alone let any local process kill a game's force feedback at
  * will.

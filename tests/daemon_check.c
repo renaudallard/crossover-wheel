@@ -573,10 +573,8 @@ test_gain_reaches_conditions(void)
 }
 
 /*
- * A client leaving for good closes the wheel's input, where the watchdog
- * only quiets it. The wheel renders nothing while no input is open, so
- * whatever opened one has to close it or the wheel is left in a state no
- * game asked for.
+ * No client that goes closes the wheel's input, however it went. Only the
+ * daemon does, on its own way out.
  */
 static void
 test_session_end_leaves_the_input_open(void)
@@ -595,7 +593,7 @@ test_session_end_leaves_the_input_open(void)
 	    "write 4: 40 03 00 00\n"
 	    "write 4: 40 04 00 00\n");
 
-	/* The watchdog does not: a quiet client may yet come back. */
+	/* Nor does the watchdog: a quiet client may yet come back. */
 	reset_session();
 	hello(0);
 	drain_log();
