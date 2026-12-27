@@ -479,6 +479,7 @@ report_switch(struct hid_be *h, const struct t150_wheel *w,
 	const void **items;
 	uint8_t buf[T150_PKT_MAX];
 	CFIndex k, n, len;
+	IOReturn r;
 	io_service_t svc;
 	unsigned int i;
 	long rel;
@@ -531,8 +532,15 @@ report_switch(struct hid_be *h, const struct t150_wheel *w,
 			    w->boot_report + i * w->boot_report_len,
 			    w->boot_report_len);
 			len += w->boot_report_len;
-			sent = IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput,
-			    w->boot_report_id, buf, len) == kIOReturnSuccess;
+			r = IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput,
+			    w->boot_report_id, buf, len);
+			/*
+			 * A wheel that left the bus during the last of them
+			 * has taken the switch: see t150_usb_left_the_bus.
+			 */
+			sent = r == kIOReturnSuccess ||
+			    (i + 1 == w->boot_report_count &&
+			    r != kIOReturnNotPermitted && means_removed(r));
 		}
 		(void)IOHIDDeviceClose(dev, kIOHIDOptionsTypeNone);
 	}
