@@ -80,6 +80,7 @@ typedef NSInteger NSComparisonResult;
 @property (readonly) const char *fileSystemRepresentation;
 @property (readonly) const char *UTF8String;
 @property (readonly) NSInteger integerValue;
+@property (copy, readonly) NSString *stringByExpandingTildeInPath;
 + (instancetype)stringWithFormat:(NSString *)fmt, ... T150_NS_FORMAT(1, 2);
 + (instancetype)stringWithUTF8String:(const char *)s;
 - (instancetype)initWithData:(NSData *)d encoding:(NSStringEncoding)e;
@@ -233,10 +234,16 @@ typedef struct {
 @property (readonly) NSFileHandle *fileHandleForReading;
 @end
 
+@interface NSProcessInfo : NSObject
+@property (class, strong, readonly) NSProcessInfo *processInfo;
+@property (copy, readonly) NSDictionary *environment;
+@end
+
 @interface NSTask : NSObject
 @property (copy) NSURL *executableURL;
 @property (copy) NSArray *arguments;
 @property (copy) NSURL *currentDirectoryURL;
+@property (copy) NSDictionary *environment;
 @property (strong) id standardOutput;
 @property (strong) id standardError;
 @property (readonly) BOOL isRunning;
@@ -264,6 +271,8 @@ extern NSRunLoopMode const NSRunLoopCommonModes;
 
 @interface NSUserDefaults : NSObject
 + (NSUserDefaults *)standardUserDefaults;
+- (instancetype)initWithSuiteName:(NSString *)n;
+- (NSString *)stringForKey:(NSString *)k;
 - (BOOL)boolForKey:(NSString *)k;
 - (NSInteger)integerForKey:(NSString *)k;
 - (void)setBool:(BOOL)v forKey:(NSString *)k;

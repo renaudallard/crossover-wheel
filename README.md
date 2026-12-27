@@ -410,7 +410,9 @@ make dmg        # the disk image
 both routes do exactly the same thing to your bottle. `./install.sh -n` shows
 what it would do and changes nothing; `-b` names the bottle so it asks
 nothing; `--no-bottle`, `--no-binaries` and `--no-app` each do less;
-`--keep-hidraw` is the checkbox above, unticked.
+`--keep-hidraw` is the checkbox above, unticked. Both look for the bottles where
+CrossOver's own settings say they are, so a bottle folder on another drive
+needs nothing here.
 
 ### Once it is installed
 
@@ -1246,6 +1248,10 @@ cp build/bin/t150-dinput8.dll "$SYS32/dinput8.dll"
     'HKLM\System\CurrentControlSet\Services\WineBus' \
     /v DisableHidraw /t REG_DWORD /d 1 /f
 ```
+
+With the bottles moved to another folder, `SYS32` is under that one, and
+CrossOver's `wine` has to be told of it: put
+`CX_BOTTLE_PATH="<that folder>"` in front of each of the two commands.
 
 From a release, the proxy is inside the application, at
 `crossover-wheel.app/Contents/Resources/t150-dinput8.dll`, in place of

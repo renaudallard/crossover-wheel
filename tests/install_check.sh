@@ -55,6 +55,7 @@ make_wine()
 	cat > "$1" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "${0%/bin/wine}/wine.log"
+printf '%s\n' "$CX_BOTTLE_PATH" >> "${0%/bin/wine}/wine.where"
 EOF
 	chmod 755 "$1"
 }
@@ -159,7 +160,8 @@ run_install()
 	# HOME too, so nothing here can reach the real one: install_app writes
 	# into $HOME/Applications.
 	printf '%s\n' "$reply" | PATH=$work/bin:$PATH HOME=$work/home \
-	    PREFIX=$work/prefix CX_ROOT=$work/cx BOTTLE_ROOT=$work/bottles \
+	    PREFIX=$work/prefix CX_ROOT=$work/cx \
+	    BOTTLE_ROOT=${ROOT-$work/bottles} \
 	    sh "$work/stage/install.sh" -d "$work/src/t150-dinput8.dll" "$@" \
 	    > "$work/out" 2>&1
 }
@@ -565,6 +567,41 @@ test_a_link_in_the_bottle_is_replaced_not_followed()
 	[ -L "$s32/dinput8.dll" ] && fail "the link is still there"
 }
 
+# CrossOver's settings can move the bottles, and the old folder may still be
+# there with a bottle of the same name. Both halves of an install go to the one
+# CrossOver uses.
+test_a_bottles_folder_that_was_moved_is_found()
+{
+	build_tree alpha
+	old="$work/home/Library/Application Support/CrossOver/Bottles"
+	mkdir -p "$old"
+	cp -R "$work/bottles/alpha" "$old/alpha"
+	printf '#!/bin/sh\n[ "$*" = "read %s BottleDir" ] && echo "%s"\n' \
+	    com.codeweavers.CrossOver "$work/bottles" > "$work/bin/defaults"
+	chmod 755 "$work/bin/defaults"
+
+	ROOT=
+	run_install "" --no-binaries --no-app ||
+	    fail "a bottles folder that was moved stopped the install"
+	installed_in alpha || fail "the bottle in the folder in use got nothing"
+	[ -e "$old/alpha/drive_c/windows/system32/dinput8.dll" ] &&
+	    fail "the bottle in the old folder was installed into"
+	[ "$(sort -u "$work/cx/wine.where")" = "$work/bottles" ] ||
+	    fail "wine was not told where the bottle is"
+
+	# One under the home directory, and none at all.
+	printf '#!/bin/sh\necho "~/moved"\n' > "$work/bin/defaults"
+	mv "$old" "$work/home/moved"
+	run_install "" --no-binaries --no-app ||
+	    fail "a bottles folder under ~ was not found"
+	mkdir -p "${old%/*}"
+	mv "$work/home/moved" "$old"
+	printf '#!/bin/sh\nexit 1\n' > "$work/bin/defaults"
+	run_install "" --no-binaries --no-app ||
+	    fail "the default bottles folder was not found"
+	unset ROOT
+}
+
 # And the absence of syswow64 says nothing: it is where a prefix keeps its
 # 32-bit DLLs, and a bottle that needs none has none. Refusing on that blocked
 # the install outright for every bottle built without 32-bit support.
@@ -667,6 +704,7 @@ test_a_third_party_wrapper_is_never_lost
 test_a_backup_put_back_is_installed_over_again
 test_a_32_bit_bottle_is_refused
 test_only_a_64_bit_builtin_is_taken
+test_a_bottles_folder_that_was_moved_is_found
 test_a_copy_that_fails_changes_nothing
 test_a_link_in_the_bottle_is_replaced_not_followed
 test_a_bottle_without_syswow64_is_still_installed_into

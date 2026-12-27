@@ -248,8 +248,20 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	    stringByAppendingPathComponent:name];
 }
 
+/*
+ * Where CrossOver keeps its bottles. Its settings can move them, since version
+ * 24, and BottleDir is the preference CodeWeavers gives for that. install.sh
+ * looks in the same place, and is told all the same.
+ */
 - (NSString *)bottleRoot
 {
+	NSString *moved = [[[NSUserDefaults alloc]
+	    initWithSuiteName:@"com.codeweavers.CrossOver"]
+	    stringForKey:@"BottleDir"];
+
+	if (moved.length > 0)
+		return moved.stringByExpandingTildeInPath;
+
 	return [NSHomeDirectory() stringByAppendingPathComponent:
 	    @"Library/Application Support/CrossOver/Bottles"];
 }
@@ -3016,9 +3028,10 @@ static const struct {
 		    @"No CrossOver bottles found in:\n  %@\n\n"
 		    "If your bottles are there, macOS may be refusing this app "
 		    "access to the folder: look in System Settings, Privacy "
-		    "and Security, Files and Folders. If they are somewhere "
-		    "else, or there are none yet, make one in CrossOver and "
-		    "install the game into it first.\n", [self bottleRoot]]];
+		    "and Security, Files and Folders. If they are on another "
+		    "drive, connect it. If there are none yet, make one in "
+		    "CrossOver and install the game into it first.\n",
+		    [self bottleRoot]]];
 	} else if (self.pendingBottles.count > 0) {
 		[self say:[NSString stringWithFormat:
 		    @"Ready. Press Update to bring %@ up to date.\n\n",
@@ -3046,8 +3059,11 @@ static const struct {
 	NSTask *t = [[NSTask alloc] init];
 	NSPipe *p = [NSPipe pipe];
 	NSMutableArray<NSString *> *args;
+	NSMutableDictionary *env =
+	    [[[NSProcessInfo processInfo] environment] mutableCopy];
 	NSError *err = nil;
 
+	env[@"BOTTLE_ROOT"] = [self bottleRoot];
 	/*
 	 * The bottle and nothing else. The command line tools are not this
 	 * application's business: it carries the daemon it runs, so a person
@@ -3061,6 +3077,7 @@ static const struct {
 	if (keep)
 		[args addObject:@"--keep-hidraw"];
 	t.arguments = args;
+	t.environment = env;
 	t.currentDirectoryURL = [NSURL fileURLWithPath:
 	    [[NSBundle mainBundle] resourcePath]];
 	t.standardOutput = p;

@@ -21,7 +21,6 @@ set -eu
 SELF=${0##*/}
 PREFIX=${PREFIX:-$HOME/.local}
 CX_ROOT=${CX_ROOT:-/Applications/CrossOver.app/Contents/SharedSupport/CrossOver}
-BOTTLE_ROOT=${BOTTLE_ROOT:-$HOME/Library/Application Support/CrossOver/Bottles}
 BOTTLE=""
 DLL=""
 DRYRUN=0
@@ -57,6 +56,19 @@ is how this is tested on a machine that is not a Mac.
 EOF
 	exit 2
 }
+
+# Where CrossOver keeps its bottles. Its settings can move them, since version
+# 24, and BottleDir is the preference CodeWeavers gives for that.
+if [ -z "${BOTTLE_ROOT:-}" ]; then
+	BOTTLE_ROOT=$(defaults read com.codeweavers.CrossOver BottleDir \
+	    2>/dev/null) || BOTTLE_ROOT=
+	case $BOTTLE_ROOT in
+	"~"/*)	BOTTLE_ROOT=$HOME/${BOTTLE_ROOT#*/} ;;
+	"")	BOTTLE_ROOT=$HOME/Library
+		BOTTLE_ROOT="$BOTTLE_ROOT/Application Support/CrossOver/Bottles"
+		;;
+	esac
+fi
 
 say()   { printf '%s\n' "$*"; }
 
@@ -468,6 +480,16 @@ keep_backup()
 	fi
 }
 
+# One value in the bottle's registry. CrossOver's wine looks for the name in the
+# default folder, which is not where the bottle is once the folder was moved,
+# and an old one of the same name may still be there.
+set_reg()
+{
+	run env CX_BOTTLE_PATH="$BOTTLE_ROOT" "$CX_ROOT/bin/wine" \
+	    --bottle "$BOTTLE" --cx-app reg.exe add "$1" /v "$2" /t "$3" \
+	    /d "$4" /f
+}
+
 install_proxy()
 {
 	step "the proxy into a bottle"
@@ -605,9 +627,8 @@ install_proxy()
 
 	step "the registry override"
 	if [ -x "$CX_ROOT/bin/wine" ]; then
-		run "$CX_ROOT/bin/wine" --bottle "$BOTTLE" --cx-app reg.exe add \
-		    'HKCU\Software\Wine\DllOverrides' /v dinput8 /t REG_SZ \
-		    /d native,builtin /f
+		set_reg 'HKCU\Software\Wine\DllOverrides' dinput8 REG_SZ \
+		    native,builtin
 		say "  dinput8 = native,builtin"
 	else
 		warn "no wine at $CX_ROOT/bin/wine, set the override by hand:"
@@ -641,9 +662,8 @@ install_proxy()
 	if [ "$WANT_HIDRAW_OFF" -eq 0 ]; then
 		say "  left as this bottle has it"
 	elif [ -x "$CX_ROOT/bin/wine" ]; then
-		run "$CX_ROOT/bin/wine" --bottle "$BOTTLE" --cx-app reg.exe add \
-		    'HKLM\System\CurrentControlSet\Services\WineBus' \
-		    /v DisableHidraw /t REG_DWORD /d 1 /f
+		set_reg 'HKLM\System\CurrentControlSet\Services\WineBus' \
+		    DisableHidraw REG_DWORD 1
 		say "  DisableHidraw = 1, from the bottle's next start"
 	else
 		warn "no wine at $CX_ROOT/bin/wine, turn hidraw off by hand:"
