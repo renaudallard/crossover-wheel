@@ -748,22 +748,41 @@ dev_SetProperty(IDirectInputDevice8W *self, REFGUID prop, LPCDIPROPHEADER hdr)
 static HRESULT WINAPI
 dev_Acquire(IDirectInputDevice8W *self)
 {
-	return IDirectInputDevice8_Acquire(INNER(self));
+	struct t150_device *d = from_iface(self);
+	HRESULT hr;
+
+	if (SUCCEEDED(hr = IDirectInputDevice8_Acquire(d->inner)))
+		(void)InterlockedExchange(&d->held, 1);
+
+	return hr;
 }
 
 static HRESULT WINAPI
 dev_Unacquire(IDirectInputDevice8W *self)
 {
+	struct t150_device *d = from_iface(self);
+	LONG held = InterlockedExchange(&d->held, 0);
+	HRESULT hr = IDirectInputDevice8_Unacquire(d->inner);
+
 	/*
 	 * DirectInput's contract is that unacquiring stops force feedback.
 	 * The daemon's watchdog would get there eventually, but only after
 	 * half a second of the wheel still pulling.
+	 *
+	 * Only what was acquired, and for more than reading, which is the
+	 * builtin's own rule: the reset reaches every effect of the process,
+	 * and a game that lets go of a second object it had made to look at
+	 * the wheel lost the forces of the first. One that has effects does
+	 * more than read whatever it said. The builtin is asked too, because
+	 * the other flavour of the same device may be what acquired it.
 	 */
-	(void)t150_client_call(T150_OP_RESET, NULL, 0);
-	t150_effect_all_stopped();
-	t150_effect_all_unloaded();
+	if ((held || hr == DI_OK) && (!d->reads_only || d->uses > 1)) {
+		(void)t150_client_call(T150_OP_RESET, NULL, 0);
+		t150_effect_all_stopped();
+		t150_effect_all_unloaded();
+	}
 
-	return IDirectInputDevice8_Unacquire(INNER(self));
+	return hr;
 }
 
 /*
@@ -1134,7 +1153,14 @@ dev_SetEventNotification(IDirectInputDevice8W *self, HANDLE ev)
 static HRESULT WINAPI
 dev_SetCooperativeLevel(IDirectInputDevice8W *self, HWND hwnd, DWORD flags)
 {
-	return IDirectInputDevice8_SetCooperativeLevel(INNER(self), hwnd, flags);
+	struct t150_device *d = from_iface(self);
+	HRESULT hr;
+
+	hr = IDirectInputDevice8_SetCooperativeLevel(d->inner, hwnd, flags);
+	if (SUCCEEDED(hr))
+		d->reads_only = (flags & DISCL_EXCLUSIVE) == 0;
+
+	return hr;
 }
 
 static HRESULT WINAPI
@@ -1611,6 +1637,7 @@ t150_device_wrap(IDirectInputDevice8W *inner, int wide, const GUID *product,
 	d->vtbl = &device_vtbl;
 	d->inner = inner;
 	d->refs = 1;
+	d->uses = 1;
 	d->wide = wide;
 	d->product = *product;
 	d->gain = T150_DI_MAX;

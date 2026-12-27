@@ -243,34 +243,37 @@ refuse(uint8_t op)
 
 /* The device below the proxy, which is Wine's in a bottle. */
 
-static LONG inner_refs;
-static int inner_acquired;
+struct inner {
+	IDirectInputDevice8W	 iface;
+	LONG			 refs;
+	int			 acquired;
+};
 
 static ULONG WINAPI
 inner_AddRef(IDirectInputDevice8W *self)
 {
-	(void)self;
-
-	return (ULONG)++inner_refs;
+	return (ULONG)++((struct inner *)self)->refs;
 }
 
 static ULONG WINAPI
 inner_Release(IDirectInputDevice8W *self)
 {
-	(void)self;
-	if (--inner_refs == 0)
-		inner_acquired = 0;
+	struct inner *in = (struct inner *)self;
 
-	return (ULONG)inner_refs;
+	if (--in->refs == 0)
+		in->acquired = 0;
+
+	return (ULONG)in->refs;
 }
 
 static HRESULT WINAPI
 inner_Acquire(IDirectInputDevice8W *self)
 {
-	(void)self;
-	if (inner_acquired)
+	struct inner *in = (struct inner *)self;
+
+	if (in->acquired)
 		return DI_NOEFFECT;
-	inner_acquired = 1;
+	in->acquired = 1;
 
 	return DI_OK;
 }
@@ -278,10 +281,21 @@ inner_Acquire(IDirectInputDevice8W *self)
 static HRESULT WINAPI
 inner_Unacquire(IDirectInputDevice8W *self)
 {
-	(void)self;
-	if (!inner_acquired)
+	struct inner *in = (struct inner *)self;
+
+	if (!in->acquired)
 		return DI_NOEFFECT;
-	inner_acquired = 0;
+	in->acquired = 0;
+
+	return DI_OK;
+}
+
+static HRESULT WINAPI
+inner_SetCooperativeLevel(IDirectInputDevice8W *self, HWND hwnd, DWORD flags)
+{
+	(void)self;
+	(void)hwnd;
+	(void)flags;
 
 	return DI_OK;
 }
@@ -300,8 +314,7 @@ inner_GetProperty(IDirectInputDevice8W *self, REFGUID prop,
 static HRESULT WINAPI
 inner_GetDeviceState(IDirectInputDevice8W *self, DWORD len, LPVOID data)
 {
-	(void)self;
-	if (!inner_acquired)
+	if (!((struct inner *)self)->acquired)
 		return DIERR_NOTACQUIRED;
 	memset(data, 0, len);
 
@@ -313,30 +326,44 @@ static IDirectInputDevice8WVtbl inner_vtbl = {
 	.Release = inner_Release,
 	.Acquire = inner_Acquire,
 	.Unacquire = inner_Unacquire,
+	.SetCooperativeLevel = inner_SetCooperativeLevel,
 	.GetProperty = inner_GetProperty,
 	.GetDeviceState = inner_GetDeviceState
 };
-static IDirectInputDevice8W inner = { &inner_vtbl };
+static struct inner inner = { { &inner_vtbl }, 0, 0 };
+static struct inner inner_other = { { &inner_vtbl }, 0, 0 };
 
 /* The game. */
 
 static const GUID t150_product = { 0xb677044f, 0, 0, { 0 } };
 
-/* The device a game gets, acquired. */
+/* The device a game gets. */
 static IDirectInputDevice8W *
-wheel(void)
+create(struct inner *in)
 {
 	void *out;
 
-	inner_refs = 1;
-	inner_acquired = 0;
-	if (t150_device_wrap(&inner, 1, &t150_product, &out) != DI_OK) {
+	in->refs = 1;
+	in->acquired = 0;
+	if (t150_device_wrap(&in->iface, 1, &t150_product, &out) != DI_OK) {
 		fail("the stand-in wheel was not wrapped");
 		exit(1);
 	}
-	(void)IDirectInputDevice8_Acquire((IDirectInputDevice8W *)out);
 
 	return out;
+}
+
+/* And the one it drives its forces through, acquired for that. */
+static IDirectInputDevice8W *
+wheel(void)
+{
+	IDirectInputDevice8W *dev = create(&inner);
+
+	(void)IDirectInputDevice8_SetCooperativeLevel(dev, NULL,
+	    DISCL_EXCLUSIVE | DISCL_BACKGROUND);
+	(void)IDirectInputDevice8_Acquire(dev);
+
+	return dev;
 }
 
 /* A constant force on that device, of this strength and length. */
@@ -520,6 +547,49 @@ test_a_pause(void)
 	(void)IDirectInputEffect_Release(b);
 	(void)IDirectInputDevice8_Release(dev);
 	heard("both are released", "destroy 0, destroy 1");
+}
+
+/*
+ * Unacquiring the wheel stops its forces, and unacquiring another object for
+ * the same wheel, one that never was acquired or only reads, does not.
+ */
+static void
+test_unacquire(void)
+{
+	IDirectInputDevice8W *dev = wheel(), *other;
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	other = create(&inner_other);
+	(void)IDirectInputDevice8_Unacquire(other);
+	(void)IDirectInputDevice8_SetCooperativeLevel(other, NULL,
+	    DISCL_NONEXCLUSIVE | DISCL_BACKGROUND);
+	(void)IDirectInputDevice8_Acquire(other);
+	(void)IDirectInputDevice8_Unacquire(other);
+	(void)IDirectInputDevice8_Release(other);
+	heard("another object of the wheel leaves its force alone",
+	    "upload 0, start 0 x1");
+	if (!playing(e))
+		fail("a force ended with another object of the wheel");
+
+	(void)IDirectInputDevice8_Unacquire(dev);
+	heard("unacquiring the wheel stops it", "reset");
+	if (playing(e))
+		fail("a force plays on an unacquired wheel");
+	(void)IDirectInputDevice8_Unacquire(dev);
+	heard("and that is said once", "");
+
+	/* It said it only reads, and has a force all the same. */
+	(void)IDirectInputDevice8_SetCooperativeLevel(dev, NULL,
+	    DISCL_NONEXCLUSIVE | DISCL_BACKGROUND);
+	(void)IDirectInputDevice8_Acquire(dev);
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	(void)IDirectInputDevice8_Unacquire(dev);
+	heard("a force is stopped whatever the wheel was acquired for",
+	    "upload 0, start 0 x1, reset");
+	(void)IDirectInputEffect_Release(e);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("and it is released", "destroy 0");
 }
 
 /*
@@ -716,6 +786,7 @@ main(void)
 	test_a_force();
 	test_repeats();
 	test_a_pause();
+	test_unacquire();
 	test_the_actuators();
 	test_a_new_daemon();
 	test_solo();

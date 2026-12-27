@@ -122,6 +122,14 @@ struct t150_device {
 	IDirectInputDevice8W	*inner;
 	LONG			 refs;
 	int			 wide;		/* the game asked for the A or W interface */
+	/*
+	 * Whether the game holds this object acquired, and whether it said the
+	 * object only reads. A game may have several for one wheel and only
+	 * the one that drives the forces ends them by letting go.
+	 */
+	LONG			 held;
+	int			 reads_only;
+	LONG			 uses;		/* itself and its effects */
 	DWORD			 gain;		/* last DIPROP_FFGAIN seen */
 	DWORD			 autocenter;	/* last DIPROP_AUTOCENTER seen */
 	/*
