@@ -2088,8 +2088,13 @@ static const struct {
 		    encoding:NSUTF8StringEncoding];
 		for (NSString *line in [s componentsSeparatedByString:@"\n"])
 			[self noteDaemonLine:line];
-		/* And kept, for Copy the log: say holds on to the end of it. */
-		[self say:s];
+		/*
+		 * And its end kept, for Copy the log. No more than that: say
+		 * drops the oldest, which is what this application has shown
+		 * since it started.
+		 */
+		if (end - at < LOG_KEEP / 2)
+			[self say:s];
 		if (lseek(fd, at, SEEK_SET) == -1)
 			break;
 	}
