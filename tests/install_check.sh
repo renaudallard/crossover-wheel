@@ -224,6 +224,45 @@ test_naming_a_bottle_works_for_every_name()
 	done
 }
 
+# A name with an accent has two spellings. A Mac finds the folder by both, and
+# the application only ever passes one. Elsewhere they are two names, and the
+# one that is not there is left out.
+test_an_accented_bottle_is_found_by_both_spellings()
+{
+	short=$(printf '\303\211t\303\251')
+	long=$(printf 'E\314\201te\314\201')
+
+	for made in "$short" "$long"; do
+		for want in "$short" "$long"; do
+			build_tree alpha "$made"
+			[ -d "$work/bottles/$want" ] || continue
+			disk=$(ls "$work/bottles" | grep -v '^alpha$')
+			if ! run_install "" -b "$want" --no-binaries \
+			    --no-app; then
+				fail "an accented bottle was not found"
+				sed 's/^/    /' "$work/out" >&2
+			elif ! installed_in "$made" || installed_in alpha; then
+				fail "an accented bottle got nothing"
+			elif ! grep -qF -- "--bottle $disk " "$work/cx/wine.log"
+			then
+				fail "wine was not given the name on the disk"
+			fi
+		done
+	done
+}
+
+# CrossOver can keep a link called default beside the bottles, to one of them.
+test_a_link_to_a_bottle_does_not_take_its_name()
+{
+	build_tree steam
+	ln -s steam "$work/bottles/default"
+
+	run_install "" -b steam --no-binaries --no-app ||
+	    fail "a bottle with a link to it was not found"
+	grep -qF -- "--bottle steam " "$work/cx/wine.log" ||
+	    fail "wine was given the link instead of the bottle asked for"
+}
+
 test_one_bottle_needs_no_question()
 {
 	build_tree solo
@@ -864,6 +903,8 @@ test_dry_run_changes_nothing()
 test_every_bottle_in_the_list_can_be_chosen
 test_the_choice_installs_into_that_bottle_only
 test_naming_a_bottle_works_for_every_name
+test_an_accented_bottle_is_found_by_both_spellings
+test_a_link_to_a_bottle_does_not_take_its_name
 test_one_bottle_needs_no_question
 test_bad_answers_are_refused
 test_the_builtin_is_what_lands_beside_the_proxy

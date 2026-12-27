@@ -291,6 +291,15 @@ choose_bottle()
 		for b in "$@"; do
 			[ "$b" = "$BOTTLE" ] && return
 		done
+		# Or the same folder: a name with an accent has two spellings,
+		# a Mac finds the folder by both, and the application only ever
+		# passes one.
+		for b in "$@"; do
+			[ "$BOTTLE_ROOT/$b" -ef "$BOTTLE_ROOT/$BOTTLE" ] ||
+			    continue
+			BOTTLE=$b
+			return
+		done
 		die "no bottle named '$BOTTLE' under $BOTTLE_ROOT"
 	fi
 
