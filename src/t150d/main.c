@@ -1000,6 +1000,22 @@ main(int argc, char *argv[])
 	}
 
 	/*
+	 * Every signal that would otherwise kill the process outright, so the
+	 * loop can exit through the safe state at the bottom. Dying without
+	 * it leaves the wheel holding whatever force it was last given, with
+	 * its input still open so it does not even fall back to its own
+	 * autocenter. SIGHUP matters most: the documented way to run this is
+	 * in a terminal, and closing that terminal sends one. Here too rather
+	 * than once the wheel is taken, which is when its input is open and
+	 * half of what it needs has been said.
+	 */
+	(void)signal(SIGPIPE, SIG_IGN);
+	(void)signal(SIGINT, on_signal);
+	(void)signal(SIGTERM, on_signal);
+	(void)signal(SIGHUP, on_signal);
+	(void)signal(SIGQUIT, on_signal);
+
+	/*
 	 * The command line is what a settings file builds on, at the start
 	 * and at every reload, so a line taken out of the file goes back to
 	 * the command line's value rather than to the last file's.
@@ -1070,20 +1086,6 @@ main(int argc, char *argv[])
 
 	t150_session_init(&sess, &be, token);
 	configure(&sess, &o);
-
-	/*
-	 * Every signal that would otherwise kill the process outright, so the
-	 * loop can exit through the safe state at the bottom. Dying without
-	 * it leaves the wheel holding whatever force it was last given, with
-	 * its input still open so it does not even fall back to its own
-	 * autocenter. SIGHUP matters most: the documented way to run this is
-	 * in a terminal, and closing that terminal sends one.
-	 */
-	(void)signal(SIGPIPE, SIG_IGN);
-	(void)signal(SIGINT, on_signal);
-	(void)signal(SIGTERM, on_signal);
-	(void)signal(SIGHUP, on_signal);
-	(void)signal(SIGQUIT, on_signal);
 
 	printf(T150_DAEMON_NAME ": listening on 127.0.0.1:%u, endpoint %s\n",
 	    port, endpoint);
