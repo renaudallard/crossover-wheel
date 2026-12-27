@@ -998,14 +998,27 @@ open_owed_input(struct hid_be *h)
 {
 	struct t150_wire seq[T150_SEQ_MAX];
 	size_t i, nseq;
+	IOReturn r;
 
 	if (!h->input_owed)
 		return;
 
 	nseq = h->wheel->input(seq, T150_SEQ_MAX, 1);
-	for (i = 0; i < nseq; i++)
-		if (raw_write(h, seq[i].buf, seq[i].len) != kIOReturnSuccess)
-			return;
+	for (i = 0; i < nseq; i++) {
+		r = raw_write(h, seq[i].buf, seq[i].len);
+		if (r == kIOReturnSuccess)
+			continue;
+		/*
+		 * A wheel that went away and came back between two looks is
+		 * found on the bus, and this is what tells.
+		 */
+		if (means_removed(r)) {
+			drop_device(h);
+			if (h->verbose)
+				daemon_log("the wheel left the bus\n");
+		}
+		return;
+	}
 	h->input_owed = 0;
 	if (h->verbose)
 		daemon_log("the wheel's input is open now\n");
