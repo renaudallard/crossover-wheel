@@ -805,6 +805,8 @@ test_whose_wheel_was_taken(void)
 		taken(dev, 1);
 		inner_other.acquired = 0;
 		(void)IDirectInputDevice8_Poll(other);
+		inner_other.acquired = 1;
+		(void)IDirectInputDevice8_Poll(other);
 		if (!release)
 			(void)IDirectInputDevice8_Unacquire(other);
 		(void)IDirectInputDevice8_Release(other);
@@ -889,6 +891,7 @@ test_the_actuators(void)
 	IDirectInputEffect *a = constant(dev, 5000, INFINITE);
 	IDirectInputEffect *b = constant(dev, 6000, INFINITE);
 	IDirectInputEffect *c = constant(dev, 7000, 50000);
+	IDirectInputDevice8W *other;
 
 	(void)IDirectInputEffect_Start(a, 1, 0);
 	heard("three forces, one started",
@@ -930,6 +933,11 @@ test_the_actuators(void)
 	(void)IDirectInputEffect_Start(b, 3, 0);
 	heard("a wheel the game had all along keeps them off",
 	    "stop all, upload 1");
+	other = create(&inner_other);
+	(void)IDirectInputDevice8_Acquire(other);
+	(void)IDirectInputEffect_Start(b, 3, 0);
+	(void)IDirectInputDevice8_Release(other);
+	heard("and so does another object given it to look at", "");
 	taken(dev, 0);
 	(void)IDirectInputDevice8_Acquire(dev);
 	heard("a wheel taken back starts nothing by itself", "stop all");
@@ -1223,6 +1231,16 @@ test_a_refused_start(void)
 	(void)set_level(e, 6000, 0);
 	heard("a refused start goes with the next upload",
 	    "upload 0, start 0 x1, upload 0, start 0 x1");
+
+	/* The game was told, so a pause does not make it one to put back. */
+	(void)IDirectInputEffect_Stop(e);
+	refuse(T150_OP_EFFECT_START);
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	refuse(0);
+	command(dev, DISFFC_PAUSE);
+	command(dev, DISFFC_CONTINUE);
+	heard("a continue leaves a start that was refused alone",
+	    "stop 0, start 0 x1, stop all");
 
 	/* Given up in the end, it may be on once the wheel is back. */
 	(void)IDirectInputEffect_Stop(e);
