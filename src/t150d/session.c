@@ -1693,22 +1693,6 @@ do_start(struct t150_session *s, const uint8_t *payload, size_t len,
 	}
 
 	/*
-	 * Not on a wheel with a host mixer, where the start below is itself a
-	 * pass with the parameters as they stand. A flush first would be a
-	 * pass at the old start time, which for a periodic restarted mid
-	 * cycle puts the old phase on the wheel for the moment before the
-	 * new one.
-	 */
-	if (!host_mixer(s) && flush_slot(s, sl) < 0) {
-		/* Reported here, so the next upload does not repeat it. */
-		s->io_err = 0;
-		start_refused(s, payload[0], "the write failed");
-		reply_err(rep, T150_ERR_DEVICE_IO);
-		return;
-	}
-	sl->dirty = 0;
-
-	/*
 	 * The intent is recorded before the write, not after it, which is the
 	 * same rule hid_darwin.c applies to the wheel's input state and for
 	 * the same reason. A start refused because the wheel is off the bus
@@ -1719,6 +1703,10 @@ do_start(struct t150_session *s, const uint8_t *payload, size_t len,
 	 * feedback was gone for the rest of the session. Test 35's proxy log
 	 * is that failure: two refused starts, then a game that carried on
 	 * happily and was never told anything was wrong.
+	 *
+	 * And before the flush, which is a write that can be refused too: a
+	 * start turned away there left no intent, and the wheel coming back
+	 * had nothing to replay.
 	 */
 	sl->playing = 1;
 	/*
@@ -1733,6 +1721,24 @@ do_start(struct t150_session *s, const uint8_t *payload, size_t len,
 	sl->stop_owed = 0;
 	sl->iterations = payload[1];
 	sl->started_ms = now_ms;
+
+	/*
+	 * Not on a wheel with a host mixer, where the start below is itself a
+	 * pass with the parameters as they stand. A flush first would be a
+	 * pass at the old start time, which for a periodic restarted mid
+	 * cycle puts the old phase on the wheel for the moment before the
+	 * new one.
+	 */
+	if (!host_mixer(s) && flush_slot(s, sl) < 0) {
+		/* What did not go is still owed, and a pass sends it. */
+		sl->dirty = 1;
+		/* Reported here, so the next upload does not repeat it. */
+		s->io_err = 0;
+		start_refused(s, payload[0], "the write failed");
+		reply_err(rep, T150_ERR_DEVICE_IO);
+		return;
+	}
+	sl->dirty = 0;
 
 	if (control(s, payload[0], 1, payload[1]) != 0) {
 		start_refused(s, payload[0], "the write failed");

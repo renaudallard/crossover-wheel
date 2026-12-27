@@ -1712,6 +1712,37 @@ test_a_ramp_waits_for_its_delay_and_repeats(void)
 }
 
 /*
+ * A start refused before its play packet, while the parameters it needs are
+ * written, is replayed like one refused at the play itself. With the wheel
+ * off the bus that is where it stops, and the game does not ask again.
+ */
+static void
+test_a_start_refused_in_its_upload_is_replayed(void)
+{
+	const uint8_t start[2] = { 0, 1 };
+	struct t150_effect ef;
+
+	reset_session();
+	hello(0);
+	constant(&ef, 0, 10000);
+	upload_at(&ef, 0);
+	write_fails = 1;
+	frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_ERROR,
+	    T150_ERR_DEVICE_IO);
+	write_fails = 0;
+	drain_log();
+
+	be.epoch++;
+	(void)tick(100);
+	expect_log("a start refused in its upload is replayed",
+	    "write 2: 43 80\n"
+	    "write 9: 02 1c 00 00 00 00 00 00 00\n"
+	    "write 4: 03 0e 00 40\n"
+	    "write 15: 01 00 00 40 ff ff 00 00 00 0e 00 1c 00 00 00\n"
+	    "write 4: 41 00 41 01\n");
+}
+
+/*
  * An effect longer than the commit's sixteen bits of milliseconds plays for
  * as long as the game asked, and no longer. The wheel is told it is endless,
  * and the tick ends it.
@@ -6359,6 +6390,7 @@ main(void)
 	test_an_upload_after_the_end_does_not_rewind_a_ramp();
 	test_a_finished_ramp_stops_pinning_the_timeout();
 	test_a_ramp_waits_for_its_delay_and_repeats();
+	test_a_start_refused_in_its_upload_is_replayed();
 	test_a_long_effect_plays_for_all_of_it();
 	test_the_end_of_an_effect_counts_delay_and_iterations();
 	test_an_inherited_stop_is_released_across_a_re_acquire();
