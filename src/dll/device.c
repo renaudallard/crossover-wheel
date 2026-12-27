@@ -1326,7 +1326,7 @@ dev_GetEffectInfo(IDirectInputDevice8W *self, LPDIEFFECTINFOW info, REFGUID guid
  * sent as a stop-everything.
  */
 DWORD
-t150_ff_state(int online, int downloaded, int playing, int paused)
+t150_ff_state(int online, int downloaded, int playing, int paused, int off)
 {
 	DWORD st;
 
@@ -1335,10 +1335,11 @@ t150_ff_state(int online, int downloaded, int playing, int paused)
 		    DIGFFS_STOPPED;
 
 	st = DIGFFS_POWERON;
+	st |= paused || off ? DIGFFS_ACTUATORSOFF : DIGFFS_ACTUATORSON;
 	if (paused)
-		st |= DIGFFS_ACTUATORSOFF | DIGFFS_PAUSED;
-	else
-		st |= DIGFFS_ACTUATORSON | (playing ? 0 : DIGFFS_STOPPED);
+		st |= DIGFFS_PAUSED;
+	else if (!playing)
+		st |= DIGFFS_STOPPED;
 	if (!downloaded)
 		st |= DIGFFS_EMPTY;
 
@@ -1348,7 +1349,7 @@ t150_ff_state(int online, int downloaded, int playing, int paused)
 static HRESULT WINAPI
 dev_GetForceFeedbackState(IDirectInputDevice8W *self, LPDWORD out)
 {
-	int up, downloaded, playing, paused;
+	int up, downloaded, playing, paused, off;
 
 	(void)self;
 
@@ -1356,8 +1357,8 @@ dev_GetForceFeedbackState(IDirectInputDevice8W *self, LPDWORD out)
 		return E_POINTER;
 
 	(void)t150_client_state(&up);
-	t150_effect_survey(&downloaded, &playing, &paused);
-	*out = t150_ff_state(up, downloaded, playing, paused);
+	t150_effect_survey(&downloaded, &playing, &paused, &off);
+	*out = t150_ff_state(up, downloaded, playing, paused, off);
 
 	return DI_OK;
 }
@@ -1403,8 +1404,17 @@ dev_SendForceFeedbackCommand(IDirectInputDevice8W *self, DWORD flags)
 	 * Stop everything instead, which is the closest honest thing the
 	 * protocol can do and errs towards a still wheel. The effects stay
 	 * downloaded, so a continue only has to start them again.
+	 *
+	 * With the actuators off they go on playing as far as the game can
+	 * tell, and whatever it starts meanwhile waits for them to be on: see
+	 * t150_effect_actuators.
 	 */
-	if (flags & (DISFFC_PAUSE | DISFFC_SETACTUATORSOFF)) {
+	if (flags & DISFFC_SETACTUATORSOFF) {
+		t150_effect_actuators(0);
+		if (!(flags & DISFFC_PAUSE))
+			(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
+	}
+	if (flags & DISFFC_PAUSE) {
 		(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
 		/*
 		 * Remembering which were running, because a stop-everything
@@ -1426,10 +1436,12 @@ dev_SendForceFeedbackCommand(IDirectInputDevice8W *self, DWORD flags)
 	}
 
 	/*
-	 * And the other half of the pause. The slots are still there, so this
-	 * is a start each and nothing more.
+	 * And the other half of each. The slots are still there, so this is a
+	 * start each and nothing more.
 	 */
-	if (flags & (DISFFC_CONTINUE | DISFFC_SETACTUATORSON))
+	if (flags & DISFFC_SETACTUATORSON)
+		t150_effect_actuators(1);
+	if (flags & DISFFC_CONTINUE)
 		t150_effect_all_continued();
 
 	return DI_OK;

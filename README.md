@@ -926,6 +926,13 @@ racing it, and a debt nothing has been able to pay for two seconds is dropped
 too. A force arriving late is one thing; a force arriving in a different corner
 is another.
 
+**With the actuators off, a start waits for them.** A game that turns them off
+(`DISFFC_SETACTUATORSOFF`) wants a still wheel, and its effects run on without
+being felt. The proxy stopped what was playing and then let the next start move
+the wheel. What still plays when the game turns them on again is started then.
+A start during a pause does play, and the device then no longer says it is
+paused, so a game that never sends the continue keeps its forces.
+
 **A client taking the wheel sets its device gain to full.** The wheel keeps a
 gain of its own, nothing here ever set it, and so every force was scaled by
 whatever the wheel powered up with or whatever the last process left behind.

@@ -185,6 +185,9 @@ void	t150_effect_all_stopped(void);
 void	t150_effect_all_paused(void);
 void	t150_effect_all_continued(void);
 
+/* The game turned the actuators on or off, which holds back every start. */
+void	t150_effect_actuators(int on);
+
 /*
  * Mark every effect this process holds as no longer downloaded, which a
  * device level reset makes true and only the device knows. See upload().
@@ -196,7 +199,8 @@ void	t150_effect_all_unloaded(void);
  * One walk, because a status that says nothing is downloaded and something is
  * playing describes no state this proxy can be in.
  */
-void	t150_effect_survey(int *downloaded, int *playing, int *paused);
+void	t150_effect_survey(int *downloaded, int *playing, int *paused,
+	    int *off);
 
 /*
  * And that survey as a DIGFFS_ word. Exposed rather than kept static for the
@@ -204,7 +208,8 @@ void	t150_effect_survey(int *downloaded, int *playing, int *paused);
  * without a wheel, and it was a constant for a long time without anyone
  * noticing.
  */
-DWORD	t150_ff_state(int online, int downloaded, int playing, int paused);
+DWORD	t150_ff_state(int online, int downloaded, int playing, int paused,
+	    int off);
 
 /* Say again the device properties this connection has not taken. */
 void	t150_device_replay_props(struct t150_device *dev, unsigned int gen);

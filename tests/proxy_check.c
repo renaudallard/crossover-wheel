@@ -399,6 +399,17 @@ command(IDirectInputDevice8W *dev, DWORD what)
 		fail("a force feedback command was refused");
 }
 
+static DWORD
+state(IDirectInputDevice8W *dev)
+{
+	DWORD st = 0;
+
+	if (IDirectInputDevice8_GetForceFeedbackState(dev, &st) != DI_OK)
+		fail("a device would not say its state");
+
+	return st;
+}
+
 static int
 playing(IDirectInputEffect *e)
 {
@@ -488,14 +499,76 @@ test_a_pause(void)
 	(void)IDirectInputEffect_Start(b, 1, 0);
 	heard("two forces, one started", "upload 0, upload 1, start 1 x1");
 	command(dev, DISFFC_PAUSE);
-	command(dev, DISFFC_SETACTUATORSOFF);
+	command(dev, DISFFC_PAUSE);
 	heard("a pause, said twice", "stop all, stop all");
+	if (!(state(dev) & DIGFFS_PAUSED))
+		fail("a paused device does not say so");
 	command(dev, DISFFC_CONTINUE);
 	heard("a continue starts what was playing", "start 1 x1");
+
+	command(dev, DISFFC_PAUSE);
+	(void)IDirectInputEffect_Start(a, 1, 0);
+	heard("a start during a pause plays", "stop all, start 0 x1");
+	if (state(dev) & (DIGFFS_PAUSED | DIGFFS_STOPPED))
+		fail("a device that plays after a pause says it is paused");
+	command(dev, DISFFC_CONTINUE);
+	heard("and the continue still brings back the other", "start 1 x1");
 	(void)IDirectInputEffect_Release(a);
 	(void)IDirectInputEffect_Release(b);
 	(void)IDirectInputDevice8_Release(dev);
 	heard("both are released", "destroy 0, destroy 1");
+}
+
+/*
+ * With the actuators off nothing moves the wheel, whatever is started, and
+ * once they are on what is playing by then does.
+ */
+static void
+test_the_actuators(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *a = constant(dev, 5000, INFINITE);
+	IDirectInputEffect *b = constant(dev, 6000, INFINITE);
+	IDirectInputEffect *c = constant(dev, 7000, 50000);
+
+	(void)IDirectInputEffect_Start(a, 1, 0);
+	heard("three forces, one started",
+	    "upload 0, upload 1, upload 2, start 0 x1");
+	command(dev, DISFFC_SETACTUATORSOFF);
+	if (IDirectInputEffect_Start(b, 3, 0) != DI_OK ||
+	    IDirectInputEffect_Start(c, 1, 0) != DI_OK ||
+	    set_level(a, 5500, DIEP_START) != DI_OK)
+		fail("a start with the actuators off was refused");
+	heard("nothing is started with the actuators off",
+	    "stop all, upload 0");
+	if (!playing(b) || (state(dev) &
+	    (DIGFFS_ACTUATORSOFF | DIGFFS_ACTUATORSON | DIGFFS_STOPPED |
+	    DIGFFS_PAUSED)) != DIGFFS_ACTUATORSOFF)
+		fail("a force does not run on with the actuators off");
+	(void)IDirectInputEffect_Stop(a);
+	command(dev, DISFFC_STOPALL);
+	(void)IDirectInputEffect_Start(a, 1, 0);
+	(void)IDirectInputEffect_Start(b, 3, 0);
+	(void)IDirectInputEffect_Start(c, 1, 0);
+	(void)IDirectInputEffect_Stop(a);
+	Sleep(150);
+	heard("nor after everything was stopped", "stop 0, stop all, stop 0");
+	command(dev, DISFFC_SETACTUATORSON);
+	heard("what plays by then starts once they are on", "start 1 x3");
+	if (!(state(dev) & DIGFFS_ACTUATORSON))
+		fail("the actuators are on and the device says not");
+
+	/* A reset puts them on, and leaves nothing to start. */
+	command(dev, DISFFC_SETACTUATORSOFF);
+	command(dev, DISFFC_RESET);
+	(void)IDirectInputEffect_Start(a, 1, 0);
+	heard("a reset puts the actuators on",
+	    "stop all, reset, upload 0, start 0 x1");
+	(void)IDirectInputEffect_Release(a);
+	(void)IDirectInputEffect_Release(b);
+	(void)IDirectInputEffect_Release(c);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("all are released", "destroy 0, destroy 1, destroy 2");
 }
 
 /*
@@ -507,12 +580,10 @@ test_a_force_that_ended(void)
 {
 	IDirectInputDevice8W *dev = wheel();
 	IDirectInputEffect *e = constant(dev, 9000, 50000);
-	DWORD st = 0;
 
 	(void)IDirectInputEffect_Start(e, 1, 0);
 	Sleep(150);
-	(void)IDirectInputDevice8_GetForceFeedbackState(dev, &st);
-	if (!(st & DIGFFS_STOPPED))
+	if (!(state(dev) & DIGFFS_STOPPED))
 		fail("a device whose only force has ended is not stopped");
 	command(dev, DISFFC_PAUSE);
 	command(dev, DISFFC_CONTINUE);
@@ -581,6 +652,7 @@ main(void)
 	test_a_force();
 	test_repeats();
 	test_a_pause();
+	test_the_actuators();
 	test_a_force_that_ended();
 	test_a_refused_start();
 

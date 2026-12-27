@@ -151,7 +151,7 @@ static struct effect_obj *live[T150_SLOT_MAX];
 static CRITICAL_SECTION registry;
 
 /*
- * Whether a pause or an actuators-off is standing over the whole process.
+ * Whether a pause is standing over the whole process.
  *
  * Not readable off the effects, which is why it is here. t150_effect_all_paused
  * records what was playing so a continue can restore it, and a pause sent while
@@ -163,8 +163,22 @@ static CRITICAL_SECTION registry;
  * keeps one table per connection and the proxy opens one connection per
  * process, so the stop-everything a pause sends reaches every slot whichever
  * wrapped device asked for it.
+ *
+ * A start takes the device out of a pause, which DirectInput's own drivers
+ * are allowed as well, so a game that never sends the continue still has its
+ * forces.
  */
 static volatile LONG ff_paused;
+
+/*
+ * Whether the game has turned the actuators off, which is not a pause: effects
+ * are started and run out as they always are, and the wheel is to feel none of
+ * it until the actuators are on again. So this changes nothing about an effect
+ * object, and send_start is where it holds a force back. Written under the
+ * registry lock, so a start on another thread is either held back and found by
+ * the walk that turns them on, or goes out itself.
+ */
+static LONG ff_off;
 
 /* From DllMain, and with no teardown: see t150_client_init_lock. */
 void	t150_effect_init_lock(void);
@@ -398,12 +412,24 @@ static int
 send_start(struct effect_obj *e)
 {
 	uint8_t start[2];
+	int off;
 
 	if (e->iterations == 0)
 		e->iterations = 1;
 	start[0] = (uint8_t)e->slot;
 	start[1] = e->iterations;
 
+	EnterCriticalSection(&registry);
+	off = ff_off;
+	if (off) {
+		e->started_ms = GetTickCount64();
+		e->playing = 1;
+	}
+	LeaveCriticalSection(&registry);
+	if (off)
+		return 0;
+
+	(void)InterlockedExchange(&ff_paused, 0);
 	if (t150_client_call(T150_OP_EFFECT_START, start, 2) != 0) {
 		e->playing = 0;
 		e->sent_valid = 0;
@@ -463,6 +489,35 @@ t150_effect_all_continued(void)
 			owe_start(e, quiet);
 
 		IDirectInputEffect_Release(&e->iface);
+	}
+}
+
+/*
+ * The actuators off, or on again: what plays by then is started. Off comes
+ * before the stop-everything the device sends for it, or a start in between
+ * would be heard after all.
+ */
+void
+t150_effect_actuators(int on)
+{
+	struct effect_obj *seen[T150_SLOT_MAX];
+	size_t n, i;
+	LONG quiet;
+	int were_off;
+
+	EnterCriticalSection(&registry);
+	were_off = ff_off;
+	ff_off = !on;
+	LeaveCriticalSection(&registry);
+	if (!on || !were_off)
+		return;
+
+	n = registry_snapshot(seen, NULL);
+	for (i = 0; i < n; i++) {
+		quiet = seen[i]->quiet_gen;
+		if (still_playing(seen[i]) && send_start(seen[i]) != 0)
+			owe_start(seen[i], quiet);
+		IDirectInputEffect_Release(&seen[i]->iface);
 	}
 }
 
@@ -529,6 +584,11 @@ void
 t150_effect_all_unloaded(void)
 {
 	(void)InterlockedIncrement(&unload_gen);
+
+	/* It puts the actuators back on as well, and has nothing to start. */
+	EnterCriticalSection(&registry);
+	ff_off = 0;
+	LeaveCriticalSection(&registry);
 }
 
 /*
@@ -551,7 +611,7 @@ t150_effect_all_unloaded(void)
  * be so.
  */
 void
-t150_effect_survey(int *downloaded, int *playing, int *paused)
+t150_effect_survey(int *downloaded, int *playing, int *paused, int *off)
 {
 	size_t i;
 
@@ -560,6 +620,7 @@ t150_effect_survey(int *downloaded, int *playing, int *paused)
 	*paused = InterlockedCompareExchange(&ff_paused, 0, 0) != 0;
 
 	EnterCriticalSection(&registry);
+	*off = ff_off != 0;
 	for (i = 0; i < T150_SLOT_MAX; i++) {
 		struct effect_obj *e = live[i];
 
