@@ -950,8 +950,12 @@ names the settings file above with
 .Fl c
 on its command line, has
 .Li KeepAlive
-so a daemon that dies is replaced, and sends both output streams to the log
-below. One written before the rename, as
+so a daemon that dies is replaced,
+.Li ProcessType
+.Li Interactive
+so launchd does not run it at a low priority, and sends both output streams to
+the log below.
+One written before the rename, as
 .Pa it.allard.t150d.plist ,
 is moved to this name the first time the application runs from where it is
 installed; the daemon it already started runs on until the session ends.

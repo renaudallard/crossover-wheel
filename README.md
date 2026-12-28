@@ -134,9 +134,14 @@ the rotation, which is the whole of what somebody who logs in and finds
 nothing there means by "start at login does not work". They are two launchd
 jobs, because they run two different programs: the daemon's carries
 `KeepAlive` so a death is repaired, and this application's carries none,
-because an application you quit has to stay quit. The daemon starts the
-moment you tick the row; the menu bar item is already running, so it starts
-itself from the next login rather than opening a second copy beside this one.
+because an application you quit has to stay quit. The daemon's also says
+`ProcessType` `Interactive`, without which macOS runs it at a low priority and
+a force can wait behind the game's own work on a busy machine. An item written
+before it said so is brought up to date when the application runs, which counts
+from the next login, or at once if you switch the row off and on. The daemon
+starts the moment you tick the row; the menu bar item is already running, so it
+starts itself from the next login rather than opening a second copy beside this
+one.
 macOS remembers a job that was switched off, and ticking the row tells it that
 both are wanted again. If one is still off in System Settings, under Login
 Items, switch it on there.

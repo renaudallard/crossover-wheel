@@ -61,6 +61,9 @@
  */
 #define OLD_AGENT_LABEL	@"it.allard.t150d"
 
+/* What the daemon's login item says of its work to launchd: see writeAgent. */
+#define AGENT_PROCESS_TYPE	@"Interactive"
+
 /*
  * The application's own login item, beside the daemon's.
  *
@@ -2329,6 +2332,11 @@ static const struct {
 	stale = ![[have objectForKey:@"ProgramArguments"]
 	    isEqualToArray:[self loginArguments]];
 
+	/* And one from before the daemon was given its process type. */
+	if (![[have objectForKey:@"ProcessType"]
+	    isEqual:AGENT_PROCESS_TYPE])
+		stale = YES;
+
 	/*
 	 * And an item written before this application had one of its own. The
 	 * daemon's arguments do not change in every release, so asking about
@@ -2597,6 +2605,13 @@ static const struct {
 		 */
 		plist[@"StandardOutPath"] = [self agentLogPath];
 		plist[@"StandardErrorPath"] = [self agentLogPath];
+		/*
+		 * Or launchd holds it back like work nobody waits for: at
+		 * priority 20, where one started from the menu runs at 31, and
+		 * a thread of it that asks for more stays there. A force then
+		 * waits behind the game's own threads on a busy machine.
+		 */
+		plist[@"ProcessType"] = AGENT_PROCESS_TYPE;
 	}
 
 	[[NSFileManager defaultManager] createDirectoryAtPath:
