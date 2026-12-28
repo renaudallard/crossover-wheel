@@ -36,6 +36,12 @@ static int online;
  * under a running game.
  */
 static unsigned int generation;
+/*
+ * Both of those in one word, the generation above a bit that says online, for
+ * a reader that does not wait: the lock is held for as long as the daemon
+ * takes to answer. Written with it held.
+ */
+static volatile LONG link_word;
 /* Not before this tick, so a failing reconnect cannot become a spin. */
 static ULONGLONG next_connect_ms;
 #define RECONNECT_MS	1000
@@ -332,6 +338,12 @@ call_locked(uint8_t op, const void *payload, size_t len)
 }
 
 static void
+note_link(void)
+{
+	link_word = (LONG)(generation << 1 | (online ? 1u : 0u));
+}
+
+static void
 drop_locked(void)
 {
 	if (sock != INVALID_SOCKET) {
@@ -339,6 +351,7 @@ drop_locked(void)
 		sock = INVALID_SOCKET;
 	}
 	online = 0;
+	note_link();
 }
 
 int
@@ -511,10 +524,11 @@ connect_locked(void)
 	}
 
 	/*
-	 * Bound the round trip. Every wrapped call is a blocking send and two
-	 * blocking receives on the thread the game is waiting on, and winsock
-	 * waits for ever by default, so a peer that stopped reading without
-	 * closing would park the game's frame indefinitely. Freezing the game
+	 * Bound the round trip. A call is a blocking send and two blocking
+	 * receives, on the thread the game is waiting on for all but the
+	 * updates effect.c hands to a thread of its own, and winsock waits for
+	 * ever by default, so a peer that stopped reading without closing
+	 * would park the game's frame indefinitely. Freezing the game
 	 * rather than degrading is the exact failure this proxy exists to
 	 * avoid: it is the first of the five seams ARCHITECTURE.md lists
 	 * against putting a bus driver in the bottle.
@@ -597,6 +611,7 @@ connect_locked(void)
 	online = 1;
 	ok = 1;
 	generation++;
+	note_link();
 	t150_log("connected to the daemon on port %u\n", port);
 
 out:
@@ -690,15 +705,12 @@ t150_client_start(void)
 unsigned int
 t150_client_state(int *up)
 {
-	unsigned int g;
+	unsigned int w = (unsigned int)link_word;
 
-	EnterCriticalSection(&lock);
-	g = generation;
 	if (up != NULL)
-		*up = online;
-	LeaveCriticalSection(&lock);
+		*up = (w & 1) != 0;
 
-	return g;
+	return w >> 1;
 }
 
 /*

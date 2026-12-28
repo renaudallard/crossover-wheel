@@ -12,9 +12,9 @@
  * The game's own thread pays for a copy of the Escape, which then goes on to
  * Wine as before. The revs are said to the daemon from a thread of this
  * file's own, every LEDS_MS, and only in a process that wrapped a G923 or a
- * G29. That thread shares the connection and its lock with the game's own
- * calls, so a game call can wait behind one round trip of revs, and without
- * -w behind the wheel's write when the daemon changes the strip. Neither has
+ * G29. That thread shares the connection and its lock with the forces, so one
+ * of those can wait behind one round trip of revs, and without -w behind the
+ * wheel's write when the daemon changes the strip. Neither has
  * been measured. It says nothing on a connection it did not find, because a
  * connection made here would be this process asking for the wheel, and a
  * launcher that once created the wheel's device would then ask on its own
@@ -42,7 +42,7 @@
 /*
  * And no more often than this when they move, in steps of a REVS_STEPS-th
  * of the redline. The revs share the game's connection and its lock, so
- * every one said is a round trip a game call may wait behind, and a strip
+ * every one said is a round trip a force may wait behind, and a strip
  * of five lights has no use for each rpm. A bar's lights come on at whole
  * eighths of the redline, which are steps too, so none comes on late; shift
  * lights may, by up to one step.

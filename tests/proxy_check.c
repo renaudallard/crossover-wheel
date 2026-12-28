@@ -232,14 +232,26 @@ d_stop(void)
 	(void)CloseHandle(d_thread);
 }
 
-/* What the daemon heard since the last time this was asked. */
+/*
+ * What the daemon heard since the last time this was asked. The proxy may
+ * still be saying it, so it has half a second for that.
+ */
 static void
 heard(const char *what, const char *want)
 {
-	size_t n;
+	ULONGLONG until = GetTickCount64() + 500;
+	size_t n, len = strlen(want);
 
-	EnterCriticalSection(&d_lock);
-	if ((n = strlen(d_heard)) > 0)
+	if (len > 0)
+		len += 2;	/* the comma and space d_say ends with */
+	for (;;) {
+		EnterCriticalSection(&d_lock);
+		if ((n = strlen(d_heard)) >= len || GetTickCount64() >= until)
+			break;
+		LeaveCriticalSection(&d_lock);
+		Sleep(1);
+	}
+	if (n > 0)
 		d_heard[n - 2] = '\0';	/* the last comma */
 	if (strcmp(d_heard, want) != 0) {
 		fprintf(stderr, "FAIL %s\n  want: %s\n  got:  %s\n", what,
@@ -1139,9 +1151,10 @@ test_a_new_daemon(void)
 	heard("a new daemon refuses the other",
 	    "hello, upload 0, start 0 x1, upload 1");
 	set_level(a, 5600, 0);
-	set_level(a, 5700, 0);
 	heard("and is told again with the next frame",
-	    "upload 0, start 1 x3, upload 0");
+	    "upload 0, start 1 x3");
+	set_level(a, 5700, 0);
+	heard("and only then", "upload 0");
 	(void)IDirectInputEffect_Release(a);
 	(void)IDirectInputEffect_Release(b);
 	(void)IDirectInputEffect_Release(c);
@@ -1328,6 +1341,184 @@ test_a_refused_start(void)
 	heard("and both are released", "destroy 1, destroy 0");
 }
 
+/* The level the daemon has for a slot. */
+static LONG
+d_level(int slot)
+{
+	struct t150_effect ef;
+
+	memset(&ef, 0, sizeof(ef));
+	EnterCriticalSection(&d_lock);
+	(void)t150_proto_unpack_effect(d_loaded[slot], T150_PROTO_EFFECT_LEN,
+	    &ef);
+	LeaveCriticalSection(&d_lock);
+
+	return ef.u.constant.magnitude;
+}
+
+/* Until a force no longer plays, or half a second. */
+static void
+wait_ended(IDirectInputEffect *e)
+{
+	ULONGLONG until = GetTickCount64() + 500;
+
+	while (playing(e) && GetTickCount64() < until)
+		Sleep(1);
+}
+
+/*
+ * The proxy's own thread is at the second force and the daemon takes its time,
+ * so whatever is asked for next finds that thread busy.
+ */
+static void
+keep_busy(IDirectInputEffect *second)
+{
+	static LONG level;
+
+	(void)set_level(second, ++level, 0);
+	wait_heard("upload 1");
+}
+
+/*
+ * The game does not wait for the daemon to update a force that plays, and of
+ * what it asks for meanwhile the daemon gets the newest. Whatever it asks for
+ * next still comes after.
+ */
+static void
+test_a_busy_daemon(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+	IDirectInputEffect *f = constant(dev, 6000, INFINITE);
+	ULONGLONG t;
+	int i;
+
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	(void)IDirectInputEffect_Start(f, 1, 0);
+	heard("two forces", "upload 0, upload 1, start 0 x1, start 1 x1");
+
+	d_slow = T150_OP_EFFECT_UPLOAD;
+	t = GetTickCount64();
+	keep_busy(f);
+	for (i = 0; i <= 5; i++)
+		(void)set_level(e, 5100 + i, DIEP_START);
+	t = GetTickCount64() - t;
+	if (t > 300) {
+		fail("an update of a force waits for the daemon");
+		fprintf(stderr, "  for %u ms\n", (unsigned int)t);
+	}
+	heard("the newest update goes, and those before it do not",
+	    "upload 1, upload 0, start 0 x1");
+	if (d_level(0) != 5105)
+		fail("the daemon has a level that is not the newest");
+
+	keep_busy(f);
+	(void)set_level(e, 6000, DIEP_START);
+	(void)IDirectInputEffect_Stop(e);
+	heard("a stop comes after the update before it",
+	    "upload 1, upload 0, start 0 x1, stop 0");
+	if (playing(e))
+		fail("a force stopped behind an update is playing");
+
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	keep_busy(f);
+	(void)set_level(e, 6100, 0);
+	command(dev, DISFFC_PAUSE);
+	command(dev, DISFFC_CONTINUE);
+	heard("a pause comes after it as well", "start 0 x1, upload 1, "
+	    "upload 0, stop all, start 0 x1, start 1 x1");
+	if (d_level(0) != 6100)
+		fail("a continue plays a level that is not the newest");
+
+	keep_busy(f);
+	(void)set_level(e, 6200, DIEP_START);
+	command(dev, DISFFC_RESET);
+	heard("and a reset", "upload 1, upload 0, start 0 x1, reset");
+	if (playing(e))
+		fail("a force plays after a reset behind an update");
+
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	(void)IDirectInputEffect_Start(f, 1, 0);
+	heard("both once more", "upload 0, start 0 x1, upload 1, start 1 x1");
+	keep_busy(f);
+	(void)set_level(e, 6250, DIEP_START);
+	(void)IDirectInputEffect_Unload(e);
+	Sleep(150);
+	heard("and an unload, with nothing after it",
+	    "upload 1, upload 0, start 0 x1, destroy 0");
+	if (playing(e))
+		fail("a force unloaded behind an update is playing");
+
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	heard("the first once more", "upload 0, start 0 x1");
+	(void)set_level(e, 6300, 0);
+	wait_heard("upload 0");
+	if (IDirectInputEffect_Release(e) != 0)
+		fail("a force that is being updated is still there after its "
+		    "last release");
+	(void)IDirectInputEffect_Release(f);
+	d_slow = 0;
+	heard("a release waits for the update under way",
+	    "upload 0, destroy 0, destroy 1");
+	Sleep(50);
+	heard("and nothing comes after it", "");
+	(void)IDirectInputDevice8_Release(dev);
+}
+
+/*
+ * An update the daemon refused is not the game's to hear until it asks for the
+ * next one, which puts right what was lost.
+ */
+static void
+test_a_refused_update(void)
+{
+	IDirectInputDevice8W *dev = wheel();
+	IDirectInputEffect *e = constant(dev, 5000, INFINITE);
+	ULONGLONG until;
+	HRESULT hr;
+
+	(void)IDirectInputEffect_Start(e, 1, 0);
+	heard("a force", "upload 0, start 0 x1");
+	refuse(T150_OP_EFFECT_START);
+	(void)set_level(e, 7000, DIEP_START);
+	wait_ended(e);
+	if (playing(e))
+		fail("a force whose start was refused later is playing");
+	if (set_level(e, 7050, DIEP_START) != (HRESULT)DIERR_NOTDOWNLOADED)
+		fail("the next update did not say that starts are refused");
+	refuse(0);
+	if (set_level(e, 7100, 0) != DI_OK || !playing(e))
+		fail("a start that was refused later is not put right");
+	heard("a start refused later goes with the next update",
+	    "upload 0, start 0 x1, upload 0, start 0 x1, upload 0, "
+	    "start 0 x1");
+
+	refuse(T150_OP_EFFECT_UPLOAD);
+	until = GetTickCount64() + 500;
+	while ((hr = set_level(e, 7200, 0)) == DI_OK &&
+	    GetTickCount64() < until)
+		Sleep(1);
+	if (hr != (HRESULT)DIERR_NOTDOWNLOADED)
+		fail("the next update did not say that updates are refused");
+	heard("an update that is refused", "upload 0");
+	refuse(0);
+	if (set_level(e, 7300, 0) != DI_OK || d_level(0) != 7300)
+		fail("an update that was refused is not said again");
+	heard("the ones after it", "upload 0");
+
+	/* The start it carried is not lost, however long the next one takes. */
+	refuse(T150_OP_EFFECT_UPLOAD);
+	(void)set_level(e, 7400, DIEP_START);
+	heard("a start behind an upload that is refused", "upload 0");
+	Sleep(2100);
+	refuse(0);
+	(void)set_level(e, 7500, 0);
+	heard("goes with the next one", "upload 0, start 0 x1");
+	(void)IDirectInputEffect_Release(e);
+	(void)IDirectInputDevice8_Release(dev);
+	heard("and it is released", "destroy 0");
+}
+
 /* A device setting, said to the wheel. */
 static HRESULT
 set_prop(IDirectInputDevice8W *dev, REFGUID prop, DWORD val)
@@ -1490,6 +1681,8 @@ main(void)
 	test_solo();
 	test_a_force_that_ended();
 	test_a_refused_start();
+	test_a_busy_daemon();
+	test_a_refused_update();
 	test_a_refused_setting();
 	test_the_home_folder();
 	test_a_hung_daemon();

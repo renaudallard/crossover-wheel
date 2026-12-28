@@ -1050,19 +1050,28 @@ arrive, because those are things that happen rather than values that hold. With
 write that fails is reported on the next upload, which is the only frame that
 can carry it: an error answered to a keepalive would make the proxy drop its
 connection for an error that is not one. It is also why the proxy will not skip
-an upload once its last acknowledgement is `ASSUME_MS` old: skipping delays
+an upload once the last one is `ASSUME_MS` old: skipping delays
 that report and nothing else carries it. The proxy sends no upload of its own,
 so the report waits on the game asking for one.
 
+**The game does not wait for an update of a force that plays.** An answer from
+the daemon costs half a millisecond of the thread that asks under Wine, and to
+an update it hardly ever says anything, so the proxy sends those from a thread
+of its own, always the newest. For a new effect, a start from rest, a stop, a
+pause or a reset the game still waits, and the daemon hears of it after every
+earlier update of the effects it concerns. The game is not told that an update
+was refused, but the next one goes from its own thread, puts right what was
+lost, and is answered.
+
 **The proxy skips an upload that would carry what the daemon already has.**
 Every `Start` uploads first, so a game that starts an effect as often as it
-draws a frame pays two round trips on its own thread for one of them to do
-anything, and the daemon answers the first by comparing the same bytes and
-sending the wheel nothing. It is bounded, and each bound is there for a
+draws a frame would have two round trips made for one of them to do anything,
+and the daemon answers the first by comparing the same bytes and sending the
+wheel nothing. It is bounded, and each bound is there for a
 reason found the hard way: only while the connection is up and is the one the
 effect was uploaded to, only if the game has not reset the device since, only
-if no start or stop has been refused since, never for a ramp, and only while
-the acknowledgement is younger than `ASSUME_MS`. A ramp is the interesting
+if nothing has been refused since, never for a ramp, and only while that upload
+is younger than `ASSUME_MS`. A ramp is the interesting
 one: the wheel has none, so the daemon renders it as a constant it recomputes
 as the ramp slides, and for a ramp the bytes being equal does not mean the
 daemon's slot is. The daemon puts the level back itself when a ramp is
@@ -1076,10 +1085,11 @@ then nothing, where it used to print three per update.
 **`-w` writes to the wheel from a thread of its own, and that is what the CPU
 warning was.** Without it every packet goes out on the thread that also
 answers the proxy, so while the daemon sits inside a synchronous
-`IOHIDDeviceSetReport` the game is blocked waiting for a reply, on its own
+`IOHIDDeviceSetReport` the game was blocked waiting for a reply, on its own
 main thread. The tester's overlay showed that thread swinging to 96% while
 the physics thread sat flat at 20%, and with `-w` his `CPU OCCUPANCY` warning
-is gone.
+is gone. Since then the update of a force that plays waits on a thread of the
+proxy's instead, and all else a game asks for still waits on its own.
 
 **The writer's queue coalesces, because the wheel is slower than the
 daemon.** The emitter flushes up to four dirty slots, at most once every 4 ms,

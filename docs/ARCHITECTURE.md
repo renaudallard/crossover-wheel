@@ -115,19 +115,37 @@ a loopback socket write, with no IRP path. It does cost wineserver round
 trips: Wine asks its server twice for every send and every receive
 (`sock_send` and `sock_recv` in `dlls/ntdll/unix/socket.c`), so an update that
 uploads and starts is eight of them, and more when it has to wait for an
-answer. Measured under Wine on Linux, that is 0.58 ms of the game's own
-thread, of which the daemon's work is a tenth.
+answer. Measured under Wine on Linux, that is 0.58 ms, of which the daemon's
+work is a tenth.
 
-That write is bounded. Every wrapped call is a blocking send and two blocking
-receives on the thread the game is waiting on, and winsock waits forever by
-default, so the first of the five seams above would have come back through the
-socket: a daemon that stopped reading without closing would park the frame
-indefinitely. The socket carries a send and receive timeout of half the
-watchdog, the connect waits no longer than that either, and a timeout drops the
-connection rather than retrying on it,
-because a late reply would arrive against the following call. The reconnect is
-rate limited, so the worst a stalled daemon costs is force feedback rather
-than the game.
+The game does not wait for that when all it does is change a force that plays,
+which is what it does on every frame. Its thread leaves the newest parameters
+to a thread of the proxy's own and goes on after some 15 us; what it leaves
+before the last ones were sent takes their place. The daemon has the force
+about 0.05 ms later than if the game had sent it itself, and later than that
+while other threads of the game are at the daemon or no processor is free,
+which is why that thread asks for the highest priority an ordinary process can
+give it. Whatever else a game asks for, a new effect, a start from rest, a
+stop, a pause, a reset or a release, is sent by the thread that asks. It first
+sends what is still waiting for the same effect, or for all of them if it
+concerns them all, and a release drops it, so the daemon hears of each effect
+in the order the game asked. Between two effects, and against the gain and the
+centring spring, the order may differ for as long as an update waits.
+
+What the game no longer hears at once is that the daemon refused such an
+update. The proxy then takes nothing for granted about that effect, so the next
+update of it goes from the game's own thread, carries the start that was lost
+and is answered for real.
+
+That write is bounded. A call is a blocking send and two blocking receives, on
+the thread the game is waiting on for all but those updates, and winsock waits
+forever by default, so the first of the five seams above would have come back
+through the socket: a daemon that stopped reading without closing would park
+the frame indefinitely. The socket carries a send and receive timeout of half
+the watchdog, the connect waits no longer than that either, and a timeout drops
+the connection rather than retrying on it, because a late reply would arrive
+against the following call. The reconnect is rate limited, so the worst a
+stalled daemon costs is force feedback rather than the game.
 
 Both ends set `TCP_NODELAY`. Nagle has nothing to hold back while one frame is
 outstanding at a time and each reply carries the acknowledgement, which is the
@@ -138,15 +156,15 @@ four is worth two lines to rule out.
 
 The proxy does not send the frame at all when it would carry what the daemon
 already has. A `Start` uploads before it starts, so a game that starts an
-effect as often as it draws a frame pays two round trips for one of them to do
-anything; the upload is skipped when the packed effect matches the last one the
-daemon acknowledged. Never the start, which is the one that does anything. It is skipped only while the connection is up and is the
-one the effect was uploaded to, the game has not reset the device since, no
-start or stop has been refused since, the effect is not a ramp, and the
-acknowledgement is under `ASSUME_MS` old. The first of those is also what keeps
-the reconnect reachable: `t150_client_call` is where a restarted daemon is
-noticed, so a skip that bypassed a dead socket would leave a game repeating one
-steady force with nothing to restore it.
+effect as often as it draws a frame would have two round trips made for one of
+them to do anything; the upload is skipped when the packed effect matches the
+last one sent. Never the start, which is the one that does anything. It is
+skipped only while the connection is up and is the one the effect was uploaded
+to, the game has not reset the device since, nothing has been refused since,
+the effect is not a ramp, and that last upload is under `ASSUME_MS` old. The
+first of those is also what keeps the reconnect reachable: `t150_client_call`
+is where a restarted daemon is noticed, so a skip that bypassed a dead socket
+would leave a game repeating one steady force with nothing to restore it.
 
 The last two are the ones that cost measurement to find. A ramp is never
 skipped because the wheel has no ramp: the daemon renders one as a constant it

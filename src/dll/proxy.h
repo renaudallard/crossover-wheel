@@ -50,11 +50,11 @@ int	t150_client_start(void);
 int	t150_client_listening(void);
 
 /*
- * Which connection this is, and whether it is up, under one lock rather than
- * two. An effect that uploaded to an older one has to say itself again,
- * because the daemon on the other end of a new connection has never heard of
- * it, and an upload has to know both facts to decide anything. Pass NULL for
- * online when only the generation is wanted.
+ * Which connection this is, and whether it is up, both of the same moment and
+ * without waiting for a call that is under way. An effect that uploaded to an
+ * older one has to say itself again, because the daemon on the other end of a
+ * new connection has never heard of it, and an upload has to know both facts
+ * to decide anything. Pass NULL for online when only the generation is wanted.
  */
 unsigned int t150_client_state(int *online);
 
@@ -193,7 +193,7 @@ void	t150_effect_stop_of(const struct t150_device *dev,
 
 /*
  * Stop every effect this process holds, and with a reset release them all as
- * well, which only the device knows of. See upload().
+ * well, which only the device knows of. See held() in effect.c.
  */
 void	t150_effect_stop_all(int reset);
 

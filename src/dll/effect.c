@@ -26,7 +26,7 @@ struct effect_obj {
 	 * A start the game asked for that the daemon was never told about,
 	 * because the upload it rides on failed or the start itself was
 	 * refused. Nothing else would ever say it again: the reconnect replay
-	 * in upload() wants playing, the continue wants paused, and the daemon
+	 * in say_params wants playing, the continue wants paused, and the daemon
 	 * replays only what it already believes it started, so one transient
 	 * error used to cost that force for the rest of the run. The daemon
 	 * keeps the same kind of record a slot at a time and calls it
@@ -40,8 +40,8 @@ struct effect_obj {
 	 * before anything can fail for exactly this reason.
 	 *
 	 * Interlocked, like refs above, because not everything that reads or
-	 * raises a debt holds the order lock: an upload looks at it before its
-	 * own round trip, and a start whose upload failed raises it after one.
+	 * raises a debt holds the order lock: an update looks at it before it
+	 * is handed over, and a start whose upload failed raises it after one.
 	 */
 	LONG			 start_owed;
 	/*
@@ -88,8 +88,13 @@ struct effect_obj {
 	ULONGLONG		 started_ms;
 	int			 logged;	/* the first Start is logged, not every one */
 	unsigned int		 gen;		/* the connection this was uploaded to */
-	/* What the daemon last acknowledged, and when. See upload(). */
+	/*
+	 * The parameters last sent or left for the sender, when that was, what
+	 * of them is still to be said, and whether the daemon has acknowledged
+	 * the last that were. See same_as_sent() and hand_over().
+	 */
 	int			 sent_valid;
+	int			 to_say;
 	ULONGLONG		 sent_ms;
 	LONG			 sent_unload_gen;
 	uint8_t			 sent[T150_PROTO_EFFECT_LEN];
@@ -157,13 +162,30 @@ static struct effect_obj *live[T150_SLOT_MAX];
 static CRITICAL_SECTION registry;
 
 /*
- * Held from the moment a force is found to start or to stop until the daemon
- * has heard of it. Two threads may ask at once, and a start decided on before
- * a stop and heard after it is a force the game has ended and nothing ends
- * again. Taken before the registry, the properties and the connection's own
- * lock, never after one of them.
+ * Held from the moment something is found to say about an effect until the
+ * daemon has heard of it. Two threads may ask at once, and a start decided on
+ * before a stop and heard after it is a force the game has ended and nothing
+ * ends again. An effect is let go of under it as well, so whoever holds it may
+ * use what the registry has. Taken before the registry, the properties and the
+ * connection's own lock, never after one of them.
  */
 static CRITICAL_SECTION order;
+static volatile LONG order_wanted;
+
+/*
+ * Over what is left for the sender and over the parameters, sent and as the
+ * game has them, never held while the daemon is asked: a game's thread that
+ * leaves something waits for nobody. Taken after every other lock. Not an
+ * SRWLOCK, for the reason held_lock in device.c gives.
+ */
+static CRITICAL_SECTION say_lock;
+static CONDITION_VARIABLE say_cv = CONDITION_VARIABLE_INIT;
+static int say_any;			/* something is left for the sender */
+static volatile LONG sender_runs;
+
+/* What of an effect is left, see hand_over. */
+#define SAY_PARAMS	1	/* the parameters in sent */
+#define SAY_START	2
 
 /*
  * Whether a pause is standing over the whole process.
@@ -208,6 +230,11 @@ static volatile LONG ff_off;
  */
 static volatile LONG off_lapsed;
 
+static int	upload(struct effect_obj *e);
+static void	say_waiting(struct effect_obj *e);
+static void	say_all_waiting(void);
+static void	start_sender(void);
+
 /* From DllMain, and with no teardown: see t150_client_init_lock. */
 void	t150_effect_init_lock(void);
 
@@ -216,6 +243,21 @@ t150_effect_init_lock(void)
 {
 	InitializeCriticalSection(&registry);
 	InitializeCriticalSection(&order);
+	InitializeCriticalSection(&say_lock);
+}
+
+/*
+ * For every thread but the sender, which gives way to it. A critical section
+ * goes to whoever is first to ask once it is free, and a thread that has just
+ * let go of it is first against one that has to wake up: with one game thread
+ * updating forces all the time, a stop on another waited for a second.
+ */
+static void
+take_order(void)
+{
+	(void)InterlockedIncrement(&order_wanted);
+	EnterCriticalSection(&order);
+	(void)InterlockedDecrement(&order_wanted);
 }
 
 static void
@@ -314,9 +356,8 @@ t150_effect_enum(struct t150_device *dev,
  * effect certain the daemon held a slot the reset had just released. Nothing
  * then re-uploaded it, a start was refused, and the game's own recovery, which
  * is to call Download again, was answered with a skip and DI_OK. The counter
- * closes that: the value is read before the call and recorded after it, so a
- * reset that lands in between leaves the record behind the counter and the
- * next upload really goes.
+ * needs no sweep: an upload records it before it goes, and a reset moves it, so
+ * the record is behind and the next upload really goes.
  */
 static volatile LONG unload_gen;
 
@@ -379,7 +420,8 @@ all_stopped(void)
 void
 t150_effect_stop_all(int reset)
 {
-	EnterCriticalSection(&order);
+	take_order();
+	say_all_waiting();
 	(void)t150_client_call(reset ? T150_OP_RESET : T150_OP_STOP_ALL,
 	    NULL, 0);
 	all_stopped();
@@ -409,7 +451,8 @@ t150_effect_all_paused(void)
 	LONG owed, quiet;
 	size_t i;
 
-	EnterCriticalSection(&order);
+	take_order();
+	say_all_waiting();
 	(void)t150_client_call(T150_OP_STOP_ALL, NULL, 0);
 	EnterCriticalSection(&registry);
 	for (i = 0; i < T150_SLOT_MAX; i++) {
@@ -494,7 +537,7 @@ owe_start_again(struct effect_obj *e, LONG quiet)
  * playing in step with the answer.
  *
  * Four places built this payload and each decided for itself what a refusal
- * meant, and they did not agree. The reconnect replay in upload() threw the
+ * meant, and they did not agree. The reconnect replay in say_params threw the
  * answer away altogether and left the object certain it was playing, which is
  * the one thing a refusal proves it is not.
  *
@@ -505,7 +548,7 @@ owe_start_again(struct effect_obj *e, LONG quiet)
  *
  * The count comes off the object rather than from a parameter, because the one
  * caller that has it from the game records it before anything can fail and the
- * other two are saying a start again on the game's behalf.
+ * others are saying a start for it later.
  *
  * One that is taken leaves nothing owed, whoever asked: a game may start an
  * effect again during a pause, and the continue then played it a second time,
@@ -518,8 +561,6 @@ send_start(struct effect_obj *e)
 {
 	uint8_t start[2];
 
-	if (e->iterations == 0)
-		e->iterations = 1;
 	start[0] = (uint8_t)e->slot;
 	start[1] = e->iterations;
 
@@ -538,6 +579,7 @@ send_start(struct effect_obj *e)
 		return -1;
 	}
 	e->refused = 0;
+	start_sender();
 
 	/*
 	 * The clock goes with it, and first, for a walk on another thread that
@@ -555,8 +597,6 @@ send_start(struct effect_obj *e)
 	return 0;
 }
 
-static int	upload(struct effect_obj *e);
-
 /*
  * A start the game is not behind, for an effect that a pause or the actuators
  * held back, if they still do.
@@ -571,7 +611,8 @@ static int	upload(struct effect_obj *e);
 static void
 start_again(struct effect_obj *e, int after_pause)
 {
-	EnterCriticalSection(&order);
+	take_order();
+	say_waiting(e);
 	if (after_pause ? e->paused : still_playing(e)) {
 		if (after_pause)
 			e->paused = 0;
@@ -586,7 +627,7 @@ start_again(struct effect_obj *e, int after_pause)
 void
 t150_effect_acquired(void)
 {
-	EnterCriticalSection(&order);
+	take_order();
 	off_lapsed = (ff_off & T150_OFF_GAME) != 0;
 	LeaveCriticalSection(&order);
 }
@@ -595,8 +636,11 @@ t150_effect_acquired(void)
 static void
 end_lapsed(void)
 {
-	EnterCriticalSection(&order);
+	if (!off_lapsed)
+		return;
+	take_order();
 	if (off_lapsed) {
+		say_all_waiting();
 		all_stopped();
 		ff_off &= ~T150_OFF_GAME;
 		off_lapsed = 0;
@@ -632,7 +676,12 @@ t150_effect_actuators(int why, int on)
 	size_t n, i;
 	int were_off, off;
 
-	EnterCriticalSection(&order);
+	/* An Acquire says this every time, which some games do on a frame. */
+	if (on && !(ff_off & why) && !((why & T150_OFF_GAME) && off_lapsed))
+		return;
+
+	take_order();
+	say_all_waiting();
 	were_off = ff_off;
 	off = ff_off = on ? ff_off & ~why : ff_off | why;
 	if (why & T150_OFF_GAME)
@@ -966,6 +1015,81 @@ put_back_others(const struct effect_obj *e, unsigned int gen)
 }
 
 /*
+ * Whether the daemon's slot still holds what this object last sent and owes it
+ * nothing. There are four ways that stops being true:
+ *
+ * - The connection went. t150_client_call is what reconnects, so skipping it
+ *   while the socket is down would leave a game that keeps sending the same
+ *   force with no force feedback and nothing to restore it. Hence the online
+ *   test, which is also what makes the reconnect reachable.
+ * - The daemon was restarted. That is the generation, and say_params exists to
+ *   say the effect again over a new one.
+ * - A start the game asked for has not reached the daemon. That is the debt,
+ *   which only an upload pays, so one carrying it must not be skipped. Every
+ *   path that leaves a debt behind has just had a call refused and so has
+ *   cleared the acknowledgement as well, but one load here is worth more than
+ *   an argument that has to be re-derived every time this list is read.
+ * - The game reset the device, which releases every slot without naming one.
+ *   That is the unload counter, which t150_effect_stop_all moves.
+ */
+static int
+held(const struct effect_obj *e)
+{
+	int up;
+	unsigned int gen = t150_client_state(&up);
+
+	return up && e->sent_valid && !e->start_owed && e->gen == gen &&
+	    e->sent_unload_gen == unload_gen;
+}
+
+/*
+ * Whether these bytes are the ones last sent, which the daemon would answer by
+ * comparing them and sending the wheel nothing. The packed form rather than
+ * the struct, which is the discipline flush_slot uses in the daemon and for
+ * the same reason: the struct carries padding and the inactive tail of a
+ * union, neither of which is a difference the wheel could tell.
+ *
+ * Only for as long as they can be trusted: the daemon's watchdog may have made
+ * the wheel safe, which clears its slots with the connection still up, or an
+ * emission pass failed and the daemon is holding the news for the next upload.
+ * Both are bounded by how old they are: see ASSUME_MS.
+ *
+ * A ramp is never the same. The wheel has no ramp, so the daemon renders one
+ * as a constant it re-computes on its own clock, and for a ramp the bytes
+ * being equal therefore does not mean the daemon's slot is. Skipping the
+ * upload left a ramp that was started again playing whatever level it had slid
+ * to: measured against the session code, a ramp from 0 to 10000 over 300 ms
+ * restarted after it had run sent the play packet alone, so the wheel replayed
+ * the 0x40 it was still holding, which is full scale, until the slicer
+ * corrected it up to T150_RAMP_TICK_MS later.
+ *
+ * The daemon no longer relies on this: do_start rewinds a ramp itself, so a
+ * skip cannot produce that any more. The exemption stays because the two
+ * halves of this stack ship separately and are updated separately, so a proxy
+ * this new may well be talking to a daemon that still needs the upload, and
+ * one round trip on an effect kind almost nothing uses is not worth the risk
+ * of finding out. Ramps are the only kind it applies to: session.c's tick
+ * touches no other slot's effect.
+ *
+ * Under say_lock, like everything that touches sent.
+ */
+static int
+same_as_sent(const struct effect_obj *e, const uint8_t *buf)
+{
+	return e->ef.kind != T150_EFFECT_RAMP &&
+	    GetTickCount64() - e->sent_ms < ASSUME_MS &&
+	    memcmp(e->sent, buf, sizeof(e->sent)) == 0;
+}
+
+/* These are on their way to the daemon. The same lock. */
+static void
+note_sent(struct effect_obj *e, const uint8_t *buf)
+{
+	memcpy(e->sent, buf, sizeof(e->sent));
+	e->sent_ms = GetTickCount64();
+}
+
+/*
  * Send the effect, and put it back together if the daemon changed underneath.
  *
  * A restarted crossover-wheeld is a new daemon with an empty slot table, and
@@ -978,111 +1102,22 @@ put_back_others(const struct effect_obj *e, unsigned int gen)
  *
  * The start goes with it, because a slot the daemon has never heard of is not
  * playing however sure the game is that it is.
+ *
+ * The order lock is held, so neither a stop nor a reset can come in between.
  */
 static int
-upload(struct effect_obj *e)
+say_params(struct effect_obj *e, const uint8_t *buf)
 {
-	uint8_t buf[T150_PROTO_EFFECT_LEN];
 	unsigned int gen;
-	LONG ugen, owed, quiet;
-	int up;
+	LONG owed;
 
-	if (t150_proto_pack_effect(buf, sizeof(buf), &e->ef) == 0)
-		return -1;
-
-	/*
-	 * The counter is read twice on purpose and the two readings answer
-	 * different questions. This one is what the upload below is stamped
-	 * with, and it has to be taken before the call so that a reset landing
-	 * during it leaves the stamp behind the counter. The skip test takes
-	 * its own, as late as it can, because deciding on this one would be
-	 * deciding on a value read before a wait: t150_client_state takes the
-	 * same lock that a reset's own round trip holds for its whole length,
-	 * so a thread that arrives here just before another calls Unacquire
-	 * can sit in that lock for the duration of the reset and come out
-	 * still believing what it read on the way in.
-	 */
-	ugen = unload_gen;
-	/*
-	 * And what the game currently wants, read before the round trip below
-	 * for the same reason the unload counter is: a debt raised from an
-	 * answer to this call belongs to the state the call was made in.
-	 */
-	quiet = e->quiet_gen;
-
-	/*
-	 * A game that re-uploads an effect it has not changed pays a round
-	 * trip on the thread it draws from, and the daemon answers by
-	 * comparing the same bytes and sending the wheel nothing. Compare
-	 * them here instead. Every Start does an upload first, so a game that
-	 * starts an effect as often as it plays a frame pays two round trips
-	 * per frame for one of them to do anything.
-	 *
-	 * The packed form rather than the struct, which is the discipline
-	 * flush_slot uses in the daemon and for the same reason: the struct
-	 * carries padding and the inactive tail of a union, neither of which
-	 * is a difference the wheel could tell.
-	 *
-	 * Skipping is only sound while the daemon's slot still holds what this
-	 * object last sent and owes it nothing, and there are five ways that
-	 * stops being true:
-	 *
-	 * - The connection went. t150_client_call is what reconnects, so
-	 *   skipping it while the socket is down would leave a game that keeps
-	 *   sending the same force with no force feedback and nothing to
-	 *   restore it. Hence the online test, which is also what makes the
-	 *   reconnect reachable.
-	 * - The daemon was restarted. That is the generation, and the block
-	 *   below already exists to say the effect again over a new one.
-	 * - A start the game asked for has not reached the daemon. That is the
-	 *   debt below, which this function is the only thing that pays, so an
-	 *   upload carrying one must not be skipped. Every path that leaves a
-	 *   debt behind has just had a call refused and so has cleared the
-	 *   acknowledgement as well, but one load here is worth more than an
-	 *   argument that has to be re-derived every time this list is read.
-	 * - The game reset the device, which releases every slot without
-	 *   naming one. That is the unload counter above, which
-	 *   t150_effect_stop_all moves.
-	 * - The daemon's watchdog fired and made the wheel safe, which clears
-	 *   its slots with the connection still up, or an emission pass failed
-	 *   and the daemon is holding the news for the next upload. Both are
-	 *   bounded by how old the acknowledgement is: see ASSUME_MS.
-	 *
-	 * A ramp is never skipped. The wheel has no ramp, so the daemon
-	 * renders one as a constant it re-computes on its own clock, and for a
-	 * ramp the bytes being equal therefore does not mean the daemon's slot
-	 * is. Skipping the upload left a ramp that was started again playing
-	 * whatever level it had slid to: measured against the session code, a
-	 * ramp from 0 to 10000 over 300 ms restarted after it had run sent the
-	 * play packet alone, so the wheel replayed the 0x40 it was still
-	 * holding, which is full scale, until the slicer corrected it up to
-	 * T150_RAMP_TICK_MS later.
-	 *
-	 * The daemon no longer relies on this: do_start rewinds a ramp itself,
-	 * so a skip cannot produce that any more. The exemption stays because
-	 * the two halves of this stack ship separately and are updated
-	 * separately, so a proxy this new may well be talking to a daemon that
-	 * still needs the upload, and one round trip on an effect kind almost
-	 * nothing uses is not worth the risk of finding out. Ramps are the
-	 * only kind it applies to: session.c's tick touches no other slot's
-	 * effect.
-	 */
-	gen = t150_client_state(&up);
-	if (up && e->sent_valid && !e->start_owed && e->gen == gen &&
-	    e->sent_unload_gen == unload_gen &&
-	    e->ef.kind != T150_EFFECT_RAMP &&
-	    GetTickCount64() - e->sent_ms < ASSUME_MS &&
-	    memcmp(e->sent, buf, sizeof(buf)) == 0)
-		return 0;
-
-	if (t150_client_call(T150_OP_EFFECT_UPLOAD, buf, sizeof(buf)) != 0) {
+	e->sent_unload_gen = unload_gen;
+	if (t150_client_call(T150_OP_EFFECT_UPLOAD, buf,
+	    T150_PROTO_EFFECT_LEN) != 0) {
 		/* What the daemon has is now anyone's guess. */
 		e->sent_valid = 0;
 		return -1;
 	}
-	memcpy(e->sent, buf, sizeof(buf));
-	e->sent_ms = GetTickCount64();
-	e->sent_unload_gen = ugen;
 	e->sent_valid = 1;
 
 	gen = t150_client_state(NULL);
@@ -1096,11 +1131,6 @@ upload(struct effect_obj *e)
 	 * nothing is owed.
 	 */
 	t150_device_replay_props(e->dev, gen);
-	/*
-	 * Under the lock, or a start the daemon before this one has answered
-	 * and that is not noted as playing yet is not said to the new one.
-	 */
-	EnterCriticalSection(&order);
 	if (e->gen != gen) {
 		e->gen = gen;
 		if (still_playing(e)) {
@@ -1115,30 +1145,30 @@ upload(struct effect_obj *e)
 			 * game as a running effect, and every later Download
 			 * was skipped against a slot that held nothing.
 			 */
-			owe_start_again(e, quiet);
+			owe_start_again(e, e->quiet_gen);
 		}
 	}
 
 	/*
 	 * Whatever start is owed, now that the daemon has the parameters it
 	 * would play. Claimed with an exchange rather than tested and cleared,
-	 * so two threads uploading at once cannot both send it and so a debt
-	 * the reconnect above has just raised is folded into one already
-	 * outstanding rather than sent twice.
+	 * because a start whose upload failed raises one without the lock, and
+	 * so that a debt the reconnect above has just raised is folded into
+	 * one already outstanding rather than sent twice.
 	 *
 	 * Only if it is still the start the game wants and it has not gone
 	 * stale, because this is the one place a debt can turn into a force on
 	 * the wheel and the wheel is what a person is holding.
 	 *
-	 * Owed again if it fails, because for two of the three debts this is
-	 * the only thing that will ever say the start. start_effect's has the
-	 * game behind it, which was told DIERR_NOTDOWNLOADED and may ask
-	 * again; the reconnect replay above and the continue were both
-	 * answered DI_OK and have no second asker, and the replay cannot raise
-	 * it a second time because send_start has just cleared the playing
-	 * flag it tests. Cleared on the way out and put back unchanged, so a
-	 * Stop landing during the call still takes it and the age keeps
-	 * running from when the game asked rather than from the last attempt.
+	 * Owed again if it fails, because for most of the debts this is the
+	 * only thing that will ever say the start. start_effect's has the game
+	 * behind it, which was told DIERR_NOTDOWNLOADED and may ask again; the
+	 * reconnect replay above, the continue and an update that was handed
+	 * over were all answered DI_OK and have no second asker, and the
+	 * replay cannot raise it a second time because send_start has just
+	 * cleared the playing flag it tests. Cleared on the way out and put
+	 * back unchanged, so the age keeps running from when the game asked
+	 * rather than from the last attempt.
 	 *
 	 * Nothing spins against a dead socket: an upload that cannot reach the
 	 * daemon has already returned -1 above, and start_effect clears any
@@ -1156,11 +1186,224 @@ upload(struct effect_obj *e)
 	    GetTickCount64() < e->owed_until &&
 	    send_start(e) != 0)
 		(void)InterlockedExchange(&e->start_owed, owed);
-	LeaveCriticalSection(&order);
 
 	put_back_others(e, gen);
 
 	return 0;
+}
+
+/*
+ * An update of a force that is playing is said by a thread of the proxy's own.
+ *
+ * Saying one is two round trips to the daemon and each of them four to the
+ * wineserver, 0.6 ms of the thread the game draws from for a force changed on
+ * every frame. The answer hardly ever says anything: the daemon has the slot,
+ * the wheel plays it, and only the level is new. So the game's thread leaves
+ * the newest parameters here and goes on, and what it leaves before the last
+ * ones were said replaces them.
+ *
+ * Only that. A force that is created, started from rest, stopped or let go of
+ * is said by the thread that asks, and so is a pause or a reset. Whatever is
+ * about to say something of the kind says first what was left here for the same
+ * effect, or for all if it concerns them all, and a release drops it. The order
+ * lock is held for all of it, so the daemon hears of each effect in the order
+ * the game asked, and of nothing after a stop that was asked for later.
+ *
+ * What the game does not hear is a refusal of the update itself. That clears
+ * the acknowledgement, as it always has, so held() fails for the next update
+ * and that one goes from the game's own thread and is answered for real, with
+ * the start that was lost behind it.
+ *
+ * Leaves an update to the sender, or finds that there is nothing to say. -1 is
+ * for the caller to say it itself.
+ */
+static int
+hand_over(struct effect_obj *e, int start)
+{
+	uint8_t buf[T150_PROTO_EFFECT_LEN];
+	int r = -1, same;
+
+	EnterCriticalSection(&say_lock);
+	if (t150_proto_pack_effect(buf, sizeof(buf), &e->ef) == 0 || !held(e))
+		goto out;
+	same = same_as_sent(e, buf);
+	if (same && !start) {
+		r = 0;
+	} else if (sender_runs && still_playing(e)) {
+		if (!same) {
+			note_sent(e, buf);
+			e->to_say |= SAY_PARAMS;
+		}
+		if (start) {
+			/* It plays from now on, as far as the game can tell. */
+			e->started_ms = GetTickCount64();
+			e->to_say |= SAY_START;
+		}
+		say_any = 1;
+		WakeConditionVariable(&say_cv);
+		r = 0;
+	}
+out:
+	LeaveCriticalSection(&say_lock);
+
+	return r;
+}
+
+/* Say what was left for the sender about this effect. Order lock held. */
+static void
+say_waiting(struct effect_obj *e)
+{
+	uint8_t buf[T150_PROTO_EFFECT_LEN];
+	int what;
+
+	EnterCriticalSection(&say_lock);
+	what = e->to_say;
+	e->to_say = 0;
+	memcpy(buf, e->sent, sizeof(buf));
+	LeaveCriticalSection(&say_lock);
+	if (what == 0)
+		return;
+
+	/* What it was left on top of may have gone since. */
+	if (!held(e))
+		what |= SAY_PARAMS;
+	/* An older debt is settled by the start here, as in start_effect. */
+	if (what & SAY_START)
+		(void)InterlockedExchange(&e->start_owed, 0);
+	if (((what & SAY_PARAMS) && say_params(e, buf) != 0) ||
+	    ((what & SAY_START) && send_start(e) != 0)) {
+		/* The game was told that it plays. */
+		if (what & SAY_START)
+			owe_start_again(e, e->quiet_gen);
+	}
+}
+
+/*
+ * The same by slot. No reference is taken: an effect is let go of under the
+ * order lock, which the caller holds, so whatever is in the registry stays.
+ */
+static void
+say_slot(size_t slot)
+{
+	struct effect_obj *e;
+
+	EnterCriticalSection(&registry);
+	e = live[slot];
+	LeaveCriticalSection(&registry);
+	if (e != NULL)
+		say_waiting(e);
+}
+
+/* And for every effect, before something that concerns them all. */
+static void
+say_all_waiting(void)
+{
+	size_t i;
+
+	for (i = 0; i < T150_SLOT_MAX; i++)
+		say_slot(i);
+}
+
+/* Whether there is anything to say about the effect in this slot. */
+static int
+waits(size_t slot)
+{
+	int r;
+
+	EnterCriticalSection(&registry);
+	EnterCriticalSection(&say_lock);
+	r = live[slot] != NULL && live[slot]->to_say != 0;
+	LeaveCriticalSection(&say_lock);
+	LeaveCriticalSection(&registry);
+
+	return r;
+}
+
+static DWORD WINAPI
+sender_main(LPVOID arg)
+{
+	size_t i;
+
+	(void)arg;
+
+	for (;;) {
+		EnterCriticalSection(&say_lock);
+		while (!say_any)
+			(void)SleepConditionVariableCS(&say_cv, &say_lock,
+			    INFINITE);
+		say_any = 0;
+		LeaveCriticalSection(&say_lock);
+
+		/*
+		 * The lock is let go of between two of them, and given a
+		 * moment to go to another thread that wants it. Once and not
+		 * for as long as one does, or two threads that both stop
+		 * forces all the time would keep every update waiting.
+		 */
+		for (i = 0; i < T150_SLOT_MAX; i++) {
+			if (!waits(i))
+				continue;
+			if (order_wanted)
+				Sleep(1);
+			EnterCriticalSection(&order);
+			say_slot(i);
+			LeaveCriticalSection(&order);
+		}
+	}
+
+	/* Not reached. */
+	return 0;
+}
+
+/*
+ * One thread for the process, for its life, like the keepalive: a DLL has no
+ * teardown hook to stop it from. Called once a start was taken, so there has
+ * been a connection, which pinned the module. Without the thread everything is
+ * said from the game's own, and the next start tries again. Order lock held.
+ */
+static void
+start_sender(void)
+{
+	HANDLE th;
+
+	if (sender_runs ||
+	    (th = CreateThread(NULL, 0, sender_main, NULL, 0, NULL)) == NULL)
+		return;
+	/*
+	 * It sleeps but for a few calls to the daemon, and a force is late by
+	 * as long as it waits for a processor behind the game's own threads.
+	 * CrossOver hands this on to macOS.
+	 */
+	(void)SetThreadPriority(th, THREAD_PRIORITY_TIME_CRITICAL);
+	sender_runs = 1;
+	(void)CloseHandle(th);
+}
+
+/*
+ * Say the effect from this thread, unless the daemon has it already: every
+ * Start does an upload first, and a game that starts an effect as often as it
+ * plays a frame would pay a round trip for one that does nothing.
+ */
+static int
+upload(struct effect_obj *e)
+{
+	uint8_t buf[T150_PROTO_EFFECT_LEN];
+	int r = 0, skip;
+
+	take_order();
+	say_waiting(e);
+	EnterCriticalSection(&say_lock);
+	if (t150_proto_pack_effect(buf, sizeof(buf), &e->ef) == 0) {
+		skip = 1;
+		r = -1;
+	} else if (!(skip = held(e) && same_as_sent(e, buf)))
+		note_sent(e, buf);
+	LeaveCriticalSection(&say_lock);
+	if (!skip)
+		r = say_params(e, buf);
+	LeaveCriticalSection(&order);
+
+	return r;
 }
 
 static HRESULT WINAPI
@@ -1189,12 +1432,16 @@ static ULONG WINAPI
 eff_Release(IDirectInputEffect *self)
 {
 	struct effect_obj *e = from_iface(self);
-	LONG r = release_and_forget(e);
+	uint8_t slot = (uint8_t)e->slot;
+	LONG r;
+
+	/* Not while the sender is at it, see say_slot. */
+	take_order();
+	if ((r = release_and_forget(e)) == 0)
+		(void)t150_client_call(T150_OP_EFFECT_DESTROY, &slot, 1);
+	LeaveCriticalSection(&order);
 
 	if (r == 0) {
-		uint8_t slot = (uint8_t)e->slot;
-
-		(void)t150_client_call(T150_OP_EFFECT_DESTROY, &slot, 1);
 		t150_slot_free(e->slot);
 		/* Balances the use taken in t150_effect_create. */
 		t150_device_unuse(e->dev);
@@ -1363,7 +1610,8 @@ stop_effect(struct effect_obj *e)
 	uint8_t slot = (uint8_t)e->slot;
 	int r;
 
-	EnterCriticalSection(&order);
+	take_order();
+	say_waiting(e);
 	/*
 	 * A start that never reached the wheel is dropped here, before the
 	 * call so that it holds whichever answer comes back. A game that stops
@@ -1411,7 +1659,8 @@ note_the_end(struct effect_obj *e)
 	/* The lock may be waiting for the daemon, so only with a reason to. */
 	if (!e->playing || still_playing(e))
 		return;
-	EnterCriticalSection(&order);
+	take_order();
+	say_waiting(e);
 	if (!still_playing(e))
 		e->playing = 0;
 	LeaveCriticalSection(&order);
@@ -1500,7 +1749,13 @@ start_effect(struct effect_obj *e, DWORD iterations, DWORD flags)
 	 */
 	e->iterations = iterations == INFINITE ? T150_ITERATIONS_INFINITE :
 	    iterations >= T150_ITERATIONS_INFINITE ?
-	    T150_ITERATIONS_INFINITE - 1 : (uint8_t)iterations;
+	    T150_ITERATIONS_INFINITE - 1 :
+	    iterations == 0 ? 1 : (uint8_t)iterations;
+
+	/* One that plays already, which is what a game does on every frame. */
+	if (!(flags & (DIES_NODOWNLOAD | DIES_SOLO)) && hand_over(e, 1) == 0)
+		return DI_OK;
+
 	(void)InterlockedExchange(&e->start_owed, 0);
 	/*
 	 * After that clear and not before it, because this call is the game
@@ -1541,12 +1796,20 @@ start_effect(struct effect_obj *e, DWORD iterations, DWORD flags)
 	 * having said a word. The start stays owed on top of that, for the
 	 * game that does not take the invitation.
 	 */
-	EnterCriticalSection(&order);
+	take_order();
+	say_waiting(e);
 	if ((r = send_start(e)) != 0)
 		owe_start(e, quiet);
 	LeaveCriticalSection(&order);
 
 	return r == 0 ? DI_OK : DIERR_NOTDOWNLOADED;
+}
+
+static HRESULT
+download(struct effect_obj *e)
+{
+	return hand_over(e, 0) == 0 || upload(e) == 0 ? DI_OK :
+	    DIERR_NOTDOWNLOADED;
 }
 
 static HRESULT WINAPI
@@ -1555,7 +1818,10 @@ eff_SetParameters(IDirectInputEffect *self, const DIEFFECT *p, DWORD flags)
 	struct effect_obj *e = from_iface(self);
 
 	note_the_end(e);
+	/* Only what the game names, and for the sender in one piece. */
+	EnterCriticalSection(&say_lock);
 	t150_effect_convert(&e->ef, p, flags);
+	LeaveCriticalSection(&say_lock);
 
 	/*
 	 * One of the three, which is what DirectInput defines and what Wine
@@ -1576,7 +1842,7 @@ eff_SetParameters(IDirectInputEffect *self, const DIEFFECT *p, DWORD flags)
 	if (flags & DIEP_START)
 		return start_effect(e, 1, 0);
 
-	return upload(e) == 0 ? DI_OK : DIERR_NOTDOWNLOADED;
+	return download(e);
 }
 
 static HRESULT WINAPI
@@ -1607,7 +1873,7 @@ eff_GetEffectStatus(IDirectInputEffect *self, DWORD *out)
 static HRESULT WINAPI
 eff_Download(IDirectInputEffect *self)
 {
-	return upload(from_iface(self)) == 0 ? DI_OK : DIERR_NOTDOWNLOADED;
+	return download(from_iface(self));
 }
 
 static HRESULT WINAPI
@@ -1616,7 +1882,8 @@ eff_Unload(IDirectInputEffect *self)
 	struct effect_obj *e = from_iface(self);
 	uint8_t slot = (uint8_t)e->slot;
 
-	EnterCriticalSection(&order);
+	take_order();
+	say_waiting(e);
 	(void)t150_client_call(T150_OP_EFFECT_DESTROY, &slot, 1);
 	e->playing = 0;
 	e->refused = 0;
@@ -1687,6 +1954,7 @@ t150_effect_create(struct t150_device *dev, REFGUID guid, const DIEFFECT *params
 	(void)InterlockedIncrement(&dev->uses);
 	e->guid = *guid;
 	e->slot = slot;
+	e->iterations = 1;
 	e->ef.kind = kind;
 	e->ef.slot = (uint8_t)slot;
 	e->ef.gain = T150_DI_MAX;
