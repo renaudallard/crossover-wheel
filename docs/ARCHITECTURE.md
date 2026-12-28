@@ -111,7 +111,12 @@ DirectInput 8, the bus driver is the escalation, not the starting point.
 ### Latency and the watchdog
 
 The proxy is ordinary user-mode code, so an effect update is a COM call plus
-a loopback socket write, with no wineserver round trip and no IRP path.
+a loopback socket write, with no IRP path. It does cost wineserver round
+trips: Wine asks its server twice for every send and every receive
+(`sock_send` and `sock_recv` in `dlls/ntdll/unix/socket.c`), so an update that
+uploads and starts is eight of them, and more when it has to wait for an
+answer. Measured under Wine on Linux, that is 0.58 ms of the game's own
+thread, of which the daemon's work is a tenth.
 
 That write is bounded. Every wrapped call is a blocking send and two blocking
 receives on the thread the game is waiting on, and winsock waits forever by
