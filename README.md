@@ -1246,6 +1246,17 @@ A centring spring the game had set comes back the same way, at that first
 frame: the safe state leaves the wheel at `-a`, so a game that had turned the
 spring off used to drive the rest of the session against it.
 
+**A game stuck at full force does not hold the wheel to one side for good.**
+Assetto Corsa has done it at a change of online session: it went on asking for
+exactly full force one way for nearly six minutes, until it was quit, and
+unplugging the wheel did not help because the game asked for the same again. A
+constant force that stays at full strength for 15 seconds without any change is
+now taken off the wheel until the game asks for a different one. The other
+effects stay. The game may still be stuck, so leaving the server or quitting it
+is what brings its force feedback back. In five and a half hours of driving in
+the log this comes from, no other full force lasted longer than 6 seconds, but
+a game that means to hold one for 15 loses it too.
+
 See [`crossover-wheeld(8)`](man/crossover-wheeld.8) for the endpoint file,
 the watchdog and the effect downgrades.
 

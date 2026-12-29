@@ -219,6 +219,13 @@ If you see this, whether it started with 0.2.2 is the useful thing to put in a
 report: that release changed how fast the daemon writes to the wheel, and what
 rate this wheel is happy with has never been measured.
 
+IF THE WHEEL IS HELD HARD TO ONE SIDE
+
+A game can get stuck asking for full force one way. Assetto Corsa has done it
+when an online session changed. The daemon lets go of the wheel after 15
+seconds of it, but the game may still be stuck: leave the server or quit the
+game. Unplugging the wheel does not help.
+
 IF THE WHEEL EVER MOVES ON ITS OWN
 
 Start and stop crossover-wheeld. It stops every effect and closes the wheel's

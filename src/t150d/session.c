@@ -209,13 +209,16 @@ scale_effect(struct t150_effect *ef)
  * wheel already holds, a spring loaded once at the start of a race included.
  * The encoders do not read an effect's gain, so it carries the strength into
  * scale_effect and nothing else.
+ *
+ * A force the wheel was let go of has no strength at all, however it comes to
+ * be sent, a wheel that has been away included.
  */
 static void
 sent_effect(const struct t150_session *s, const struct t150_slot *sl,
     struct t150_effect *ef)
 {
 	*ef = sl->ef;
-	ef->gain = s->fx_strength[fx_family(sl->source_kind)];
+	ef->gain = sl->let_go ? 0 : s->fx_strength[fx_family(sl->source_kind)];
 	scale_effect(ef);
 }
 
@@ -1326,9 +1329,9 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	struct t150_effect ef;
 	struct t150_slot *sl;
 	struct t150_wire sent[3];
-	uint64_t started_ms;
+	uint64_t started_ms, held_ms;
 	uint8_t want, was_playing, was_ramp, was_owed, was_said, iterations;
-	uint8_t mix_on, replay;
+	uint8_t mix_on, replay, let_go;
 
 	if (len < T150_PROTO_EFFECT_LEN ||
 	    t150_proto_unpack_effect(payload, len, &ef) != 0) {
@@ -1427,6 +1430,18 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	mix_on = sl->mix_on;
 	/* And a start the wheel is still owed, which only playing it pays. */
 	replay = sl->replay;
+	/* And how long this same force has been asked for: see held_ms. */
+	held_ms = s->last_frame_ms;
+	let_go = 0;
+	if (sl->used && want == T150_EFFECT_CONSTANT &&
+	    sl->source_kind == want && sl->ef.direction == ef.direction &&
+	    sl->ef.u.constant.magnitude == ef.u.constant.magnitude) {
+		held_ms = sl->held_ms;
+		let_go = sl->let_go;
+	}
+	if (s->verbose && was_playing && sl->let_go && !let_go)
+		daemon_log("slot %u: the game asks for another force, the "
+		    "wheel has it again\n", ef.slot);
 
 	memset(sl, 0, sizeof(*sl));
 	sl->playing = was_playing;
@@ -1437,6 +1452,8 @@ do_upload(struct t150_session *s, const uint8_t *payload, size_t len,
 	memcpy(sl->sent, sent, sizeof(sl->sent));
 	sl->mix_on = mix_on;
 	sl->replay = replay;
+	sl->held_ms = held_ms;
+	sl->let_go = let_go;
 	sl->source_kind = want;
 	if (want == T150_EFFECT_RAMP) {
 		struct t150_effect raw;
@@ -1710,6 +1727,12 @@ do_start(struct t150_session *s, const uint8_t *payload, size_t len,
 			sl->dirty = 1;
 		}
 		sl->started_ms = now_ms;
+	}
+
+	/* It had stopped or ended, so this is a force it asks for anew. */
+	if (!sl->playing) {
+		sl->held_ms = now_ms;
+		sl->let_go = 0;
 	}
 
 	/*
@@ -2772,6 +2795,17 @@ session_emit(struct t150_session *s, uint64_t now_ms)
 	s->next_emit_ms = now_ms + T150_EMIT_MS;
 }
 
+/* Whether a constant has been at full strength for as long as it may be. */
+static int
+stuck_at_full(const struct t150_slot *sl, uint64_t now_ms)
+{
+	int32_t m = sl->ef.u.constant.magnitude;
+
+	return sl->source_kind == T150_EFFECT_CONSTANT && !sl->let_go &&
+	    (m >= T150_DI_MAX || m <= -T150_DI_MAX) &&
+	    now_ms - sl->held_ms >= T150_FULL_FORCE_MS;
+}
+
 unsigned int
 t150_session_tick(struct t150_session *s, uint64_t now_ms)
 {
@@ -2979,6 +3013,20 @@ t150_session_tick(struct t150_session *s, uint64_t now_ms)
 		if (passes_run_out(s, sl, now_ms) &&
 		    control(s, (uint8_t)i, 1, sl->iterations) == 0)
 			sl->started_ms = now_ms;
+		/*
+		 * It goes on playing, with no strength, so the force the game
+		 * asks for next is felt at once.
+		 */
+		if (stuck_at_full(sl, now_ms)) {
+			sl->let_go = 1;
+			sl->dirty = 1;
+			if (s->verbose)
+				daemon_log("slot %u constant: full force for "
+				    "%u seconds without a change, letting go "
+				    "of the wheel until the game asks for "
+				    "another\n", (unsigned)i,
+				    T150_FULL_FORCE_MS / 1000);
+		}
 		if (!slot_expired(sl, now_ms))
 			continue;
 		if (s->verbose)

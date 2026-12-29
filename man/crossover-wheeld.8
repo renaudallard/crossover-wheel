@@ -1,4 +1,4 @@
-.Dd December 26, 2026
+.Dd December 29, 2026
 .Dt CROSSOVER-WHEELD 8
 .Os
 .Sh NAME
@@ -452,6 +452,9 @@ this line could not tell them apart. The kind shown is the one the wheel was
 given, after any downgrade, which is reported on its own line, and not again for
 the updates of an effect that is playing.
 .Pp
+A constant force let go of because it was stuck at full strength says so once,
+and once more when the game asks for another force.
+.Pp
 A slot that starts or stops says so, once per transition rather than once per
 call: a game may start an already playing slot on every frame, and Assetto
 Corsa does, so a line per call would be several hundred a second. The question
@@ -794,7 +797,24 @@ whatever force it had commanded stays on the wheel. That is a trade and not an
 oversight: the keepalive exists because a game holding one steady force and
 calling nothing otherwise lost it after half a second, and at this layer a
 game holding a force deliberately and a game hung while holding one are the
-same silence. Killing a hung game is still something a person has to do.
+same silence. Killing a hung game is still something a person has to do, unless
+it hung at full force.
+.Pp
+.Sy "A constant force stuck at full strength is let go of" .
+One that a game asks for at full strength, and does not change for 15 seconds,
+is taken off the wheel, whether the game goes on sending it or says nothing.
+Assetto Corsa has been seen doing the first, from a change of session until it
+was quit. Every other effect stays, and so does this one, at no strength: the
+wheel has it again as soon as the game asks for any other force, or starts it
+again once it has been stopped or its own duration is over. A replug does not
+bring it back. Full strength is what the effect itself asks for, whatever its
+direction: the game's device gain,
+.Fl F
+and
+.Fl s
+do not matter to it. A force that asks for less, or whose strength or direction
+an update changes, is left alone however long it lasts. A game that means to
+hold full force that long loses it as well.
 .Pp
 .Sy "A client that comes back gets its forces back" .
 A frame arriving after the watchdog has fired proves the guess wrong, so the

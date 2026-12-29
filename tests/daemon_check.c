@@ -1848,7 +1848,8 @@ test_an_endless_repeat_does_not_run_out(void)
 
 	reset_session();
 	hello(0);
-	constant(&ef, 0, 10000);
+	/* Not at full strength, which has an end of its own when it is held. */
+	constant(&ef, 0, 5000);
 	ef.duration = 20000;		/* 254 passes are 5080 ms */
 	upload_at(&ef, 0);
 	frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_OK, T150_ERR_NONE);
@@ -1887,13 +1888,14 @@ test_a_long_effect_plays_for_all_of_it(void)
 
 	reset_session();
 	hello(0);
-	constant(&ef, 0, 10000);
+	/* Not at full strength, which has an end of its own when it is held. */
+	constant(&ef, 0, 5000);
 	ef.duration = 100000000;	/* 100 seconds */
 	upload_at(&ef, 0);
 	frame(T150_OP_EFFECT_START, start, 2, 0, T150_OP_OK, T150_ERR_NONE);
 	expect_log("a hundred seconds is endless on the wheel",
 	    "write 9: 02 1c 00 00 00 00 00 00 00\n"
-	    "write 4: 03 0e 00 40\n"
+	    "write 4: 03 0e 00 20\n"
 	    "write 15: 01 00 00 40 ff ff 00 00 00 0e 00 1c 00 00 00\n"
 	    "write 4: 41 00 41 01\n");
 	for (now = 100; now < 100000; now += 100) {
@@ -5200,6 +5202,239 @@ test_g923_constant(void)
 	    "write 7: 13 00 00 00 00 00 00\n");
 }
 
+/*
+ * A game that repeats itself from one time to another, as a stuck one does:
+ * the same upload and a start of what plays already, ten times a second.
+ */
+static void
+repeat_on(struct t150_session *s, struct t150_effect *ef, uint64_t from,
+    uint64_t to)
+{
+	uint8_t buf[T150_PROTO_EFFECT_LEN], start[2];
+
+	start[0] = ef->slot;
+	start[1] = 1;
+	for (; from <= to; from += 100) {
+		frame_on(s, T150_OP_EFFECT_UPLOAD, buf, pack(buf, ef), from,
+		    T150_OP_OK, T150_ERR_NONE);
+		frame_on(s, T150_OP_EFFECT_START, start, 2, from, T150_OP_OK,
+		    T150_ERR_NONE);
+		(void)t150_session_tick(s, from);
+	}
+}
+
+/* And one that says nothing, with its proxy's keepalive to speak for it. */
+static void
+keep_alive(uint64_t from, uint64_t to)
+{
+	for (; from <= to; from += 100) {
+		frame(T150_OP_KEEPALIVE, NULL, 0, from, T150_OP_OK,
+		    T150_ERR_NONE);
+		(void)tick(from);
+	}
+}
+
+/*
+ * A constant at full strength that nothing changes is let go of, whether the
+ * game goes on asking for it or says nothing at all, and the next force it
+ * asks for is felt at once.
+ */
+static void
+test_a_stuck_full_force_is_let_go(void)
+{
+	struct t150_effect ef;
+	char out[8192];
+
+	reset_session();
+	hello(0);
+	constant(&ef, 0, -T150_DI_MAX);
+	if (capture_start() != 0)
+		return;
+	repeat_on(&sess, &ef, 0, T150_FULL_FORCE_MS - 100);
+	if (log_contains("03 0e 00 00"))
+		fail("a full force was let go of before its time");
+	repeat_on(&sess, &ef, T150_FULL_FORCE_MS, T150_FULL_FORCE_MS);
+	expect_log("a stuck full force is let go of",
+	    "write 4: 41 00 41 01\n"
+	    "write 4: 03 0e 00 00\n"
+	    "write 4: 41 00 41 01\n");
+	repeat_on(&sess, &ef, 15100, 60000);
+	if (log_contains("03 0e"))
+		fail("a force the wheel was let go of came back unchanged");
+
+	/* The other way round is another force, with a time of its own. */
+	ef.u.constant.magnitude = T150_DI_MAX;
+	upload_at(&ef, 60100);
+	(void)tick(60100);
+	expect_log("another force is felt at once",
+	    "write 4: 03 0e 00 40\n"
+	    "write 4: 41 00 41 01\n");
+	keep_alive(60200, 75000);
+	expect_log("which has as long as the first", "");
+	keep_alive(75100, 75100);
+	expect_log("and is let go of from a game that hangs too",
+	    "write 4: 03 0e 00 00\n"
+	    "write 4: 41 00 41 01\n");
+
+	capture_end(out, sizeof(out));
+	if (count_substr(out, "letting go of the wheel") != 2)
+		fail("each letting go is not said once");
+	if (count_substr(out, "the wheel has it again") != 1)
+		fail("a force that came back is not said once");
+}
+
+/*
+ * Nor is one whose direction moves at a strength that does not, a jolt that
+ * ends and is played again, or an effect that is no constant.
+ */
+static void
+test_other_full_effects_are_left_alone(void)
+{
+	struct t150_effect ef;
+	uint64_t t;
+
+	reset_session();
+	hello(0);
+	constant(&ef, 0, T150_DI_MAX);
+	for (t = 0; t < 40000; t += 10000) {
+		ef.direction = ef.direction == 9000 ? 27000 : 9000;
+		repeat_on(&sess, &ef, t, t + 9900);
+	}
+	if (log_contains("03 0e 00 00"))
+		fail("a full force that changes sides was let go of");
+
+	reset_session();
+	hello(0);
+	constant(&ef, 0, T150_DI_MAX);
+	ef.duration = 1000000;
+	for (t = 0; t < 40000; t += 1100) {
+		repeat_on(&sess, &ef, t, t);
+		keep_alive(t + 100, t + 1000);
+	}
+	if (log_contains("03 0e 00 00"))
+		fail("a jolt played again and again was let go of");
+
+	reset_session();
+	hello(0);
+	memset(&ef, 0, sizeof(ef));
+	ef.kind = T150_EFFECT_SPRING;
+	ef.duration = T150_DURATION_INFINITE;
+	ef.gain = T150_DI_MAX;
+	ef.u.condition.center = T150_DI_MAX;
+	ef.u.condition.pos_coeff = T150_DI_MAX;
+	ef.u.condition.neg_coeff = T150_DI_MAX;
+	ef.u.condition.pos_saturation = T150_DI_MAX;
+	ef.u.condition.neg_saturation = T150_DI_MAX;
+	repeat_on(&sess, &ef, 0, 0);
+	keep_alive(100, 40000);
+	if (sess.slots[0].let_go)
+		fail("a spring was let go of");
+
+	ef.kind = T150_EFFECT_RAMP;
+	ef.duration = 60000000;
+	ef.u.ramp.start = T150_DI_MAX;
+	ef.u.ramp.end = T150_DI_MAX;
+	reset_session();
+	hello(0);
+	repeat_on(&sess, &ef, 0, 0);
+	keep_alive(100, 40000);
+	if (sess.slots[0].let_go)
+		fail("a ramp was let go of");
+}
+
+/* What is no stuck full force: anything less, or that moves, or that stops. */
+static void
+test_a_force_that_is_not_stuck_is_left_alone(void)
+{
+	struct t150_effect ef;
+	uint8_t slot0 = 0;
+	uint64_t t;
+
+	reset_session();
+	hello(0);
+	constant(&ef, 0, T150_DI_MAX - 1);
+	repeat_on(&sess, &ef, 0, 60000);
+	if (log_contains("03 0e 00 00"))
+		fail("a force below full strength was let go of");
+
+	/* A moment at less, however short, begins again. */
+	for (t = 60100; t < 120000; t += 10000) {
+		ef.u.constant.magnitude = T150_DI_MAX - 200;
+		upload_at(&ef, t);
+		ef.u.constant.magnitude = T150_DI_MAX;
+		repeat_on(&sess, &ef, t, t + 9900);
+	}
+	if (log_contains("03 0e 00 00"))
+		fail("a full force that moves was let go of");
+
+	/* As does a stop, for a game that then asks for the same again. */
+	reset_session();
+	hello(0);
+	repeat_on(&sess, &ef, 0, 14000);
+	frame(T150_OP_EFFECT_STOP, &slot0, 1, 14050, T150_OP_OK,
+	    T150_ERR_NONE);
+	repeat_on(&sess, &ef, 14100, 29000);
+	if (log_contains("03 0e 00 00"))
+		fail("a full force started again kept the time of the last");
+	repeat_on(&sess, &ef, 29100, 29100);
+	if (!log_contains("03 0e 00 00"))
+		fail("a full force started again is never let go of");
+	frame(T150_OP_EFFECT_STOP, &slot0, 1, 29150, T150_OP_OK,
+	    T150_ERR_NONE);
+	drain_log();
+	repeat_on(&sess, &ef, 29200, 29200);
+	expect_log("a stop and a start give back a force that was let go of",
+	    "write 4: 03 0e 00 40\n"
+	    "write 4: 41 00 41 01\n");
+}
+
+/* A replug or a stall must not bring back the force that was let go of. */
+static void
+test_a_let_go_force_stays_so(void)
+{
+	struct t150_effect ef;
+
+	reset_session();
+	hello(0);
+	constant(&ef, 0, T150_DI_MAX);
+	repeat_on(&sess, &ef, 0, T150_FULL_FORCE_MS);
+	drain_log();
+
+	be.epoch++;
+	repeat_on(&sess, &ef, 15100, 15300);
+	(void)fflush(logfp);
+	if (strstr(logbuf + consumed, "03 0e 00 40") != NULL)
+		fail("a replug brought back a force that was let go of");
+	if (!log_contains("03 0e 00 00"))
+		fail("a wheel that came back was not taught the force is off");
+
+	(void)tick(15300 + T150_WATCHDOG_MS);
+	drain_log();
+	repeat_on(&sess, &ef, 16000, 16200);
+	if (log_contains("03 0e 00 40"))
+		fail("a stall brought back a force that was let go of");
+}
+
+static void
+test_g923_stuck_full_force(void)
+{
+	struct t150_effect ef;
+
+	g_reset();
+	g_hello(0);
+	constant(&ef, 0, T150_DI_MAX);
+	repeat_on(&gsess, &ef, 0, T150_FULL_FORCE_MS - 100);
+	expect_log("a G923 holds a full force",
+	    "write 7: 11 00 ff 00 00 00 00\n");
+	repeat_on(&gsess, &ef, T150_FULL_FORCE_MS, 60000);
+	expect_log("and stops it when it is stuck",
+	    "write 7: 13 00 00 00 00 00 00\n");
+	ef.u.constant.magnitude = 5000;
+	repeat_on(&gsess, &ef, 60100, 60100);
+	expect_log("until the game asks for another",
+	    "write 7: 11 00 c0 00 00 00 00\n");
+}
+
 static void
 test_g923_periodic_and_ramp(void)
 {
@@ -6844,7 +7079,12 @@ main(void)
 	test_the_replay_says_why_it_is_replaying();
 	test_the_logging_backend_fills_in_every_hook();
 	test_the_t150_descriptor();
+	test_a_stuck_full_force_is_let_go();
+	test_a_force_that_is_not_stuck_is_left_alone();
+	test_other_full_effects_are_left_alone();
+	test_a_let_go_force_stays_so();
 	test_g923_constant();
+	test_g923_stuck_full_force();
 	test_g923_periodic_and_ramp();
 	test_g923_condition_and_settings();
 	test_g923_watchdog_and_replug();

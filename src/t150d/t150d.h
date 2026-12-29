@@ -409,6 +409,15 @@ t150_classic_is_leds(const uint8_t *buf, size_t len)
 #define T150_STOP_RETRY_MS	100u
 
 /*
+ * How long a constant force may stay at full strength without a change before
+ * the wheel is let go of. A game can get stuck asking for one, and nothing else
+ * ends it while the game runs: see RESEARCH.md A53. In a log of some five and a
+ * half hours of driving a full force that was not stuck lasted 6 seconds at
+ * most.
+ */
+#define T150_FULL_FORCE_MS	15000u
+
+/*
  * With -f, how long the full strip stays on and then off while the revs are
  * at the redline: five flashes a second, a choice made here.
  */
@@ -471,6 +480,18 @@ struct t150_slot {
 	 * a wheel that is no longer there.
 	 */
 	uint8_t			start_said;
+	/*
+	 * Since when a constant has asked for the force it asks for now, and
+	 * whether the wheel was let go of because that was full strength for
+	 * T150_FULL_FORCE_MS. Any other force begins again, and so does a start
+	 * once the game has stopped it or its own duration has: a jolt played
+	 * for each crash is not one long force. An upload or a start that
+	 * repeats it while it plays does not, since a game that is stuck goes
+	 * on sending both, and neither does a replug or a stall the watchdog
+	 * stopped it for.
+	 */
+	uint8_t			let_go;
+	uint64_t		held_ms;
 	uint64_t		started_ms;
 	struct t150_ramp	ramp;		/* kept for the slicing */
 	struct t150_effect	ef;		/* downgraded, as desired */

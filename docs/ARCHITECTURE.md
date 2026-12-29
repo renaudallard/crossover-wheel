@@ -224,6 +224,10 @@ sends no reset, which would leave the last commanded force latched on a wheel
 that pulls hard. The daemon therefore treats silence as a fault: see
 `T150_WATCHDOG_MS` in `include/t150/proto.h`.
 
+A game can also run on and be stuck at a force, which is no silence at all. The
+daemon lets go of a constant that stays at full strength without a change: see
+`T150_FULL_FORCE_MS` in `src/t150d/t150d.h` and RESEARCH.md A53.
+
 ## Layout
 
 ```

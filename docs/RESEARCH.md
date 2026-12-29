@@ -2148,6 +2148,31 @@ all is still the inference this entry opens with, and the Content Manager case
 recovered inside the process, which the watchdog branch would not have needed. A
 daemon log covering a whole failure is still the measurement that would decide it.
 
+**The online case is now measured, and it is the game.** Reported 2026-12-29 on a
+T150: an online session of the first Assetto Corsa, the wheel full to the right
+and held there, a replug no help, quitting the game the cure. This time there is
+the daemon's log and the game's own, and they were laid over each other by the
+replug and by the end of the game, which are in both. The force was 0 while the
+car stood in the pits. It went to exactly -10000 within a second of the game's own
+line for the change to the Qualify session and never moved again: not through the
+change to Race, two spawns, the replug, nor the 348 seconds to the end.
+
+**It is not the latch described above.** The daemon says what a game asks for only
+when an upload arrives, and it went on saying it once a second to the end, so the
+game was still sending the same number. Nothing on the way cuts a number to
+-10000: the proxy copies the magnitude and the daemon only scales it. The wheel's
+input was fine, by the game's log. Why the game does this is not known. A sum that
+has gone wrong and is then limited would look like it, and that is a guess.
+
+**What was done about it.** `T150_FULL_FORCE_MS`: a constant at full strength that
+nothing changes for 15 seconds is sent at no strength until the game asks for
+another. In the same log, five and a half hours of driving sampled once a second,
+no other full force lasted longer than 6 seconds. It covers the latch as well, but
+only at full scale: a game that hangs at any lesser force still leaves it on the
+wheel. **Not measured**: the let go itself on a wheel, any other game, and what
+length Assetto Corsa gives the effect, which is why one of a stated length is not
+excepted.
+
 ---
 
 ## B. How CrossOver handles HID and force feedback
