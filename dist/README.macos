@@ -95,7 +95,9 @@ replaces the app and starts it again. It cannot do that while a message window
 of the app is open, and then the menu asks you to close it. A daemon started
 from the menu stops for the update and starts again in whichever version comes
 back: the new one, or the one you had if the update failed, which then says
-why. The copy on this disk image cannot be updated: drag it to Applications
+why. One started at login is restarted by the new version a few seconds after
+nothing in a bottle has the wheel any more, a launcher included. The copy on
+this disk image cannot be updated: drag it to Applications
 first. A release with no
 published checksum, or one that cannot be fetched, is refused rather than
 installed unchecked, and so is one that needs a newer macOS. You do not have to drag anything or answer any macOS

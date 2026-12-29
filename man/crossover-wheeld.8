@@ -744,21 +744,26 @@ and so is the first write of them the wheel refuses. None of this is confirmed
 on a G923 or a G29: RESEARCH.md G16 has what is known.
 .Sh THE ENDPOINT FILE
 .Nm
-binds an ephemeral port and writes two lines, the port and a per-run token:
+binds an ephemeral port and writes the port, a per-run token and the release it
+is from, which is 0 for a build that is not of a release:
 .Bd -literal -offset indent
 49713
 6a607d5fcea96d0e8c3356cc56790fe9
+version 0
 .Ed
+.Pp
+The menu bar application restarts a daemon started at login that is from another
+release than its own, or that names none, once no game has the wheel.
 .Pp
 With
 .Fl c
-it adds a third,
+the third line is
 .Ql reload ,
 which is how the menu bar application learns that this daemon takes a
 change of settings on
 .Dv SIGUSR1
-rather than needing a restart. Readers of the port and token stop at the
-second line.
+rather than needing a restart, and the release follows it. Readers of the port
+and token stop at the second line.
 .Pp
 It is written to a temporary and renamed, so a client never reads half a
 file, and created with mode 0600. The token stops another local process
@@ -950,9 +955,9 @@ A46.
 .Sh FILES
 .Bl -tag -width Ds
 .It Pa ~/Library/Application Support/t150ffb/endpoint
-The port and token, and with
+The port, the token, with
 .Fl c
-a third line saying the daemon reloads, removed on exit.
+a line saying the daemon reloads, and its release, removed on exit.
 .It Pa ~/Library/Application Support/t150ffb/settings
 The settings the menu bar application keeps for the daemon, read with
 .Fl c
@@ -980,7 +985,8 @@ the log below.
 One written before the rename, as
 .Pa it.allard.t150d.plist ,
 is moved to this name the first time the application runs from where it is
-installed; the daemon it already started runs on until the session ends.
+installed, and the daemon it already started is replaced once no game has the
+wheel.
 .It Pa ~/Library/LaunchAgents/it.allard.t150menu.plist
 The other half of the same switch, which starts the menu bar application. It
 has no

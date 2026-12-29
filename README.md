@@ -138,7 +138,7 @@ because an application you quit has to stay quit. The daemon's also says
 `ProcessType` `Interactive`, without which macOS runs it at a low priority and
 a force can wait behind the game's own work on a busy machine. An item written
 before it said so is brought up to date when the application runs, which counts
-from the next login, or at once if you switch the row off and on. The daemon
+from the next time the daemon starts. The daemon
 starts the moment you tick the row; the menu bar item is already running, so it
 starts itself from the next login rather than opening a second copy beside this
 one.
@@ -151,10 +151,8 @@ daemon was `t150d` until it drove more than the T150, and a login item written
 then starts it under that name. The first time the application runs from
 Applications after the update, it writes the item again under the new name,
 `crossover-wheeld`, and says so in the log. The daemon that item already
-started keeps running until you log out, because stopping it would take the
-wheel from a game that has it; the next login starts the new one. Changing a
-setting or switching the item off and on in the meantime makes the switch at
-once.
+started is then replaced like any other an update leaves running, once no game
+has the wheel: see *Updates install themselves* below.
 
 **Tick it from a copy in Applications**, not from the disk image. The item
 records where this bundle is, and macOS runs an app that is still in the
@@ -272,7 +270,22 @@ says so and does not start. A daemon the menu
 started stops for the swap and starts again in whichever copy comes back; it
 used to stay stopped, so a game launched after an update got no force
 feedback, and one that lists only force feedback devices did not see the wheel
-at all. One that *Start at login* runs belongs to launchd and is not touched.
+at all.
+
+**One that *Start at login* runs is restarted after the update.** It belongs to
+launchd and nothing ended it before the next logout, so a Mac that is seldom
+logged out went on running the daemon of weeks ago under an application that
+had been updated several times. The daemon now writes its release in its
+endpoint file, and an application that finds another than its own there, or
+none, restarts the daemon some five seconds after it starts, which also covers
+an update dragged into Applications by hand. While a game or any other program
+in a bottle has the wheel it waits, and restarts it five seconds after the last
+of them has gone. A launcher can be one of them, so quit that too if the log
+goes on saying that the daemon is still the one from before the update. A game
+that only reads the wheel, and gets no force feedback from here, is not seen:
+its pedals can read wrong while the daemon restarts. A daemon you started
+yourself is left alone. If launchd does not take the daemon back, the
+application runs one itself until it quits, and says so.
 
 **Going back to an older release is not supported.** Switch *Start at login*
 off before trying it: an older version does not know the login item under the

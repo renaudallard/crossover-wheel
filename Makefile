@@ -158,7 +158,7 @@ DLL_CFLAGS   = -O2 -std=c11 $(WARNINGS) $(EXTRA_CFLAGS)
 DLL_LIBS     = -ldxguid -luuid -lole32 -lws2_32
 
 .PHONY: all probes tools daemon dll test check check-mac strict clean help \
-        install app dmg probe-zip
+        install app dmg probe-zip FORCE
 
 ifeq ($(HAVE_DLL_CC),yes)
 DLL_TARGET = dll
@@ -267,7 +267,18 @@ $(LIBOBJ)/%.o: src/lib/%.c | $(LIBOBJ)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 $(DAEMONOBJ)/%.o: src/t150d/%.c | $(DAEMONOBJ)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(DAEMON_CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+# The daemon publishes the release it is from, and the application restarts a
+# login daemon from another than its own, so the two have to be the same string
+# whenever they are built from the same tree: a daemon left from an earlier
+# build would be restarted at every launch. Hence the file, which is written
+# only when the release has changed.
+DAEMON_CPPFLAGS = -DT150_RELEASE=\"$(REL_VERSION)\"
+$(DAEMONOBJ)/main.o: $(OBJ)/release
+$(OBJ)/release: FORCE | $(OBJ)
+	@echo '$(REL_VERSION)' | cmp -s - $@ || echo '$(REL_VERSION)' > $@
+FORCE:
 
 $(MACOBJ)/%.o: src/mac/%.c | $(MACOBJ)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
@@ -530,8 +541,8 @@ $(APP): src/mac/t150menu.m dist/Info.plist $(APP_RES_SRCS) $(TOOL_BINS) \
 	cp install.sh dist/update.sh $(APP_RES)/
 	cp $(DAEMON_BIN) $(TOOL_BINS) $(PROBE_BINS) $(APP_RES)/
 	# The daemon's old name, which a login item written before the rename
-	# still starts it by: launchd keeps that job until the session ends,
-	# after the application has moved the item to the new name.
+	# still starts it by, until the application has moved the item to the
+	# new name.
 	ln -s crossover-wheeld $(APP_RES)/t150d
 	cp man/*.1 man/*.7 man/*.8 $(APP_RES)/
 	@if [ -f $(DLL_BIN) ]; then cp $(DLL_BIN) $(APP_RES)/; \

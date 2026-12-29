@@ -201,6 +201,11 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 /* When the owed restart is made: rearmed by each game that lets go. */
 @property (strong) NSTimer *owedTimer;
 /*
+ * The login daemon was another release than this application when it started,
+ * so it is owed a restart as well: see loginDaemonOutdated.
+ */
+@property (assign) BOOL daemonOld;
+/*
  * How many waits for a task are under way. NSTask's wait runs the run loop,
  * so a timer can fire inside one, and a restart started there would act on a
  * daemon that is already being stopped or started.
@@ -753,6 +758,11 @@ enum { PROXY_PEDALS, PROXY_BRAKE };
 	 */
 	[self migrateLoginAgent];
 	[self resumeOwedRestart];
+
+	/* And the daemon an update left running: see owedRestartDue. */
+	self.daemonOld = [self loginDaemonOutdated];
+	if (self.daemonOld)
+		[self armOwedRestart:OWED_RESTART_SECS];
 }
 
 /*
@@ -1969,17 +1979,25 @@ static const struct {
 	 * And a daemon that starts has nobody on it. The one before may have
 	 * died without a word of its client, and the menu then said for good
 	 * that a program had the wheel, and held back a restart a setting owed.
+	 *
+	 * What a game uploads is as good as its hello, which may have gone when
+	 * readAgentLog emptied the file: an application started after that saw
+	 * nobody on the wheel, and a restart took it from the game.
 	 */
-	if ([line containsString:@"said hello, the wheel"])
+	if ([line containsString:@"said hello, the wheel"] ||
+	    [line containsString:@" constant: magnitude "] ||
+	    [line containsString:@": centre "] ||
+	    [line containsString:@" effect kind "])
 		self.clientConnected = YES;
 	else if ([line containsString:@"client went away"] ||
 	    [line containsString:@"listening on 127.0.0.1"]) {
-		BOOL owed = self.clientConnected && self.restartOwed;
+		BOOL owed = self.clientConnected &&
+		    (self.restartOwed || self.daemonOld);
 
 		self.clientConnected = NO;
 		/*
-		 * The game has let go, so the restart a setting owed can be
-		 * made: see owedRestartDue.
+		 * The game has let go, so the restart a setting or an update
+		 * owed can be made: see owedRestartDue.
 		 */
 		if (owed)
 			[self armOwedRestart:OWED_RESTART_SECS];
@@ -2107,7 +2125,7 @@ static const struct {
 /*
  * The log to read: the one above, or while it does not exist yet, the one a
  * login daemon from before the rename still writes to, which it does until
- * the session it was started in ends.
+ * owedRestartDue replaces it.
  */
 - (NSString *)agentLogReadPath
 {
@@ -2315,9 +2333,9 @@ static const struct {
  *
  * The file is rewritten and the running job is left alone. Reloading it would
  * mean booting the agent out and back in, which stops and starts the daemon,
- * and doing that behind a running game takes the wheel off it. The next login
- * is soon enough for a log, and toggling the item does it now for anyone who
- * wants it now.
+ * and doing that behind a running game takes the wheel off it. A daemon from
+ * another release is restarted once no game has the wheel, see owedRestartDue,
+ * and reads the new file then. For any other the next login is soon enough.
  */
 - (void)migrateLoginAgent
 {
@@ -2353,8 +2371,8 @@ static const struct {
 
 	if ([self writeLoginAgent])
 		[self say:@"the login item was written by an older version, "
-		    "and has been brought up to date. It takes effect at the "
-		    "next login, or now if you switch it off and on\n"];
+		    "and has been brought up to date. It takes effect when "
+		    "the login daemon is next started\n"];
 }
 
 /*
@@ -2365,8 +2383,8 @@ static const struct {
  * writing the new pair of plists and removing the old one. The job launchd
  * loaded from the old plist is left running, as migrateLoginAgent leaves any
  * running job, because booting it out stops the daemon and doing that behind
- * a running game takes the wheel off it: the session ending is soon enough,
- * and the next login starts the daemon under the new name. Until then, every
+ * a running game takes the wheel off it. That daemon is from another release,
+ * so owedRestartDue replaces it once no game has the wheel. Until then, every
  * path here that loads the new job boots the old one out first, or launchd
  * would start a second daemon that refuses to run beside the first.
  *
@@ -2398,38 +2416,30 @@ static const struct {
 		return;
 	}
 	[self say:@"the login item now starts the daemon under its new name, "
-	    "crossover-wheeld, from the next login. Until then the daemon it "
-	    "already started keeps running\n"];
+	    "crossover-wheeld\n"];
 }
 
 /*
  * Load the daemon's login job with what its plist says now, taking down the
- * one that is loaded. bootout can answer while that one is still stopping,
- * since the daemon puts the wheel to rest first, and launchd refuses a job it
- * is still taking down. So wait until it no longer knows the job, but not for
- * ever: past some twenty seconds the answer is that it could not be loaded.
+ * one that is loaded, and one from a login item written before the rename, if
+ * there still is one. bootout can answer while a job is still stopping, since
+ * the daemon puts the wheel to rest first, and launchd refuses a job it is
+ * still taking down, as a daemon does to run beside another. So wait until it
+ * no longer knows either, but not for ever: past some twenty seconds the
+ * answer is that it could not be loaded.
+ *
+ * All in one shell, which goes on by itself if this application quits.
  */
 - (BOOL)loadLoginAgent
 {
-	NSString *cmd = @"launchctl bootout \"$2\"; n=0; "
-	    "while launchctl print \"$2\" && [ $n -lt 110 ]; do "
-	    "sleep 0.2; n=$((n + 1)); done; "
+	NSString *cmd = @"launchctl bootout \"$2\"; launchctl bootout \"$4\"; "
+	    "n=0; while { launchctl print \"$2\" || launchctl print \"$4\"; } "
+	    "&& [ $n -lt 110 ]; do sleep 0.2; n=$((n + 1)); done; "
 	    "launchctl bootstrap \"$1\" \"$3\"";
 
 	return [self run:@"/bin/sh" args:@[ @"-c", cmd, @"sh",
 	    [self agentDomain], [self agentTarget:AGENT_LABEL],
-	    [self agentPath] ]] == 0;
-}
-
-/*
- * The job loaded from a login item written before the rename, if there still
- * is one, booted out so the new one can be loaded beside nothing. Silent when
- * there is none, which is every time but the first after an update.
- */
-- (void)bootOutRenamedAgent
-{
-	(void)[self run:@"/bin/launchctl" args:@[ @"bootout",
-	    [self agentTarget:OLD_AGENT_LABEL] ]];
+	    [self agentPath], [self agentTarget:OLD_AGENT_LABEL] ]] == 0;
 }
 
 - (BOOL)loginEnabled
@@ -2468,7 +2478,9 @@ static const struct {
 		[self say:@"start at login turned off\n"];
 		(void)[self run:@"/bin/launchctl" args:@[ @"bootout",
 		    [self agentTarget:AGENT_LABEL] ]];
-		[self bootOutRenamedAgent];
+		/* And one from before the rename, silent when there is none. */
+		(void)[self run:@"/bin/launchctl" args:@[ @"bootout",
+		    [self agentTarget:OLD_AGENT_LABEL] ]];
 		/*
 		 * The menu bar item's job is left loaded and only its plist is
 		 * removed. Booting it out is booting out this application, so
@@ -2514,10 +2526,10 @@ static const struct {
 	 * refuses to run beside another on the same endpoint, and this job
 	 * carries KeepAlive, so leaving our own child in place would have
 	 * launchd restart a daemon that exits immediately, for ever. The same
-	 * goes for a job still loaded under the old name, whose plist may
-	 * still be there if it could not be moved.
+	 * goes for a job still loaded under the old name, which loadLoginAgent
+	 * takes down and whose plist may still be there if it could not be
+	 * moved.
 	 */
-	[self bootOutRenamedAgent];
 	[[NSFileManager defaultManager] removeItemAtPath:
 	    [self agentPathFor:OLD_AGENT_LABEL] error:NULL];
 	if (self.daemon != nil && self.daemon.isRunning) {
@@ -2692,16 +2704,77 @@ static const struct {
  */
 - (BOOL)endpointReloads
 {
-	NSData *d = [NSData dataWithContentsOfFile:[self endpointPath]];
-	NSArray *lines;
-
-	if (d == nil)
-		return NO;
-	lines = [[[NSString alloc] initWithData:d
-	    encoding:NSUTF8StringEncoding] componentsSeparatedByCharactersInSet:
-	    [NSCharacterSet newlineCharacterSet]];
+	NSArray *lines = [self endpointLines];
 
 	return lines.count > 2 && [lines[2] isEqualToString:@"reload"];
+}
+
+/* The endpoint file by lines, or nil while there is none. */
+- (NSArray *)endpointLines
+{
+	NSData *d = [NSData dataWithContentsOfFile:[self endpointPath]];
+
+	if (d == nil)
+		return nil;
+
+	return [[[NSString alloc] initWithData:d
+	    encoding:NSUTF8StringEncoding] componentsSeparatedByCharactersInSet:
+	    [NSCharacterSet newlineCharacterSet]];
+}
+
+/*
+ * Whether the login daemon that runs is from another release than this
+ * application. An update replaces the file under it and leaves it running, and
+ * a login daemon runs until the session ends, so nothing the update changed in
+ * it was in use for weeks. Its endpoint file names its release; one from before
+ * it did has no such line, and is older than this.
+ *
+ * Only when the login item starts this bundle's daemon: starting the item of
+ * another copy again would only bring back the same daemon.
+ */
+- (BOOL)loginDaemonOutdated
+{
+	NSArray *args, *lines;
+	NSString *mine;
+
+	if (![self loginEnabled] || ![self daemonElsewhere] ||
+	    [self daemonForeign])
+		return NO;
+	args = [[NSDictionary dictionaryWithContentsOfFile:[self agentPath]]
+	    objectForKey:@"ProgramArguments"];
+	if (![args.firstObject isEqual:[self daemonPath]])
+		return NO;
+	/* A port and a token, or it has not got as far as saying anything. */
+	lines = [self endpointLines];
+	if (lines.count < 3)
+		return NO;
+	mine = [NSString stringWithFormat:@"version %@", [[NSBundle mainBundle]
+	    objectForInfoDictionaryKey:@"CFBundleShortVersionString"]];
+
+	return ![lines containsObject:mine];
+}
+
+/*
+ * Start the login daemon again, on what its item says now. One launchd does not
+ * take back is replaced by our own, since nobody may be there to see it go,
+ * unless the old one is still there and would only turn ours away.
+ */
+- (void)restartLoginDaemon:(NSString *)done
+{
+	if ([self loadLoginAgent]) {
+		[self say:done];
+		return;
+	}
+	if ([self daemonElsewhere]) {
+		[self say:@"the login daemon would not stop, so it was not "
+		    "started again. Turn Start at login off and on, or log out "
+		    "and in, to have the new one\n"];
+		return;
+	}
+	[self say:@"the login daemon could not be started again, so this "
+	    "application runs one until it quits. Turn Start at login off and "
+	    "on, or log out and in, to have it back\n"];
+	[self startDaemon];
 }
 
 /* SIGUSR1 to the daemon: our own child directly, the login job by launchctl. */
@@ -2715,8 +2788,9 @@ static const struct {
 }
 
 /*
- * The restart owed to a setting picked during a game, made OWED_RESTART_SECS
- * after the last time a game let go, and only if none has come back by then:
+ * The restart owed to a setting picked during a game, or to an update that left
+ * the login daemon of the last release running, made OWED_RESTART_SECS after
+ * the last time a game let go, and only if none has come back by then:
  * the proxy reconnects by itself after a dropped connection, and a game that
  * crashed may be starting again, and a restart under either takes the
  * wheel's input away while it runs, or leaves a game that asks for the wheel
@@ -2738,7 +2812,7 @@ static const struct {
 - (void)owedRestartDue
 {
 	self.owedTimer = nil;
-	if (!self.restartOwed)
+	if (!self.restartOwed && !self.daemonOld)
 		return;
 	/* Inside a wait for a daemon to stop or start: not now. */
 	if (self.waiting > 0) {
@@ -2753,6 +2827,14 @@ static const struct {
 	 */
 	if ([self daemonElsewhere])
 		[self readAgentLog];
+	/* Asked again, since the daemon may have been replaced meanwhile. */
+	self.daemonOld = self.daemonOld && [self loginDaemonOutdated];
+	if (!self.restartOwed && !self.daemonOld)
+		return;
+	if (self.clientConnected && self.daemonOld)
+		[self say:@"the login daemon is still the one from before the "
+		    "update, and is restarted a few seconds after the game "
+		    "lets go of the wheel\n"];
 	if (self.clientConnected || self.owedTimer != nil)
 		return;
 	/*
@@ -2765,14 +2847,32 @@ static const struct {
 		[self armOwedRestart:2.0];
 		return;
 	}
+	/*
+	 * Once for each time this application is run, whatever comes back. The
+	 * item and the settings file have both been written by now, so this
+	 * brings a setting that was owed as well.
+	 */
+	if (self.daemonOld) {
+		self.daemonOld = NO;
+		[self forgetOwedRestart];
+		[self restartLoginDaemon:@"the login daemon was from before the "
+		    "update, and has been restarted\n"];
+		return;
+	}
 	[self daemonSettingsChanged];
 }
 
-/* Nothing is owed once the daemon has been started or stopped by hand. */
+/*
+ * No setting is owed a restart once the daemon has been started or stopped by
+ * hand, or has taken it. One that an update left running still is, for all a
+ * setting can tell.
+ */
 - (void)forgetOwedRestart
 {
 	[self.owedTimer invalidate];
 	self.owedTimer = nil;
+	if (self.daemonOld)
+		[self armOwedRestart:OWED_RESTART_SECS];
 	self.restartOwed = NO;
 	self.owedLoginArgs = nil;
 	[[NSUserDefaults standardUserDefaults]
@@ -2961,15 +3061,8 @@ static const struct {
 			    "daemon keeps the settings it has\n"];
 			return;
 		}
-		[self bootOutRenamedAgent];
-		if ([self loadLoginAgent])
-			[self say:@"the login daemon was restarted with the "
-			    "new setting\n"];
-		else
-			[self say:@"the login daemon could not be started "
-			    "again. Turn Start at login off and on, or log "
-			    "out and in, to have it back with the new "
-			    "setting\n"];
+		[self restartLoginDaemon:@"the login daemon was restarted with "
+		    "the new setting\n"];
 		return;
 	}
 

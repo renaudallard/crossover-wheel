@@ -612,6 +612,25 @@ jobs:
               { echo "the bundle's t150d does not lead to crossover-wheeld" >&2;
                 exit 1; }
           sh "$R/install.sh" -h 2>&1 | grep -q "no-bottle"
+      - name: the application and its daemon say the same release
+        # The application restarts a login daemon from another release than
+        # its own, so a bundle whose two halves disagreed would restart it at
+        # every launch.
+        run: |
+          A=build/bin/crossover-wheel.app/Contents
+          V=$(/usr/libexec/PlistBuddy -c \
+              "Print :CFBundleShortVersionString" "$A/Info.plist")
+          "$A/Resources/crossover-wheeld" -n -e build/endpoint > /dev/null &
+          daemon=$!
+          for i in $(seq 1 50); do
+              test -s build/endpoint && break
+              sleep 0.2
+          done
+          got=$(tail -n 1 build/endpoint)
+          kill $daemon
+          test "$got" = "version $V" ||
+              { echo "the application is $V, its daemon says: $got" >&2;
+                exit 1; }
       - name: build the disk image people download
         run: make dmg
       - name: the image mounts, holds the app and drags to Applications

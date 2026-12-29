@@ -232,6 +232,9 @@ mkpath(const char *path)
  * Every reader of the port and token stops after the second line. Rewritten
  * at every start, so unlike a line in the log it is about this daemon and no
  * other, and nothing that trims a log can take it away.
+ *
+ * And last the release this daemon is from, which is how the application finds
+ * one that an update has left running.
  */
 static int
 write_endpoint(const char *path, unsigned short port, const char *token,
@@ -251,8 +254,9 @@ write_endpoint(const char *path, unsigned short port, const char *token,
 		(void)close(fd);
 		return -1;
 	}
-	if (fprintf(fp, "%u\n%s\n%s", port, token, reloads ? "reload\n" : "") <
-	    0 || fclose(fp) != 0) {
+	if (fprintf(fp, "%u\n%s\n%sversion %s\n", port, token,
+	    reloads ? "reload\n" : "", T150_RELEASE) < 0 ||
+	    fclose(fp) != 0) {
 		(void)unlink(tmp);
 		return -1;
 	}

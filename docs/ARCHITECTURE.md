@@ -295,7 +295,9 @@ driven from a test on a machine with no Mac and no wheel.
 proxy into a bottle, runs the daemon and updates itself. It is deliberately
 thin, because it calls `install.sh` rather than reimplementing it, and it runs
 the daemon as a child rather than speaking its protocol, which would displace
-a running game.
+a running game. What it has to know of a daemon launchd runs, whether that takes
+new settings without a restart and which release it is from, the daemon writes
+in its endpoint file behind the port and the token.
 
 **What has not been exercised is the application itself.** Nothing on a build
 machine can click a menu bar item, so every fault found in it so far was found

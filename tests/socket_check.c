@@ -358,39 +358,43 @@ put_u32(uint8_t *b, uint32_t v)
 }
 
 /*
- * How many lines a daemon's endpoint file holds once it has one, and its
- * third, so the line the menu reads to know a daemon reloads is checked: none
- * without -c, "reload" with it. The proxy stops at the second.
+ * What a daemon's endpoint file says after the port and the token, once it has
+ * one: the lines the menu reads to know whether the daemon reloads and which
+ * release it is from. The proxy stops at the second.
  */
 static int
-endpoint_lines(const char *path, char *third, size_t thirdlen)
+endpoint_rest(const char *path, char *rest, size_t len)
 {
 	uint64_t deadline = now_ms() + STARTUP_MS;
 	char line[80];
+	size_t got;
 	FILE *fp;
-	int n;
 
 	while (now_ms() < deadline) {
 		struct timespec nap = { 0, 10 * 1000 * 1000 };
 
 		if ((fp = fopen(path, "r")) != NULL) {
-			n = 0;
-			third[0] = '\0';
-			while (fgets(line, sizeof(line), fp) != NULL) {
-				if (++n == 3) {
-					line[strcspn(line, "\n")] = '\0';
-					(void)snprintf(third, thirdlen, "%s",
-					    line);
-				}
-			}
+			int two = fgets(line, sizeof(line), fp) != NULL &&
+			    fgets(line, sizeof(line), fp) != NULL;
+
+			got = fread(rest, 1, len - 1, fp);
+			rest[got] = '\0';
 			(void)fclose(fp);
-			if (n >= 2)
-				return n;
+			if (two)
+				return 0;
 		}
 		(void)nanosleep(&nap, NULL);
 	}
 
 	return -1;
+}
+
+/* Whether that is one line that names a release, and nothing after it. */
+static int
+is_version(const char *s)
+{
+	return strncmp(s, "version ", 8) == 0 && s[8] != '\n' &&
+	    strchr(s, '\n') == s + strlen(s) - 1;
 }
 
 /* What a daemon of a test's own needs, beside the one main() starts. */
@@ -505,15 +509,16 @@ static void
 test_reload_line(void)
 {
 	struct own d;
-	char third[80];
-	int n;
+	char rest[80];
 
 	own_paths(&d, "c");
 	if (own_start(&d) != 0)
 		return;
-	n = endpoint_lines(d.path, third, sizeof(third));
-	if (n != 3 || strcmp(third, "reload") != 0)
+	if (endpoint_rest(d.path, rest, sizeof(rest)) != 0 ||
+	    strncmp(rest, "reload\n", 7) != 0)
 		fail("a daemon with -c did not say it reloads in its endpoint");
+	else if (!is_version(rest + 7))
+		fail("a daemon with -c did not say its release after that");
 	own_stop(&d);
 }
 
@@ -528,14 +533,14 @@ test_ctrl_z(void)
 {
 	struct timespec nap = { 0, 100000000 };
 	struct own d;
-	char third[80];
+	char rest[80];
 	int status;
 
 	own_paths(&d, "z");
 	d.group = 1;
 	if (own_start(&d) != 0)
 		return;
-	if (endpoint_lines(d.path, third, sizeof(third)) < 0)
+	if (endpoint_rest(d.path, rest, sizeof(rest)) != 0)
 		fail("a daemon to be halted did not start");
 	(void)kill(d.pid, SIGTSTP);
 	(void)kill(d.pid, SIGTTOU);
@@ -598,7 +603,7 @@ test_the_endpoint_file(void)
 	(void)umask(was);
 	if (r != 0)
 		return;
-	if (endpoint_lines(d.path, second.path, sizeof(second.path)) == -1 ||
+	if (endpoint_rest(d.path, second.path, sizeof(second.path)) != 0 ||
 	    stat(d.path, &before) != 0)
 		fail("a daemon did not publish its endpoint");
 	else if ((before.st_mode & 0777) != 0600)
@@ -890,14 +895,13 @@ main(void)
 		goto out;
 	}
 	{
-		char third[80];
+		char rest[80];
 
-		int n = endpoint_lines(endpoint, third, sizeof(third));
-
-		if (n == -1)
+		if (endpoint_rest(endpoint, rest, sizeof(rest)) != 0)
 			fail("the daemon's endpoint file could not be read");
-		else if (n != 2)
-			fail("a daemon without -c wrote more than two lines");
+		else if (!is_version(rest))
+			fail("a daemon without -c did not say its release, or "
+			    "said more");
 	}
 	test_reload_line();
 	test_settings_that_cannot_be_read();
